@@ -3,6 +3,7 @@ import { boardAssetFile } from "./board-assets"
 import { renderBoardRegion } from "./board-render"
 import type { BoardRoom } from "./board-room"
 import { BOARD_MAX_OPS, BoardOpError, type Rect, boardRead, boardWrite, parseBoardOps } from "./board-tools"
+import { CANVAS_MCP_TOOLS, createCanvasMcpHandler } from "./canvas-mcp"
 import { type JsonRpcResponse, rpcErr, rpcOk, toolResult } from "./worker-mcp"
 
 // The board MCP (canvas-board-sync A1): Streamable HTTP, JSON responses only,
@@ -107,6 +108,9 @@ export function createBoardMcpHandler(deps: BoardMcpDeps = {}) {
       const url = `/api/board/assets/${file}`
       if (statSync(found.path).size > IMAGE_INLINE_MAX) return rpcOk(id, toolResult({ ok: true, url, file }))
       return rpcOk(id, { content: [{ type: "image", data: readFileSync(found.path).toString("base64"), mimeType: found.mime }] })
+    }
+    if (CANVAS_MCP_TOOLS.some((t) => t.name === name)) {
+      return createCanvasMcpHandler().callTool(id, name, args, by)
     }
     return rpcErr(id, -32601, `Unknown tool: ${name}`)
   }

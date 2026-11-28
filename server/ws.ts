@@ -18,6 +18,7 @@ import { wireSessions } from "./lib/shell-sessions"
 import { terminalClose, terminalMessage, terminalOpen } from "./wiring/shell-sessions"
 import { mirrorClose, mirrorMessage, mirrorOpen } from "./wiring/pane-mirror"
 import { boardClose, boardMessage, boardOpen } from "./wiring/board"
+import { laneWsClose, laneWsMessage, laneWsOpen } from "./lib/canvas-event-log"
 import { brainEnabled } from "./lib/brain"
 import { latestRows } from "./lib/brain-trace"
 import { brainWiring } from "./wiring/brain"
@@ -30,6 +31,7 @@ export const websocket: WebSocketHandler<WsData> = {
     if (ws.data.terminal) return terminalOpen(ws)
     if (ws.data.mirror) return mirrorOpen(ws)
     if (ws.data.board) return boardOpen(ws)
+    if (ws.data.lane) return laneWsOpen(ws, ws.data.lane.laneId)
     clients.add(ws)
     companionLog(`\x1b[2mws open ${describeClient("ws", ws.data.client)} (${clients.size} client${clients.size === 1 ? "" : "s"})\x1b[0m`)
 
@@ -103,6 +105,7 @@ export const websocket: WebSocketHandler<WsData> = {
     if (ws.data.terminal) return terminalMessage(ws, raw)
     if (ws.data.mirror) return mirrorMessage(ws, raw)
     if (ws.data.board) return boardMessage(ws, raw)
+    if (ws.data.lane) return laneWsMessage(ws, ws.data.lane.laneId, raw)
     let msg: {
       type: string
       id?: string
@@ -182,6 +185,7 @@ export const websocket: WebSocketHandler<WsData> = {
     if (ws.data.terminal) return terminalClose(ws)
     if (ws.data.mirror) return mirrorClose(ws)
     if (ws.data.board) return boardClose(ws)
+    if (ws.data.lane) return laneWsClose(ws, ws.data.lane.laneId)
     clients.delete(ws)
     companionLog(`\x1b[2mws close ${describeClient("ws", ws.data.client)} code=${code} (${clients.size} left)\x1b[0m`)
   },
