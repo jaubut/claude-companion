@@ -9,6 +9,7 @@ import { createBoardRoute } from "../routes/board"
 import { saveBoardAsset } from "./board-assets"
 import type { BoardRoom } from "./board-room"
 import { boardSchema } from "./board-schema"
+import { CANVAS_MCP_TOOLS } from "./canvas-mcp"
 import { putStroke } from "./board-stroke.test-util"
 
 // The board MCP over its route (A1): initialize, tools/list, each tool, isError.
@@ -29,12 +30,18 @@ async function rpc(method: string, params: Record<string, unknown> = {}, headers
 const result = (r: { body: Record<string, unknown> }) => r.body.result as { structuredContent?: Record<string, unknown>; content: Array<Record<string, unknown>>; isError?: boolean }
 
 describe("board MCP", () => {
-  test("initialize hands a session id; tools/list has the 4 tools; notifications → 202; GET → 405", async () => {
+  test("initialize hands a session id; tools/list has the 4 board + 7 canvas tools; notifications → 202; GET → 405", async () => {
     const init = await rpc("initialize", { clientInfo: { name: "claude-code" } })
     expect((init.body.result as { serverInfo: { name: string } }).serverInfo.name).toBe("companion-board")
     expect(init.headers.get("mcp-session-id")).toBeTruthy()
     const list = await rpc("tools/list")
-    expect((list.body.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(["board_read", "board_write", "board_asset", "board_render"])
+    expect((list.body.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual([
+      "board_read",
+      "board_write",
+      "board_asset",
+      "board_render",
+      ...CANVAS_MCP_TOOLS.map((t) => t.name),
+    ])
     expect((await rpc("notifications/initialized")).status).toBe(202)
     const url = new URL("http://127.0.0.1/api/mcp/board")
     expect((await route(new Request(url.href, { headers: { Authorization: `Bearer ${TOKEN}` } }), url))!.status).toBe(405)

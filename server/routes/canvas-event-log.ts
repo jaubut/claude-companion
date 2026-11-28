@@ -1,18 +1,21 @@
+import { existsSync } from "node:fs"
+import { BOARD_ASSET_MAX_BYTES, BOARD_ASSET_MIMES, sniff } from "../lib/board-assets"
 import {
   type CanvasEventLogStore,
-  type CanvasMcpHandler,
+  CanvasLaneMismatchError,
   CanvasMutationPayloadSchema,
   type ServerToClientMessage,
-  WS_LANES_PREFIX,
-  createCanvasMcpHandler,
-  executeCanvasMcpTool,
   getDefaultCanvasEventLogStore,
+} from "../lib/canvas-event-log"
+import {
+  WS_LANES_PREFIX,
   laneWsClose,
   laneWsMessage,
   laneWsOpen,
   matchLaneWsPath,
   publishToLane,
-} from "../lib/canvas-event-log"
+} from "../lib/canvas-event-snapshot"
+import { type CanvasMcpHandler, createCanvasMcpHandler } from "../lib/canvas-mcp"
 import { isObject, jsonObject } from "../lib/json-body"
 
 // Event-Sourced Canvas HTTP & WebSocket Sync Routes (Milestones 1–3):
@@ -21,12 +24,13 @@ import { isObject, jsonObject } from "../lib/json-body"
 //   POST /api/canvases/:canvasId/events    → commit mutation via LaneActorQueue + broadcast to lane:<laneId>
 //   POST /api/canvases/:canvasId/assets    → store binary asset (multipart "file" or raw bytes)
 //   GET  /api/assets/:assetId              → serve binary asset with Content-Type
-//   POST /api/mcp/canvas                   → JSON-RPC 2.0 MCP endpoint for the 7 canvas.* tools
+//   POST /api/mcp/canvas                   → JSON-RPC 2.0 MCP endpoint for the 7 canvas_* tools
 //   WS   /ws/lanes/:laneId                 → real-time lane pub/sub, hello/welcome catch-up, commit/ack
 
 export const CANVAS_MCP_PATH = "/api/mcp/canvas"
 export const CANVASES_PREFIX = "/api/canvases"
 export const ASSETS_PREFIX = "/api/assets/"
+const MULTIPART_OVERHEAD = 64 * 1024
 export { WS_LANES_PREFIX, matchLaneWsPath, laneWsOpen, laneWsClose, laneWsMessage }
 
 export interface CanvasEventLogRouteDeps {
@@ -69,8 +73,8 @@ export function createCanvasEventLogRoute(deps: CanvasEventLogRouteDeps = {}) {
   }
 
   return async function handleCanvasEventLogRoute(req: Request, url: URL): Promise<Response | null> {
-    // POST /api/mcp/canvas (or /api/canvases/mcp)
-    if (url.pathname === "/api/mcp/canvas" || url.pathname === "/api/canvases/mcp") {
+    // POST /api/mcp/canvas
+    if (url.pathname === CANVAS_MCP_PATH) {
       if (req.method !== "POST") {
         return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405, headers: { Allow: "POST" } })
       }
@@ -83,15 +87,6 @@ export function createCanvasEventLogRoute(deps: CanvasEventLogRouteDeps = {}) {
       }
       if (!body) {
         return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 })
-      }
-      if (typeof body.method !== "string" && typeof body.name === "string") {
-        try {
-          const args = isObject(body.arguments) ? body.arguments : {}
-          const out = await executeCanvasMcpTool(body.name, args, { store: getStore() })
-          return Response.json(out)
-        } catch (err) {
-          return Response.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status: 400 })
-        }
       }
       const res = await getMcp().handleRpc(body)
       if (res === null) return new Response(null, { status: 202 })
@@ -124,9 +119,9 @@ export function createCanvasEventLogRoute(deps: CanvasEventLogRouteDeps = {}) {
       if (!assetId) return Response.json({ error: "Asset not found" }, { status: 404 })
       const store = getStore()
       const asset = store.getAsset(assetId)
-      if (!asset) return Response.json({ error: "Asset not found" }, { status: 404 })
+      if (!asset || !existsSync(asset.storagePath)) return Response.json({ error: "Asset not found" }, { status: 404 })
       return new Response(Bun.file(asset.storagePath), {
-        headers: { "Content-Type": asset.mimeType },
+        headers: { "Content-Type": asset.mimeType, "X-Content-Type-Options": "nosniff" },
       })
     }
 
@@ -173,17 +168,19 @@ export function createCanvasEventLogRoute(deps: CanvasEventLogRouteDeps = {}) {
         publishToLane(event.laneId, { kind: "event", event } satisfies ServerToClientMessage)
         return Response.json({ ok: true, seq: event.seq })
       } catch (err) {
-        return Response.json(
-          { ok: false, error: err instanceof Error ? err.message : String(err) },
-          { status: 500 },
-        )
+        const status = err instanceof CanvasLaneMismatchError ? 409 : 500
+        return Response.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status })
       }
     }
 
     if (sub.action === "assets" && req.method === "POST") {
+      // Raster images only, sniffed against the declared type (lib/board-assets.ts): never html/svg from our origin.
+      if (Number(req.headers.get("content-length") ?? 0) > BOARD_ASSET_MAX_BYTES + MULTIPART_OVERHEAD) {
+        return Response.json({ error: "too_large" }, { status: 413 })
+      }
       const contentType = req.headers.get("content-type") ?? ""
-      let bytes: Uint8Array | null = null
-      let mimeType = "application/octet-stream"
+      let bytes: Uint8Array
+      let mimeType: string
 
       if (contentType.includes("multipart/form-data")) {
         const form = await req.formData()
@@ -192,17 +189,21 @@ export function createCanvasEventLogRoute(deps: CanvasEventLogRouteDeps = {}) {
           return Response.json({ error: "No file uploaded" }, { status: 400 })
         }
         bytes = new Uint8Array(await file.arrayBuffer())
-        mimeType = file.type || "application/octet-stream"
+        mimeType = file.type
       } else {
-        const buf = new Uint8Array(await req.arrayBuffer())
-        if (buf.byteLength === 0) {
-          return Response.json({ error: "No file uploaded" }, { status: 400 })
-        }
-        bytes = buf
-        mimeType = contentType.split(";")[0]?.trim() || "application/octet-stream"
+        bytes = new Uint8Array(await req.arrayBuffer())
+        mimeType = contentType.split(";")[0] ?? ""
+      }
+      mimeType = mimeType.trim().toLowerCase()
+
+      if (bytes.byteLength === 0) return Response.json({ error: "No file uploaded" }, { status: 400 })
+      if (bytes.byteLength > BOARD_ASSET_MAX_BYTES) return Response.json({ error: "too_large" }, { status: 413 })
+      if (!BOARD_ASSET_MIMES[mimeType] || sniff(bytes) !== mimeType) {
+        return Response.json({ error: "unsupported_type" }, { status: 415 })
       }
 
-      const saved = store.saveAsset(sub.canvasId, bytes, mimeType)
+      const saved = await store.saveAsset(sub.canvasId, bytes, mimeType)
+      if (!saved) return Response.json({ error: "Canvas not found" }, { status: 404 })
       return Response.json({
         assetId: saved.assetId,
         mimeType: saved.mimeType,

@@ -31,7 +31,7 @@ import { handleNotesRoute } from "./routes/notes"
 import { createTasksAgentRoute } from "./routes/tasks-agent"
 import { tasksAgent, tasksChat } from "./wiring/tasks-agent"
 import { createCanvasRoute } from "./routes/canvas"
-import { handleCanvasEventLogRoute, matchLaneWsPath } from "./routes/canvas-event-log"
+import { handleCanvasEventLogRoute, matchLaneWsPath, WS_LANES_PREFIX } from "./routes/canvas-event-log"
 import { handleDesignStateRoute } from "./routes/design-state"
 import { tursoQuery } from "./lib/turso"
 import { canvasPickNotify, canvasSend, canvasStatus, canvasStore, referencesFor, setCanvasDeliver } from "./wiring/canvas"
@@ -120,7 +120,7 @@ export function createCompanionServer(port: number) {
       // CORS preflight for the Canvas page (routes/board.ts): carries no token by design.
       const preflight = boardCors(req, url)
       if (preflight) return preflight
-      const isStateMutation = url.pathname === "/ws" || url.pathname.startsWith("/api/")
+      const isStateMutation = url.pathname === "/ws" || url.pathname.startsWith(WS_LANES_PREFIX) || url.pathname.startsWith("/api/")
       if (isStateMutation && !checkBearer(req)) {
         return unauthorized()
       }
@@ -171,7 +171,8 @@ export function createCompanionServer(port: number) {
       }
 
       // ── Event-sourced canvas lane sync (routes/canvas-event-log.ts) ──
-      if (url.pathname.startsWith("/ws/lanes/")) {
+      // Behind the Bearer gate above; the socket is bound to its URL lane.
+      if (url.pathname.startsWith(WS_LANES_PREFIX)) {
         const laneId = matchLaneWsPath(url.pathname)
         if (!laneId) return Response.json({ ok: false, error: "bad_lane" }, { status: 400 })
         const upgraded = server.upgrade(req, {

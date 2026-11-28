@@ -11,7 +11,7 @@
       "modules": [
         {
           "path": "companion-server.ts",
-          "lines": 245,
+          "lines": 246,
           "kind": "route-host",
           "exports": [
             "createCompanionServer"
@@ -74,11 +74,6 @@
               "method": "*",
               "path": "/health",
               "prefix": false
-            },
-            {
-              "method": "*",
-              "path": "/ws/lanes/",
-              "prefix": true
             },
             {
               "method": "*",
@@ -943,7 +938,7 @@
         },
         {
           "path": "lib/board-mcp.ts",
-          "lines": 143,
+          "lines": 144,
           "kind": "lib",
           "exports": [
             "BOARD_MCP_TOOLS",
@@ -1963,11 +1958,12 @@
         },
         {
           "path": "lib/canvas-event-log.ts",
-          "lines": 577,
+          "lines": 578,
           "kind": "lib",
           "exports": [
             "CanvasMutationInput",
             "SNAPSHOT_COMPACTION_INTERVAL",
+            "CanvasLaneMismatchError",
             "CANVAS_EVENT_LOG_PRAGMAS",
             "CANVAS_EVENT_LOG_DDL",
             "initCanvasEventLogDb",
@@ -1994,9 +1990,7 @@
           "apiCalls": [],
           "imports": [
             "../packages/protocol/src/canvas.ts",
-            "lib/db-path.ts",
-            "lib/canvas-event-snapshot.ts",
-            "lib/canvas-mcp.ts"
+            "lib/db-path.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2006,7 +2000,7 @@
         },
         {
           "path": "lib/canvas-event-snapshot.ts",
-          "lines": 479,
+          "lines": 459,
           "kind": "lib",
           "exports": [
             "LaneSocketLike",
@@ -2026,8 +2020,7 @@
           ],
           "state": [
             "laneSubscribers: Map",
-            "pendingSnapshots: Map",
-            "socketLanes: WeakMap"
+            "pendingSnapshots: Map"
           ],
           "emits": [],
           "consumes": [],
@@ -8819,7 +8812,7 @@
         },
         {
           "path": "routes/canvas-event-log.ts",
-          "lines": 218,
+          "lines": 219,
           "kind": "route-host",
           "exports": [
             "CANVAS_MCP_PATH",
@@ -8833,16 +8826,6 @@
           "emits": [],
           "consumes": [],
           "endpoints": [
-            {
-              "method": "*",
-              "path": "/api/mcp/canvas",
-              "prefix": false
-            },
-            {
-              "method": "*",
-              "path": "/api/canvases/mcp",
-              "prefix": false
-            },
             {
               "method": "POST",
               "path": "/api/canvases",
@@ -8861,7 +8844,10 @@
           ],
           "apiCalls": [],
           "imports": [
+            "lib/board-assets.ts",
             "lib/canvas-event-log.ts",
+            "lib/canvas-event-snapshot.ts",
+            "lib/canvas-mcp.ts",
             "lib/json-body.ts"
           ],
           "listeners": [],
@@ -11612,7 +11598,7 @@
             "wiring/shell-sessions.ts",
             "wiring/pane-mirror.ts",
             "wiring/board.ts",
-            "lib/canvas-event-log.ts",
+            "lib/canvas-event-snapshot.ts",
             "lib/brain.ts",
             "lib/brain-trace.ts",
             "wiring/brain.ts"
@@ -11945,7 +11931,6 @@
           "module": "lib/auth.ts",
           "callers": [
             "companion-server.ts#* /ws",
-            "companion-server.ts#* /ws/lanes/",
             "routes/board.ts#POST /api/board/resolve-url",
             "routes/brain.ts",
             "routes/github-webhook.ts",
@@ -11984,7 +11969,6 @@
           "module": "lib/vault-guard.ts",
           "callers": [
             "companion-server.ts#* /ws",
-            "companion-server.ts#* /ws/lanes/",
             "routes/api.ts#* /api/feed"
           ]
         },
@@ -11992,7 +11976,6 @@
           "module": "state.ts",
           "callers": [
             "companion-server.ts#* /ws",
-            "companion-server.ts#* /ws/lanes/",
             "routes/api.ts#* /api/feed"
           ]
         },
@@ -12011,13 +11994,13 @@
         "TERMINAL_PATH": {
           "module": "lib/terminal-bridge.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "checkBearerHeaderOnly": {
           "module": "lib/auth.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/",
+            "companion-server.ts#* /ws",
             "lib/vault-guard.ts",
             "routes/records.ts",
             "routes/vault.ts"
@@ -12026,7 +12009,7 @@
         "shellNetworkRefusal": {
           "module": "lib/terminal-bridge.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/",
+            "companion-server.ts#* /ws",
             "routes/api.ts#POST /api/spawn-session",
             "routes/api.ts#POST /api/sessions/resume",
             "routes/api.ts#POST /api/shell/close"
@@ -12035,7 +12018,7 @@
         "getShellSession": {
           "module": "lib/shell-sessions.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/",
+            "companion-server.ts#* /ws",
             "routes/command.ts#POST /api/command/list",
             "wiring/shell-sessions.ts"
           ]
@@ -12043,37 +12026,37 @@
         "parseTerminalSize": {
           "module": "lib/terminal-bridge.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "MAX_ATTACHES_PER_KEY": {
           "module": "lib/terminal-bridge.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "attachCount": {
           "module": "wiring/shell-sessions.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "PANE_MIRROR_PATH": {
           "module": "lib/pane-mirror.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "paneMirrorUpgrade": {
           "module": "lib/pane-mirror.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "resolveSession": {
           "module": "lib/sessions.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/",
+            "companion-server.ts#* /ws",
             "routes/api.ts#POST /api/session/interrupt",
             "routes/attach.ts#POST /api/attach",
             "routes/command.ts#POST /api/command/suggest",
@@ -12089,193 +12072,193 @@
         "mirrorViewerCount": {
           "module": "wiring/pane-mirror.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleApiRoute": {
           "module": "routes/api.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleAttachRoute": {
           "module": "routes/attach.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleAutoCompactRoute": {
           "module": "routes/auto-compact.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleBoardRoute": {
           "module": "routes/board.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleBodyRoute": {
           "module": "routes/body.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "brainRoute": {
           "module": "routes/brain.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleBuilderJobsRoute": {
           "module": "routes/builder-jobs.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleCanvasEventLogRoute": {
           "module": "routes/canvas-event-log.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleCaptureRoute": {
           "module": "routes/capture.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleCommandRoute": {
           "module": "routes/command.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleCopyJobsRoute": {
           "module": "routes/copy-jobs.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleDesignStateRoute": {
           "module": "routes/design-state.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleDialogRoute": {
           "module": "routes/dialogs.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleFilesRoute": {
           "module": "routes/files.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleGaugeRoute": {
           "module": "routes/gauge.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleGithubWebhookRoute": {
           "module": "routes/github-webhook.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleGoalsRoute": {
           "module": "routes/goals.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleHookRoute": {
           "module": "routes/hooks.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleMediaRoute": {
           "module": "routes/media.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleModelRoute": {
           "module": "routes/model.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleMyTasksRoute": {
           "module": "routes/my-tasks.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleNotesRoute": {
           "module": "routes/notes.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleOrchestratorRoute": {
           "module": "routes/orchestrator.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleRecordsRoute": {
           "module": "routes/records.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleTasteRoute": {
           "module": "routes/taste.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleTriageRoute": {
           "module": "routes/triage.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleTripsRoute": {
           "module": "routes/trips.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleVaultRoute": {
           "module": "routes/vault.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleWorkerBlockedRoute": {
           "module": "routes/worker-blocked.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "handleWorkerMcpRoute": {
           "module": "routes/worker-mcp.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "BadJsonBody": {
           "module": "lib/json-body.ts",
           "callers": [
-            "companion-server.ts#* /ws/lanes/"
+            "companion-server.ts#* /ws"
           ]
         },
         "websocket": {
@@ -13599,6 +13582,13 @@
             "routes/board.ts"
           ]
         },
+        "createCanvasMcpHandler": {
+          "module": "lib/canvas-mcp.ts",
+          "callers": [
+            "lib/board-mcp.ts",
+            "routes/canvas-event-log.ts"
+          ]
+        },
         "JsonRpcResponse": {
           "module": "lib/worker-mcp.ts",
           "callers": [
@@ -13660,12 +13650,6 @@
           ]
         },
         "CANVAS_MCP_TOOLS": {
-          "module": "lib/canvas-mcp.ts",
-          "callers": [
-            "lib/board-mcp.ts"
-          ]
-        },
-        "createCanvasMcpHandler": {
           "module": "lib/canvas-mcp.ts",
           "callers": [
             "lib/board-mcp.ts"
@@ -13851,7 +13835,8 @@
           "module": "lib/board-assets.ts",
           "callers": [
             "lib/board-url-resolve.ts",
-            "routes/board.ts#POST /api/board/resolve-url"
+            "routes/board.ts#POST /api/board/resolve-url",
+            "routes/canvas-event-log.ts#* /api/canvases/"
           ]
         },
         "captureFullPageScreenshot": {
@@ -14616,7 +14601,8 @@
         "sniff": {
           "module": "lib/board-assets.ts",
           "callers": [
-            "lib/byq.ts"
+            "lib/byq.ts",
+            "routes/canvas-event-log.ts#* /api/canvases/"
           ]
         },
         "CanvasEventLogStore": {
@@ -14644,7 +14630,9 @@
         "publishToLane": {
           "module": "lib/canvas-event-snapshot.ts",
           "callers": [
-            "lib/canvas-mcp.ts"
+            "lib/canvas-mcp.ts",
+            "routes/canvas-event-log.ts",
+            "routes/canvas-event-log.ts#* /api/canvases/"
           ]
         },
         "requestClientSnapshot": {
@@ -19495,7 +19483,7 @@
           "callers": [
             "routes/api.ts#* /api/feed",
             "routes/board.ts",
-            "routes/canvas-event-log.ts#* /api/mcp/canvas"
+            "routes/canvas-event-log.ts"
           ]
         },
         "resolveQuestion": {
@@ -19914,6 +19902,58 @@
             "routes/builder-jobs.ts#GET /api/builder-jobs",
             "wiring/worker-mcp.ts",
             "ws.ts"
+          ]
+        },
+        "CanvasLaneMismatchError": {
+          "module": "lib/canvas-event-log.ts",
+          "callers": [
+            "routes/canvas-event-log.ts",
+            "routes/canvas-event-log.ts#* /api/canvases/"
+          ]
+        },
+        "WS_LANES_PREFIX": {
+          "module": "lib/canvas-event-snapshot.ts",
+          "callers": [
+            "routes/canvas-event-log.ts"
+          ]
+        },
+        "laneWsClose": {
+          "module": "lib/canvas-event-snapshot.ts",
+          "callers": [
+            "routes/canvas-event-log.ts",
+            "ws.ts"
+          ]
+        },
+        "laneWsMessage": {
+          "module": "lib/canvas-event-snapshot.ts",
+          "callers": [
+            "routes/canvas-event-log.ts",
+            "ws.ts"
+          ]
+        },
+        "laneWsOpen": {
+          "module": "lib/canvas-event-snapshot.ts",
+          "callers": [
+            "routes/canvas-event-log.ts",
+            "ws.ts"
+          ]
+        },
+        "matchLaneWsPath": {
+          "module": "lib/canvas-event-snapshot.ts",
+          "callers": [
+            "routes/canvas-event-log.ts"
+          ]
+        },
+        "CanvasMcpHandler": {
+          "module": "lib/canvas-mcp.ts",
+          "callers": [
+            "routes/canvas-event-log.ts"
+          ]
+        },
+        "BOARD_ASSET_MIMES": {
+          "module": "lib/board-assets.ts",
+          "callers": [
+            "routes/canvas-event-log.ts#* /api/canvases/"
           ]
         },
         "SendResult": {

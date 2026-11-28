@@ -16,7 +16,15 @@ export interface LaneSocketLike {
 }
 
 const laneSubscribers = new Map<string, Set<LaneSocketLike>>()
-const pendingSnapshots = new Map<string, (imageBase64: string) => void>()
+interface PendingSnapshot {
+  laneId: string
+  canvasId: string
+  resolve: (imageBase64: string) => void
+}
+const pendingSnapshots = new Map<string, PendingSnapshot>()
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+// A retina PNG upload over Tailscale/cellular; past this the headless render answers.
+const CLIENT_SNAPSHOT_TIMEOUT_MS = 2000
 
 export function subscribeLaneSocket(laneId: string, ws: LaneSocketLike): void {
   let set = laneSubscribers.get(laneId)
@@ -54,11 +62,13 @@ export function publishToLane(laneId: string, message: ServerToClientMessage): n
   return delivered
 }
 
-export function resolveClientSnapshot(requestId: string, imageBase64: string): boolean {
-  const resolver = pendingSnapshots.get(requestId)
-  if (!resolver) return false
+/** Only a socket on the request's lane, for the request's canvas, answering with a PNG, resolves it. */
+export function resolveClientSnapshot(requestId: string, laneId: string, canvasId: string, imageBase64: string): boolean {
+  const pending = pendingSnapshots.get(requestId)
+  if (!pending || pending.laneId !== laneId || pending.canvasId !== canvasId) return false
+  if (!Buffer.from(imageBase64.slice(0, 12), "base64").subarray(0, 8).equals(PNG_MAGIC)) return false
   pendingSnapshots.delete(requestId)
-  resolver(imageBase64)
+  pending.resolve(imageBase64)
   return true
 }
 
@@ -69,15 +79,19 @@ export function requestClientSnapshot(
 ): Promise<string | null> {
   if (laneSubscriberCount(laneId) === 0) return Promise.resolve(null)
   const requestId = `snap_${crypto.randomUUID()}`
-  const timeoutMs = opts.timeoutMs ?? 150
+  const timeoutMs = opts.timeoutMs ?? CLIENT_SNAPSHOT_TIMEOUT_MS
   return new Promise<string | null>((resolve) => {
     const timer = setTimeout(() => {
       pendingSnapshots.delete(requestId)
       resolve(null)
     }, timeoutMs)
-    pendingSnapshots.set(requestId, (imageBase64) => {
-      clearTimeout(timer)
-      resolve(imageBase64)
+    pendingSnapshots.set(requestId, {
+      laneId,
+      canvasId,
+      resolve: (imageBase64) => {
+        clearTimeout(timer)
+        resolve(imageBase64)
+      },
     })
     publishToLane(laneId, {
       kind: "capture_snapshot",
@@ -164,22 +178,11 @@ function decodePencilKitStrokePaths(pkdrawingBase64: string, offsetX = 0, offset
         if (paths.length > 0) return paths.join("")
       }
     } catch {
-      /* fall through to binary stroke extraction */
+      /* not JSON strokes */
     }
   }
-
-  const pointCount = Math.max(2, Math.min(32, Math.floor(bytes.length / 2)))
-  const coords: Array<{ x: number; y: number }> = []
-  for (let i = 0; i < pointCount; i++) {
-    const b1 = bytes[(i * 2) % bytes.length] ?? 0
-    const b2 = bytes[(i * 2 + 1) % bytes.length] ?? 0
-    coords.push({
-      x: offsetX + 16 + (b1 % 220),
-      y: offsetY + 16 + (b2 % 140),
-    })
-  }
-  const d = coords.map((pt, i) => `${i === 0 ? "M" : "L"}${num(pt.x)} ${num(pt.y)}`).join(" ")
-  return `<path d="${d}" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>`
+  // ponytail: a binary Apple PKDrawing is opaque here; only the client capture renders its ink.
+  return ""
 }
 
 function renderNodeSvg(node: CanvasNode, rect: CanvasRect, store?: CanvasEventLogStore): string {
@@ -348,29 +351,25 @@ export function matchLaneWsPath(pathname: string): string | null {
   }
 }
 
-const socketLanes = new WeakMap<LaneSocketLike, Set<string>>()
-
-function trackSubscription(ws: LaneSocketLike, laneId: string): void {
-  let set = socketLanes.get(ws)
-  if (!set) {
-    set = new Set()
-    socketLanes.set(ws, set)
-  }
-  set.add(laneId)
+// A socket is bound to the lane in its URL: it hears, reads and writes that lane only.
+export function laneWsOpen(ws: LaneSocketLike, laneId: string): void {
   subscribeLaneSocket(laneId, ws)
 }
 
-export function laneWsOpen(ws: LaneSocketLike, laneId: string): void {
-  trackSubscription(ws, laneId)
+export function laneWsClose(ws: LaneSocketLike, laneId: string): void {
+  unsubscribeLaneSocket(laneId, ws)
 }
 
-export function laneWsClose(ws: LaneSocketLike, laneId?: string): void {
-  if (laneId) unsubscribeLaneSocket(laneId, ws)
-  const set = socketLanes.get(ws)
-  if (set) {
-    for (const id of set) unsubscribeLaneSocket(id, ws)
-    socketLanes.delete(ws)
-  }
+function sendError(ws: LaneSocketLike, code: string, message: string, eventId?: string): void {
+  ws.send(JSON.stringify({ kind: "error", code, message, ...(eventId ? { eventId } : {}) } satisfies ServerToClientMessage))
+}
+
+/** The lane check for hello/commit: the message's lane and the canvas's stored lane must be the socket's lane. */
+function laneRefusal(store: CanvasEventLogStore, socketLane: string, msgLane: string, canvasId: string): string | null {
+  if (msgLane && msgLane !== socketLane) return "laneId does not match this socket's lane"
+  const row = store.getCanvasRow(canvasId)
+  if (row && row.lane_id !== socketLane) return "Canvas belongs to a different lane"
+  return null
 }
 
 export async function laneWsMessage(
@@ -413,49 +412,37 @@ export async function laneWsMessage(
   }
 
   if (msg.kind === "snapshot_response") {
-    resolveClientSnapshot(msg.requestId, msg.imageBase64)
+    resolveClientSnapshot(msg.requestId, laneId, msg.canvasId, msg.imageBase64)
     return
   }
 
   if (msg.kind === "hello") {
-    const effectiveLaneId = msg.laneId || laneId
-    trackSubscription(ws, effectiveLaneId)
-
-    await store.laneQueue.enqueue(effectiveLaneId, async () => {
-      const sync = store.syncCanvas(msg.canvasId, msg.lastSeenSeq)
-      if (!sync) {
+    const refused = laneRefusal(store, laneId, msg.laneId, msg.canvasId)
+    if (refused) return sendError(ws, "LANE_MISMATCH", refused)
+    try {
+      await store.laneQueue.enqueue(laneId, async () => {
+        const sync = store.syncCanvas(msg.canvasId, msg.lastSeenSeq)
+        if (!sync) return sendError(ws, "NOT_FOUND", "Canvas does not exist")
         ws.send(
           JSON.stringify({
-            kind: "error",
-            code: "NOT_FOUND",
-            message: "Canvas does not exist",
+            kind: "welcome",
+            latestSeq: sync.latestSeq,
+            ...(sync.snapshot ? { snapshot: sync.snapshot } : {}),
+            replayEvents: sync.events,
           } satisfies ServerToClientMessage),
         )
-        return
-      }
-      ws.send(
-        JSON.stringify({
-          kind: "welcome",
-          latestSeq: sync.latestSeq,
-          ...(sync.snapshot ? { snapshot: sync.snapshot } : {}),
-          replayEvents: sync.events,
-        } satisfies ServerToClientMessage),
-      )
-    })
+      })
+    } catch (err) {
+      sendError(ws, "SYNC_FAILED", err instanceof Error ? err.message : String(err))
+    }
     return
   }
 
   if (msg.kind === "commit") {
-    const effectiveLaneId = msg.laneId || laneId
-    trackSubscription(ws, effectiveLaneId)
+    const refused = laneRefusal(store, laneId, msg.laneId, msg.canvasId)
+    if (refused) return sendError(ws, "LANE_MISMATCH", refused, msg.eventId)
     try {
-      const event = await store.processMutationCommit(
-        msg.canvasId,
-        effectiveLaneId,
-        msg.eventId,
-        msg.actor,
-        msg.mutation,
-      )
+      const event = await store.processMutationCommit(msg.canvasId, laneId, msg.eventId, msg.actor, msg.mutation)
       ws.send(
         JSON.stringify({
           kind: "ack",
@@ -465,14 +452,7 @@ export async function laneWsMessage(
       )
       publishToLane(event.laneId, { kind: "event", event } satisfies ServerToClientMessage)
     } catch (err) {
-      ws.send(
-        JSON.stringify({
-          kind: "error",
-          code: "COMMIT_FAILED",
-          message: err instanceof Error ? err.message : String(err),
-          eventId: msg.eventId,
-        } satisfies ServerToClientMessage),
-      )
+      sendError(ws, "COMMIT_FAILED", err instanceof Error ? err.message : String(err), msg.eventId)
     }
   }
 }

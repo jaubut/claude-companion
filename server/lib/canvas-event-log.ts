@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { z } from "zod"
 import {
@@ -13,10 +13,15 @@ import { companionDbPath } from "./db-path"
 export type CanvasMutationInput = CanvasMutationPayload | z.input<typeof CanvasMutationPayloadSchema>
 
 export * from "../../packages/protocol/src/canvas"
-export * from "./canvas-event-snapshot"
-export * from "./canvas-mcp"
 
 export const SNAPSHOT_COMPACTION_INTERVAL = 100
+
+/** A commit naming a lane other than the canvas's stored lane: a canvas lives on exactly one lane. */
+export class CanvasLaneMismatchError extends Error {
+  constructor(canvasId: string) {
+    super(`Canvas ${canvasId} belongs to a different lane`)
+  }
+}
 
 export const CANVAS_EVENT_LOG_PRAGMAS = `
 PRAGMA journal_mode = WAL;
@@ -41,11 +46,12 @@ CREATE TABLE IF NOT EXISTS canvas_events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     canvas_id TEXT NOT NULL,
     lane_id TEXT NOT NULL,
-    event_id TEXT NOT NULL UNIQUE,
+    event_id TEXT NOT NULL,
     actor TEXT NOT NULL,
     type TEXT NOT NULL,
     payload_json TEXT NOT NULL,
     created_at INTEGER NOT NULL,
+    UNIQUE (canvas_id, event_id),
     FOREIGN KEY (canvas_id) REFERENCES canvases(canvas_id) ON DELETE CASCADE
 );
 
@@ -344,15 +350,20 @@ export function createCanvasEventLogStore(opts: CanvasEventLogStoreOptions = {})
     rawMutation: CanvasMutationInput,
   ): Promise<SequencedCanvasEvent> {
     const mutation = CanvasMutationPayloadSchema.parse(rawMutation)
-    // Serialize on the canvas's lane (or resolved laneId) so multi-source commits never race
+    // Serialize on the canvas's lane so multi-source commits never race. The stored lane is authoritative.
     const existingCanvas = getCanvasRow(canvasId)
+    if (existingCanvas && laneId && laneId !== existingCanvas.lane_id) {
+      return Promise.reject(new CanvasLaneMismatchError(canvasId))
+    }
     const targetLaneId = existingCanvas?.lane_id ?? (laneId || canvasId)
 
     return laneQueue.enqueue(targetLaneId, async () => {
-      // 1. Idempotency check
+      // 1. Idempotency check (event ids are scoped to their canvas)
       const existing = db
-        .prepare("SELECT seq, canvas_id, lane_id, event_id, actor, type, payload_json, created_at FROM canvas_events WHERE event_id = ?")
-        .get(eventId) as CanvasEventRow | undefined
+        .prepare(
+          "SELECT seq, canvas_id, lane_id, event_id, actor, type, payload_json, created_at FROM canvas_events WHERE canvas_id = ? AND event_id = ?",
+        )
+        .get(canvasId, eventId) as CanvasEventRow | undefined
 
       if (existing) {
         return {
@@ -368,7 +379,9 @@ export function createCanvasEventLogStore(opts: CanvasEventLogStoreOptions = {})
 
       // 2. Ensure or fetch current Canvas document state
       const canvasRow = ensureCanvas(canvasId, targetLaneId)
-      const effectiveLaneId = laneId || canvasRow.lane_id
+      // A concurrent first commit may have created the canvas on another lane.
+      if (canvasRow.lane_id !== targetLaneId) throw new CanvasLaneMismatchError(canvasId)
+      const effectiveLaneId = canvasRow.lane_id
 
       const cached = tailCache.get(canvasId)
       let currentDoc: CanvasDocument
@@ -388,42 +401,29 @@ export function createCanvasEventLogStore(opts: CanvasEventLogStoreOptions = {})
       const payloadJson = JSON.stringify(mutation)
       const eventsSinceSnapshot = currentPendingCount + 1
 
-      // 4. Atomic Write Transaction
-      db.exec("BEGIN TRANSACTION")
-      let seq: number
-      let newSnapshotSeq = canvasRow.snapshot_seq
-      try {
+      // 4. Atomic write transaction (bun:sqlite rolls back on throw)
+      const write = db.transaction((): { seq: number; snapshotSeq: number } => {
         const res = db
           .prepare(
             `INSERT INTO canvas_events (canvas_id, lane_id, event_id, actor, type, payload_json, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(canvasId, effectiveLaneId, eventId, actor, mutation.type, payloadJson, now)
+        const seq = Number(res.lastInsertRowid)
 
-        seq = Number(res.lastInsertRowid)
+        db.prepare("UPDATE canvases SET latest_seq = ?, updated_at = ? WHERE canvas_id = ?").run(seq, now, canvasId)
 
-        db.prepare("UPDATE canvases SET latest_seq = ?, updated_at = ? WHERE canvas_id = ?").run(
+        // Rewrite the snapshot every N events of this canvas
+        if (eventsSinceSnapshot < compactionInterval) return { seq, snapshotSeq: canvasRow.snapshot_seq }
+        db.prepare("UPDATE canvases SET snapshot_json = ?, snapshot_seq = ?, updated_at = ? WHERE canvas_id = ?").run(
+          JSON.stringify(newDoc),
           seq,
           now,
           canvasId,
         )
-
-        // Periodically rewrite snapshot every N (100) events
-        if (seq % compactionInterval === 0 || eventsSinceSnapshot >= compactionInterval) {
-          db.prepare("UPDATE canvases SET snapshot_json = ?, snapshot_seq = ?, updated_at = ? WHERE canvas_id = ?").run(
-            JSON.stringify(newDoc),
-            seq,
-            now,
-            canvasId,
-          )
-          newSnapshotSeq = seq
-        }
-
-        db.exec("COMMIT")
-      } catch (err) {
-        db.exec("ROLLBACK")
-        throw err
-      }
+        return { seq, snapshotSeq: seq }
+      })
+      const { seq, snapshotSeq: newSnapshotSeq } = write()
 
       tailCache.set(canvasId, {
         seq,
@@ -489,19 +489,20 @@ export function createCanvasEventLogStore(opts: CanvasEventLogStoreOptions = {})
     return { latestSeq: canvas.latest_seq, snapshot, events }
   }
 
-  function saveAsset(
+  /** Null when the canvas does not exist: an upload never creates one. The caller validates type and size. */
+  async function saveAsset(
     canvasId: string,
     bytes: Uint8Array | Buffer,
-    mimeType = "application/octet-stream",
+    mimeType: string,
     customAssetId?: string,
-  ): CanvasAssetRecord {
-    ensureCanvas(canvasId, canvasId)
-    mkdirSync(assetsDir, { recursive: true })
+  ): Promise<CanvasAssetRecord | null> {
+    if (!getCanvasRow(canvasId)) return null
+    mkdirSync(assetsDir, { recursive: true, mode: 0o700 })
     const assetId = customAssetId ?? `ast_${crypto.randomUUID()}`
     const safeFile = assetId.replace(/[^A-Za-z0-9_.-]/g, "_")
     const storagePath = join(assetsDir, `${safeFile}.bin`)
     const buf = Buffer.from(bytes)
-    writeFileSync(storagePath, buf)
+    await Bun.write(storagePath, buf)
     const createdAt = Date.now()
     db.prepare(
       "INSERT OR REPLACE INTO canvas_assets (asset_id, canvas_id, mime_type, byte_size, storage_path, created_at) VALUES (?, ?, ?, ?, ?, ?)",

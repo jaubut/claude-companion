@@ -1,5 +1,9 @@
 import { z } from "zod"
 
+// Size caps on the base64 blobs a client can push (a drawing is stored in every snapshot).
+export const MAX_DRAWING_BASE64 = 10 * 1024 * 1024
+export const MAX_SNAPSHOT_BASE64 = 16 * 1024 * 1024
+
 // --- Layout & Spatial Primitives ---
 
 export const ViewportStateSchema = z.object({
@@ -120,7 +124,7 @@ export type CanvasEdge = z.infer<typeof CanvasEdgeSchema>
 export const CanvasDrawingLayerSchema = z.object({
   id: z.string(),
   frameId: z.string().nullable().default(null),
-  pkdrawingBase64: z.string(),
+  pkdrawingBase64: z.string().max(MAX_DRAWING_BASE64),
   updatedAt: z.number().default(() => Date.now()),
 })
 export type CanvasDrawingLayer = z.infer<typeof CanvasDrawingLayerSchema>
@@ -232,7 +236,7 @@ export const ClientToServerMessageSchema = z.discriminatedUnion("kind", [
     kind: z.literal("snapshot_response"),
     requestId: z.string(),
     canvasId: z.string(),
-    imageBase64: z.string(),
+    imageBase64: z.string().max(MAX_SNAPSHOT_BASE64),
   }),
 ])
 export type ClientToServerMessage = z.infer<typeof ClientToServerMessageSchema>

@@ -4,11 +4,12 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Server, ServerWebSocket } from "bun"
+import { CANVAS_MCP_TOOLS, createCanvasMcpHandler, executeCanvasMcpTool } from "../lib/canvas-mcp"
 import {
-  CANVAS_MCP_TOOLS,
   CanvasDocumentSchema,
   CanvasDrawingLayerSchema,
   CanvasEdgeSchema,
+  CanvasLaneMismatchError,
   CanvasLayoutSchema,
   CanvasMutationPayloadSchema,
   CanvasNodePayloadSchema,
@@ -34,8 +35,6 @@ import {
   ViewportStateSchema,
   ViewportUpdatedMutationSchema,
   createCanvasEventLogStore,
-  createCanvasMcpHandler,
-  executeCanvasMcpTool,
   foldMutation,
 } from "../lib/canvas-event-log"
 import {
@@ -488,6 +487,63 @@ describe("Milestone 2: HTTP & WebSocket /ws/lanes/:laneId Sync Pipeline", () => 
     expect(Buffer.compare(Buffer.from(await getAssetRes.arrayBuffer()), pngBytes)).toBe(0)
   })
 
+  test("a canvas stays on its lane; event ids are per canvas; uploads are raster images on an existing canvas", async () => {
+    const canvasId = "canvas-lane-a"
+    store.ensureCanvas(canvasId, "lane-a", "Lane A")
+    const mutation = { type: "canvas.viewport.updated" as const, viewport: { x: 0, y: 0, zoom: 1 }, deviceId: "d" }
+
+    await expect(store.processMutationCommit(canvasId, "lane-b", "evt_lane_1", "x", mutation)).rejects.toBeInstanceOf(
+      CanvasLaneMismatchError,
+    )
+    const httpRes = await fetch(`${baseUrl}/api/canvases/${canvasId}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ laneId: "lane-b", mutation }),
+    })
+    expect(httpRes.status).toBe(409)
+
+    const ws = new WebSocket(`${wsBaseUrl}/ws/lanes/lane-b`)
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve()
+      ws.onerror = (e) => reject(e)
+    })
+    const errors: ServerToClientMessage[] = []
+    const twoErrors = new Promise<void>((resolve) => {
+      ws.onmessage = (evt) => {
+        errors.push(JSON.parse(String(evt.data)) as ServerToClientMessage)
+        if (errors.length === 2) resolve()
+      }
+    })
+    ws.send(JSON.stringify({ kind: "hello", laneId: "lane-b", canvasId, lastSeenSeq: 0, deviceId: "d" }))
+    ws.send(JSON.stringify({ kind: "commit", eventId: "evt_lane_2", canvasId, laneId: "lane-a", actor: "x", mutation }))
+    await twoErrors
+    expect(errors.map((m) => (m.kind === "error" ? m.code : m.kind))).toEqual(["LANE_MISMATCH", "LANE_MISMATCH"])
+    ws.close()
+    expect(store.getCanvasRow(canvasId)!.latest_seq).toBe(0)
+
+    // The same event id on two canvases is two events.
+    store.ensureCanvas("canvas-lane-a2", "lane-a", "Lane A2")
+    const e1 = await store.processMutationCommit(canvasId, "lane-a", "evt_shared", "x", mutation)
+    const e2 = await store.processMutationCommit("canvas-lane-a2", "lane-a", "evt_shared", "x", mutation)
+    expect(e2.seq).not.toBe(e1.seq)
+    expect(e2.canvasId).toBe("canvas-lane-a2")
+
+    const html = await fetch(`${baseUrl}/api/canvases/${canvasId}/assets`, {
+      method: "POST",
+      headers: { "Content-Type": "text/html" },
+      body: "<script>alert(1)</script>",
+    })
+    expect(html.status).toBe(415)
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])
+    const noCanvas = await fetch(`${baseUrl}/api/canvases/no-such-canvas/assets`, {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: png,
+    })
+    expect(noCanvas.status).toBe(404)
+    expect(store.getCanvasRow("no-such-canvas")).toBeNull()
+  })
+
   test("WebSocket disconnect/reconnect with lastSeenSeq receives missing events in a single welcome frame without missing mid-flight mutations", async () => {
     const canvasId = "canvas-ws-reconnect"
     const laneId = "lane-ws-reconnect"
@@ -667,9 +723,9 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
 
     const canvasId = "canvas-mcp-suite"
 
-    // 1. canvas.upsert_nodes: Outer autoLayout frame + noteCard + diffCard + terminalCard + checklistCard
+    // 1. canvas_upsert_nodes: Outer autoLayout frame + noteCard + diffCard + terminalCard + checklistCard
     const upsertRes = (await executeCanvasMcpTool(
-      "canvas.upsert_nodes",
+      "canvas_upsert_nodes",
       {
         canvasId,
         nodes: [
@@ -743,9 +799,9 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     )) as { ok: true; seq: number }
     expect(upsertRes.ok).toBe(true)
 
-    // 2. canvas.connect_nodes
+    // 2. canvas_connect_nodes
     const connectRes = (await executeCanvasMcpTool(
-      "canvas.connect_nodes",
+      "canvas_connect_nodes",
       {
         canvasId,
         edges: [
@@ -762,9 +818,9 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     )) as { ok: true; seq: number }
     expect(connectRes.ok).toBe(true)
 
-    // 3. canvas.move_nodes
+    // 3. canvas_move_nodes
     const moveRes = (await executeCanvasMcpTool(
-      "canvas.move_nodes",
+      "canvas_move_nodes",
       {
         canvasId,
         moves: [{ nodeId: "card-check", x: 540, y: 60, zIndex: 5 }],
@@ -773,7 +829,7 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     )) as { ok: true; seq: number }
     expect(moveRes.ok).toBe(true)
 
-    // 4. canvas.set_drawing
+    // 4. canvas_set_drawing
     const strokeJson = JSON.stringify({
       strokes: [
         {
@@ -786,7 +842,7 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
       ],
     })
     const drawingRes = (await executeCanvasMcpTool(
-      "canvas.set_drawing",
+      "canvas_set_drawing",
       {
         canvasId,
         layer: {
@@ -800,9 +856,9 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     )) as { ok: true; seq: number }
     expect(drawingRes.ok).toBe(true)
 
-    // 5. canvas.get_state
+    // 5. canvas_get_state
     const stateWithDrawings = await executeCanvasMcpTool(
-      "canvas.get_state",
+      "canvas_get_state",
       { canvasId, includeDrawings: true },
       { store },
     )
@@ -815,14 +871,14 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     expect(movedChecklist.rect.y).toBe(60)
 
     const stateWithoutDrawings = CanvasDocumentSchema.parse(
-      await executeCanvasMcpTool("canvas.get_state", { canvasId, includeDrawings: false }, { store }),
+      await executeCanvasMcpTool("canvas_get_state", { canvasId, includeDrawings: false }, { store }),
     )
     expect(stateWithoutDrawings.drawings).toHaveLength(0)
 
-    // 6. canvas.snapshot_png (Headless fallback in < 500ms)
+    // 6. canvas_snapshot_png (Headless fallback in < 500ms)
     const t0 = performance.now()
     const snapRpc = await mcpCall("tools/call", {
-      name: "canvas.snapshot_png",
+      name: "canvas_snapshot_png",
       arguments: { canvasId, scale: 1 },
     })
     const elapsedMs = performance.now() - t0
@@ -835,9 +891,9 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     expect(pngBuf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true)
     expect(pngBuf.byteLength).toBeGreaterThan(200)
 
-    // 7. canvas.delete_elements
+    // 7. canvas_delete_elements
     const deleteRes = (await executeCanvasMcpTool(
-      "canvas.delete_elements",
+      "canvas_delete_elements",
       {
         canvasId,
         nodeIds: ["frame-main"],
@@ -848,13 +904,13 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     expect(deleteRes.ok).toBe(true)
 
     const afterDeleteState = CanvasDocumentSchema.parse(
-      await executeCanvasMcpTool("canvas.get_state", { canvasId }, { store }),
+      await executeCanvasMcpTool("canvas_get_state", { canvasId }, { store }),
     )
     expect(afterDeleteState.nodes.map((n) => n.id)).toEqual(["card-check"])
     expect(afterDeleteState.edges).toEqual([])
   })
 
-  test("canvas.snapshot_png uses active Apple client capture_snapshot primary route when connected, and falls back to headless otherwise", async () => {
+  test("canvas_snapshot_png uses active Apple client capture_snapshot primary route when connected, and falls back to headless otherwise", async () => {
     const canvasId = "canvas-client-snap"
     const laneId = "lane-client-snap"
     store.ensureCanvas(canvasId, laneId, "Client Snapshot Canvas")
@@ -885,7 +941,7 @@ describe("Milestone 3: 7 MCP canvas.* Tools & Headless Snapshot Engine", () => {
     }
 
     const snapResult = (await executeCanvasMcpTool(
-      "canvas.snapshot_png",
+      "canvas_snapshot_png",
       { canvasId, scale: 2 },
       { store },
     )) as { imageBase64: string }

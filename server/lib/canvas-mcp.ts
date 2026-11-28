@@ -18,7 +18,7 @@ import { type JsonRpcResponse, rpcErr, rpcOk, toolResult } from "./worker-mcp"
 
 export const CANVAS_MCP_TOOLS = [
   {
-    name: "canvas.get_state",
+    name: "canvas_get_state",
     description: "Inspect complete canvas snapshot state (nodes, edges, drawings, viewport).",
     inputSchema: {
       type: "object",
@@ -30,7 +30,7 @@ export const CANVAS_MCP_TOOLS = [
     },
   },
   {
-    name: "canvas.upsert_nodes",
+    name: "canvas_upsert_nodes",
     description: "Create or replace structured card nodes (frame, noteCard, diffCard, terminalCard, checklistCard, imageCard).",
     inputSchema: {
       type: "object",
@@ -42,7 +42,7 @@ export const CANVAS_MCP_TOOLS = [
     },
   },
   {
-    name: "canvas.move_nodes",
+    name: "canvas_move_nodes",
     description: "Perform atomic spatial layout shifts for one or more nodes.",
     inputSchema: {
       type: "object",
@@ -54,7 +54,7 @@ export const CANVAS_MCP_TOOLS = [
     },
   },
   {
-    name: "canvas.delete_elements",
+    name: "canvas_delete_elements",
     description: "Remove cards/edges; clean up children when cascadeChildren is true.",
     inputSchema: {
       type: "object",
@@ -68,7 +68,7 @@ export const CANVAS_MCP_TOOLS = [
     },
   },
   {
-    name: "canvas.connect_nodes",
+    name: "canvas_connect_nodes",
     description: "Draw semantic directed edge vectors between canvas nodes.",
     inputSchema: {
       type: "object",
@@ -80,7 +80,7 @@ export const CANVAS_MCP_TOOLS = [
     },
   },
   {
-    name: "canvas.set_drawing",
+    name: "canvas_set_drawing",
     description: "Programmatically inject PencilKit stroke vectors onto a canvas or frame.",
     inputSchema: {
       type: "object",
@@ -92,7 +92,7 @@ export const CANVAS_MCP_TOOLS = [
     },
   },
   {
-    name: "canvas.snapshot_png",
+    name: "canvas_snapshot_png",
     description: "Capture composite render (Node + PencilKit Ink) as a base64-encoded PNG.",
     inputSchema: {
       type: "object",
@@ -130,11 +130,11 @@ export async function executeCanvasMcpTool(
   const eventId = typeof args.eventId === "string" && args.eventId.trim() ? args.eventId.trim() : `evt_${crypto.randomUUID()}`
 
   switch (name) {
-    case "canvas.get_state": {
+    case "canvas_get_state": {
       const includeDrawings = args.includeDrawings !== false
       return store.getMaterializedDocument(canvasId, { includeDrawings, autoCreate: true, laneId })!
     }
-    case "canvas.upsert_nodes": {
+    case "canvas_upsert_nodes": {
       const nodes = (Array.isArray(args.nodes) ? args.nodes : []).map((n) => CanvasNodeSchema.parse(n))
       const ev = await store.processMutationCommit(canvasId, laneId, eventId, actor, {
         type: "canvas.nodes.upserted",
@@ -143,7 +143,7 @@ export async function executeCanvasMcpTool(
       publishToLane(ev.laneId, { kind: "event", event: ev })
       return { ok: true, seq: ev.seq }
     }
-    case "canvas.move_nodes": {
+    case "canvas_move_nodes": {
       const moves = (Array.isArray(args.moves) ? args.moves : []).map((m) => NodeMoveSchema.parse(m))
       const ev = await store.processMutationCommit(canvasId, laneId, eventId, actor, {
         type: "canvas.nodes.moved",
@@ -152,7 +152,7 @@ export async function executeCanvasMcpTool(
       publishToLane(ev.laneId, { kind: "event", event: ev })
       return { ok: true, seq: ev.seq }
     }
-    case "canvas.delete_elements": {
+    case "canvas_delete_elements": {
       const nodeIds = Array.isArray(args.nodeIds) ? args.nodeIds.map(String) : []
       const edgeIds = Array.isArray(args.edgeIds) ? args.edgeIds.map(String) : []
       const cascadeChildren = typeof args.cascadeChildren === "boolean" ? args.cascadeChildren : true
@@ -165,7 +165,7 @@ export async function executeCanvasMcpTool(
       publishToLane(ev.laneId, { kind: "event", event: ev })
       return { ok: true, seq: ev.seq }
     }
-    case "canvas.connect_nodes": {
+    case "canvas_connect_nodes": {
       const edges = (Array.isArray(args.edges) ? args.edges : []).map((e) => CanvasEdgeSchema.parse(e))
       const ev = await store.processMutationCommit(canvasId, laneId, eventId, actor, {
         type: "canvas.edges.upserted",
@@ -174,7 +174,7 @@ export async function executeCanvasMcpTool(
       publishToLane(ev.laneId, { kind: "event", event: ev })
       return { ok: true, seq: ev.seq }
     }
-    case "canvas.set_drawing": {
+    case "canvas_set_drawing": {
       const layer = CanvasDrawingLayerSchema.parse(args.layer)
       const ev = await store.processMutationCommit(canvasId, laneId, eventId, actor, {
         type: "canvas.drawing.upserted",
@@ -183,7 +183,7 @@ export async function executeCanvasMcpTool(
       publishToLane(ev.laneId, { kind: "event", event: ev })
       return { ok: true, seq: ev.seq }
     }
-    case "canvas.snapshot_png": {
+    case "canvas_snapshot_png": {
       const rect = args.rect !== undefined ? CanvasRectSchema.parse(args.rect) : undefined
       const scale = typeof args.scale === "number" && args.scale > 0 ? args.scale : undefined
       const doc = store.getMaterializedDocument(canvasId, { includeDrawings: true, autoCreate: true, laneId })!
@@ -211,7 +211,7 @@ export function createCanvasMcpHandler(opts: { store?: CanvasEventLogStore } = {
     }
     try {
       const out = await executeCanvasMcpTool(name, args, { store, actor: caller })
-      if (name === "canvas.snapshot_png" && "imageBase64" in out) {
+      if (name === "canvas_snapshot_png" && "imageBase64" in out) {
         return rpcOk(id, {
           structuredContent: out,
           content: [
