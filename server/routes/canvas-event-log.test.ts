@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Server, ServerWebSocket } from "bun"
 import { CANVAS_MCP_TOOLS, createCanvasMcpHandler, executeCanvasMcpTool } from "../lib/canvas-mcp"
+import { renderCanvasSnapshotPng } from "../lib/canvas-event-snapshot"
 import {
   CanvasDocumentSchema,
   CanvasDrawingLayerSchema,
@@ -63,7 +64,27 @@ let server: Server<TestWsData>
 let baseUrl: string
 let wsBaseUrl: string
 
-beforeAll(() => {
+beforeAll(async () => {
+  // The process's first sharp text render pays libvips + fontconfig init (~1s on a cold CI runner);
+  // pay it here so the < 500ms snapshot budget measures the render, not the one-time native init.
+  await renderCanvasSnapshotPng({
+    canvasId: "warmup",
+    laneId: "warmup",
+    title: "warmup",
+    nodes: [
+      {
+        id: "warmup-note",
+        parentFrameId: null,
+        rect: { x: 0, y: 0, width: 120, height: 60 },
+        zIndex: 0,
+        payload: { kind: "noteCard", text: "warmup", color: "yellow" },
+        updatedAt: 0,
+      },
+    ],
+    edges: [],
+    drawings: [],
+    viewport: { x: 0, y: 0, zoom: 1 },
+  })
   server = Bun.serve<TestWsData>({
     port: 0,
     async fetch(req, srv) {
