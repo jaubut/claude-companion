@@ -216,6 +216,7 @@ describe("Phase 3: Lane A / Lane B Isolation under synthetic ops-triage load", (
       host: "test",
       log: () => {},
       eventCoalesceMs: 0,
+      laneIsolation: true,
       notificationSink: sqlite,
       laneBMaxConcurrency: 4,
       // Simulate heavy 350ms background ops-triage calls that would stall a single-lane loop

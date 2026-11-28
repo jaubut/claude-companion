@@ -1,6 +1,7 @@
 // Environment-gated feature flags for the Companion Orchestrator Harness upgrade (Phases 1-4).
-// Full sequential rollout (Steps 1-5) active: all four harness flags default to `true`.
-// Set `"false"` on any flag to roll back that phase independently at runtime.
+// Dynamic skills, context pruning and adaptive routing default to `true`; set `"false"` to roll one back.
+// ENABLE_LANE_ISOLATION defaults to `false`: Lane B turns events into notifications and never wakes
+// the Brain, so worker completions and PR flow `[event <id>]` lines would never reach it. Opt in with `"true"`.
 
 export interface FeatureFlags {
   ENABLE_DYNAMIC_SKILLS: boolean
@@ -27,7 +28,7 @@ export function parseFeatureFlags(env: Record<string, unknown> = process.env): F
   return {
     ENABLE_DYNAMIC_SKILLS: parseBoolEnv(env.ENABLE_DYNAMIC_SKILLS, true),
     ENABLE_CONTEXT_PRUNING: parseBoolEnv(env.ENABLE_CONTEXT_PRUNING, true),
-    ENABLE_LANE_ISOLATION: parseBoolEnv(env.ENABLE_LANE_ISOLATION, true),
+    ENABLE_LANE_ISOLATION: parseBoolEnv(env.ENABLE_LANE_ISOLATION, false),
     ENABLE_ADAPTIVE_ROUTING: parseBoolEnv(env.ENABLE_ADAPTIVE_ROUTING, true),
   }
 }

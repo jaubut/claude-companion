@@ -11,7 +11,22 @@ import type { SupervisedTaskSnapshot } from "./worker-supervisor"
  */
 export function workerOwnsConvo(id: string, cwd: string, sessions: Session[], home = homedir()): boolean {
   if (cwd.startsWith(join(home, "apps", "wt") + "/")) return true
-  return sessions.some((s) => !!s.herdrPane?.startsWith("headless:worker:") && (s.sessionId === id || s.cwd === cwd))
+  return sessions.some(
+    (s) =>
+      (!!s.herdrPane?.startsWith("headless:worker:") || s.herdrPane === "headless:brain" || s.taskId === "brain") &&
+      (s.sessionId === id || s.cwd === cwd),
+  )
+}
+
+/** Mark the headless Brain's IDs and purge duplicate `headless:agy:<id>` rows created in `brainDir`. */
+export function purgePhantomBrainAgySessions(brainDir: string, currentSessionId?: string, agyConversationId?: string): void {
+  if (currentSessionId) markHeadlessSession(currentSessionId)
+  if (agyConversationId) markHeadlessSession(agyConversationId)
+  for (const s of listSessions()) {
+    if (s.herdrPane?.startsWith("headless:agy:") && (s.cwd === brainDir || (!!agyConversationId && s.sessionId === agyConversationId))) {
+      removeSessionByKey(s.key)
+    }
+  }
 }
 
 /**

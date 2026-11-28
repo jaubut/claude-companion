@@ -139,15 +139,6 @@ export interface PreparedBrainTurn {
   timeoutMs?: number
 }
 
-/** Strip mixed operational `[event ...]` lines when a batch carries interactive user `[turn ...]` lines. */
-export function sanitizeInteractiveBatchText(rawText: string): string {
-  const lines = rawText.split("\n")
-  const hasUserTurnLine = lines.some((l) => /^\s*\[turn\s+[^\]]+\]/.test(l))
-  if (!hasUserTurnLine) return rawText
-  const kept = lines.filter((l) => !isOperationalEventText(l))
-  return kept.join("\n").trim() || rawText
-}
-
 export function prepareBrainTurn(opts: {
   userText: string
   family: "claude" | "gemini"
@@ -163,9 +154,8 @@ export function prepareBrainTurn(opts: {
 }): PreparedBrainTurn {
   const flags = getFeatureFlags(opts.env)
   const registry = opts.registry ?? getSharedSkillRegistry(defaultSkillsDir(opts.env))
-  const effectiveUserText = flags.ENABLE_CONTEXT_PRUNING
-    ? sanitizeInteractiveBatchText(opts.userText)
-    : opts.userText
+  // Queued `[event <id>]` lines are already marked delivered: never strip them from a mixed `[turn <id>]` batch.
+  const effectiveUserText = opts.userText
   const cleanHistory = flags.ENABLE_CONTEXT_PRUNING
     ? (opts.historySummary ?? []).filter((h) => !isOperationalEventText(h))
     : opts.historySummary

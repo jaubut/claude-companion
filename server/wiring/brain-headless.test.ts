@@ -546,4 +546,67 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     await runner.stopAgent()
     setKv("brain_model", "auto")
   })
+
+  test("preserves queued [event <id>] lines in mixed outbox deliveries and purges phantom headless:agy:<id> duplicate Brain sessions", async () => {
+    const { workerOwnsConvo } = await import("../lib/worker-session")
+    setKv("brain_model", "Gemini 4 Argon (High)")
+    setKv("agy_conversation_id", "")
+    const writtenLines: string[] = []
+
+    // Seed a phantom headless:agy:<conv> session in BRAIN_DIR like pollAgyOnce creates
+    recordSession({
+      cwd: BRAIN_DIR,
+      agent: "gemini",
+      sessionId: "c3209b57-4711-47a8-97af-1aaea8e51cd2",
+      herdrPane: "headless:agy:c3209b57-4711-47a8-97af-1aaea8e51cd2",
+      title: "Antigravity Session",
+      label: "Antigravity Session",
+      agentStatus: "idle",
+      pid: "9999",
+    }, { sessionIdConfirmed: true })
+
+    const runner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async () => {},
+      prewarm: true,
+      env: {
+        ENABLE_DYNAMIC_SKILLS: "true",
+        ENABLE_CONTEXT_PRUNING: "true",
+      },
+      spawnPersistentWorker: (opts): SpawnedPersistentWorkerHandle => {
+        queueMicrotask(() => {
+          opts.onStdoutLine(JSON.stringify({ event: "init", conversation_id: "c3209b57-4711-47a8-97af-1aaea8e51cd2" }))
+        })
+        return {
+          pid: 9400,
+          writeLine(line) {
+            writtenLines.push(line)
+            return true
+          },
+          closeInput() {},
+          kill() {},
+        }
+      },
+      log: () => {},
+    })
+
+    await runner.spawn(null)
+    await Bun.sleep(5)
+
+    // Phantom headless:agy:* session in BRAIN_DIR was purged and workerOwnsConvo claims BRAIN_DIR for headless:brain
+    expect(listSessions().filter((s) => s.cwd === BRAIN_DIR && s.herdrPane?.startsWith("headless:agy:"))).toEqual([])
+    expect(workerOwnsConvo("c3209b57-4711-47a8-97af-1aaea8e51cd2", BRAIN_DIR, listSessions())).toBe(true)
+
+    // Deliver a mixed [event] + [turn] batch (e.g. after [event] preemption): [event] must NOT be stripped
+    const res = await runner.deliver(
+      "[event ev-1] PR ready [98b4a93e84df1fb01c583093e601c55c] tls-dashboard-v2 — https://github.com/jaubut/tls-dashboard-v2/pull/505\n[turn u-1] Any news?",
+    )
+    expect(res.status).toBe(200)
+    expect(writtenLines).toHaveLength(1)
+    expect(writtenLines[0]).toContain("[event ev-1] PR ready [98b4a93e84df1fb01c583093e601c55c]")
+    expect(writtenLines[0]).toContain("[turn u-1] Any news?")
+
+    await runner.stopAgent()
+    setKv("brain_model", "auto")
+  })
 })

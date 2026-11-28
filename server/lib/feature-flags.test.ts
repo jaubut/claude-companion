@@ -2,19 +2,23 @@ import { describe, expect, test } from "bun:test"
 import { FeatureFlagsSchema, getFeatureFlags, parseFeatureFlags } from "./feature-flags"
 
 describe("FeatureFlagsSchema & parseFeatureFlags (Step 5 Full Rollout)", () => {
-  test("defaults all four harness flags to true when unset on full Step 5 rollout", () => {
+  test("defaults harness flags to true when unset, except ENABLE_LANE_ISOLATION (opt-in)", () => {
     expect(FeatureFlagsSchema.parse({})).toEqual({
       ENABLE_DYNAMIC_SKILLS: true,
       ENABLE_CONTEXT_PRUNING: true,
-      ENABLE_LANE_ISOLATION: true,
+      ENABLE_LANE_ISOLATION: false,
       ENABLE_ADAPTIVE_ROUTING: true,
     })
     expect(parseFeatureFlags({})).toEqual({
       ENABLE_DYNAMIC_SKILLS: true,
       ENABLE_CONTEXT_PRUNING: true,
-      ENABLE_LANE_ISOLATION: true,
+      ENABLE_LANE_ISOLATION: false,
       ENABLE_ADAPTIVE_ROUTING: true,
     })
+  })
+
+  test("ENABLE_LANE_ISOLATION=true still opts in", () => {
+    expect(getFeatureFlags({ ENABLE_LANE_ISOLATION: "true" }).ENABLE_LANE_ISOLATION).toBe(true)
   })
 
   test("allows explicit case-insensitive 'false' rollback on every flag independently", () => {

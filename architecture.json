@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27",
+  "generatedAt": "2026-11-28",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -1721,7 +1721,7 @@
         },
         {
           "path": "lib/brain-turn-harness.ts",
-          "lines": 356,
+          "lines": 346,
           "kind": "lib",
           "exports": [
             "getSharedSkillRegistry",
@@ -1732,7 +1732,6 @@
             "preserveModelTurnThoughtSignatures",
             "sanitizeGemini4GenerationConfig",
             "PreparedBrainTurn",
-            "sanitizeInteractiveBatchText",
             "prepareBrainTurn",
             "TurnMetricsTracker",
             "startBrainTurnMetrics"
@@ -2993,7 +2992,7 @@
         },
         {
           "path": "lib/feature-flags.ts",
-          "lines": 63,
+          "lines": 64,
           "kind": "lib",
           "exports": [
             "FeatureFlags",
@@ -4347,7 +4346,7 @@
         },
         {
           "path": "lib/ops-triage.ts",
-          "lines": 366,
+          "lines": 365,
           "kind": "lib",
           "exports": [
             "OPS_TRIAGE_TIMEOUT_MS",
@@ -8049,10 +8048,11 @@
         },
         {
           "path": "lib/worker-session.ts",
-          "lines": 45,
+          "lines": 60,
           "kind": "lib",
           "exports": [
             "workerOwnsConvo",
+            "purgePhantomBrainAgySessions",
             "recordWorkerSession"
           ],
           "state": [],
@@ -9879,7 +9879,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 583,
+          "lines": 587,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -9918,6 +9918,7 @@
             "lib/skill-retrieval.ts",
             "lib/spawn-session.ts",
             "lib/worker-invocation.ts",
+            "lib/worker-session.ts",
             "lib/worker-supervisor.ts",
             "wiring/brain-workers.ts"
           ],
@@ -14349,12 +14350,6 @@
             "lib/native-tool-executor.ts"
           ]
         },
-        "isOperationalEventText": {
-          "module": "lib/context-pruning.ts",
-          "callers": [
-            "lib/brain-turn-harness.ts"
-          ]
-        },
         "getFeatureFlags": {
           "module": "lib/feature-flags.ts",
           "callers": [
@@ -14363,6 +14358,12 @@
             "lib/orchestrator-brain.ts",
             "wiring/brain-headless.ts",
             "wiring/brain.ts"
+          ]
+        },
+        "isOperationalEventText": {
+          "module": "lib/context-pruning.ts",
+          "callers": [
+            "lib/brain-turn-harness.ts"
           ]
         },
         "getSessionSummarySync": {
@@ -21554,6 +21555,12 @@
             "wiring/brain-headless.ts",
             "wiring/brain-stuck-events.ts",
             "wiring/brain.ts"
+          ]
+        },
+        "purgePhantomBrainAgySessions": {
+          "module": "lib/worker-session.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
           ]
         },
         "agyBrainSettings": {

@@ -38,7 +38,7 @@ function callerAuthorizedOnHook(req: Request, deps: WorkerMcpRouteDeps): boolean
     const st = (deps.wiring ?? brainWiring).status()
     if (!st.sessionKey) return false
     const s = sessions.find((x) => x.key === st.sessionKey)
-    const brain = sessions.find((x) => x.pid === pid)
+    const brain = sessions.find((x) => x.pid === pid && x.key === st.sessionKey) ?? sessions.find((x) => x.pid === pid)
     return !!s && !!brain && brain.key === s.key && brain.sessionId === s.sessionId && brain.taskId === BRAIN_AGENT
   }
   if (taskId.startsWith(LEAD_PREFIX)) {

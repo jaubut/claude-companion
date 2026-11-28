@@ -62,7 +62,7 @@ export interface BrainDeps {
   eventCoalesceMs?: number
   middayRollover?: boolean
   triageEvents?: (events: OpsTriageEvent[]) => Promise<OpsTriageDecision>
-  /** Override `ENABLE_LANE_ISOLATION` in tests; defaults to `getFeatureFlags().ENABLE_LANE_ISOLATION`. */
+  /** Override `ENABLE_LANE_ISOLATION` (default false, so `[event <id>]` wakes the Brain via `brain_outbox`). */
   laneIsolation?: boolean
   /** Notification bridge sink (SQLite `Database` or PostgreSQL `sql` tag) for Lane A / Lane B. */
   notificationSink?: TelemetrySink
