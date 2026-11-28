@@ -258,7 +258,7 @@ describe("adoption", () => {
 })
 
 describe("busy deadline", () => {
-  test("a typed turn with no hook from the brain for 10 min stops blocking delivery; a hook keeps it busy", async () => {
+  test("a typed turn with no hook from the brain for 10 min stops blocking delivery and interrupts the runner", async () => {
     const h = harness()
     await upBrain(h)
     h.w.enqueue(userTurn("first"))
@@ -272,10 +272,39 @@ describe("busy deadline", () => {
     h.set.now += 9 * 60_000
     await h.w.tick()
     expect(h.delivered).toHaveLength(1)
+    expect(h.set.interrupts).toBe(0)
     h.w.noteActivity("sid-someone-else") // not the brain: does not count
     h.set.now += 2 * 60_000
     await h.w.tick()
+    expect(h.set.interrupts).toBe(1)
     expect(h.delivered.map((d) => d.text)).toEqual([expect.stringContaining("first"), `[turn ${second.id}] second`])
+  })
+
+  test("breaks split-brain 409 busy deadlock by interrupting runner after TURN_END_GRACE_MS", async () => {
+    const h = harness()
+    await upBrain(h)
+    h.set.reply = { status: 409, body: { ok: false, error: "busy" } }
+    const msg = userTurn("Yo")
+    h.w.enqueue(msg)
+    await Bun.sleep(1)
+    expect(h.delivered).toHaveLength(1)
+    expect(h.set.interrupts).toBe(0)
+
+    // Still within grace: keeps retrying without interrupting yet
+    h.set.now += 15_000
+    await h.w.tick()
+    expect(h.set.interrupts).toBe(0)
+
+    // Past TURN_END_GRACE_MS (30s): supervisor detects split-brain and calls interrupt
+    h.set.now += 20_000
+    await h.w.tick()
+    expect(h.set.interrupts).toBe(1)
+
+    // Runner is now idle and returns 200 ok on the next tick
+    h.set.reply = { status: 200, body: { ok: true } }
+    await h.w.tick()
+    await h.w.onStop("sid-brain", "Yo back!")
+    expect(chat.getThread("brain").some((t) => t.role === "orchestrator" && t.text === "Yo back!")).toBe(true)
   })
 })
 
