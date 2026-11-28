@@ -3,6 +3,7 @@ import { boardAssetFile } from "./board-assets"
 import { renderBoardRegion } from "./board-render"
 import type { BoardRoom } from "./board-room"
 import { BOARD_MAX_OPS, BoardOpError, type Rect, boardRead, boardWrite, parseBoardOps } from "./board-tools"
+import { CANVAS_MCP_TOOLS, createCanvasMcpHandler } from "./canvas-mcp"
 import { type JsonRpcResponse, rpcErr, rpcOk, toolResult } from "./worker-mcp"
 
 // The board MCP (canvas-board-sync A1): Streamable HTTP, JSON responses only,
@@ -79,6 +80,7 @@ export interface BoardMcpDeps {
 
 export function createBoardMcpHandler(deps: BoardMcpDeps = {}) {
   const room = (): BoardRoom | undefined => deps.room?.()
+  const canvas = createCanvasMcpHandler()
 
   async function callTool(id: string | number | null, name: string, args: Record<string, unknown>, by: string): Promise<JsonRpcResponse> {
     if (name === "board_read" || name === "board_render") {
@@ -108,6 +110,9 @@ export function createBoardMcpHandler(deps: BoardMcpDeps = {}) {
       if (statSync(found.path).size > IMAGE_INLINE_MAX) return rpcOk(id, toolResult({ ok: true, url, file }))
       return rpcOk(id, { content: [{ type: "image", data: readFileSync(found.path).toString("base64"), mimeType: found.mime }] })
     }
+    if (CANVAS_MCP_TOOLS.some((t) => t.name === name)) {
+      return canvas.callTool(id, name, args, by)
+    }
     return rpcErr(id, -32601, `Unknown tool: ${name}`)
   }
 
@@ -122,7 +127,7 @@ export function createBoardMcpHandler(deps: BoardMcpDeps = {}) {
       if (method === "initialize") {
         return rpcOk(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "companion-board", version: "1.0.0" } })
       }
-      if (method === "tools/list") return rpcOk(id, { tools: BOARD_MCP_TOOLS })
+      if (method === "tools/list") return rpcOk(id, { tools: [...BOARD_MCP_TOOLS, ...CANVAS_MCP_TOOLS] })
       if (method === "tools/call") {
         const params = raw.params && typeof raw.params === "object" && !Array.isArray(raw.params) ? (raw.params as Record<string, unknown>) : null
         const name = typeof params?.name === "string" ? params.name : ""

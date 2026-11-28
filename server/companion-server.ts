@@ -31,6 +31,7 @@ import { handleNotesRoute } from "./routes/notes"
 import { createTasksAgentRoute } from "./routes/tasks-agent"
 import { tasksAgent, tasksChat } from "./wiring/tasks-agent"
 import { createCanvasRoute } from "./routes/canvas"
+import { handleCanvasEventLogRoute, matchLaneWsPath, WS_LANES_PREFIX } from "./routes/canvas-event-log"
 import { handleDesignStateRoute } from "./routes/design-state"
 import { tursoQuery } from "./lib/turso"
 import { canvasPickNotify, canvasSend, canvasStatus, canvasStore, referencesFor, setCanvasDeliver } from "./wiring/canvas"
@@ -119,7 +120,7 @@ export function createCompanionServer(port: number) {
       // CORS preflight for the Canvas page (routes/board.ts): carries no token by design.
       const preflight = boardCors(req, url)
       if (preflight) return preflight
-      const isStateMutation = url.pathname === "/ws" || url.pathname.startsWith("/api/")
+      const isStateMutation = url.pathname === "/ws" || url.pathname.startsWith(WS_LANES_PREFIX) || url.pathname.startsWith("/api/")
       if (isStateMutation && !checkBearer(req)) {
         return unauthorized()
       }
@@ -169,6 +170,18 @@ export function createCompanionServer(port: number) {
         return new Response("WebSocket upgrade failed", { status: 500 })
       }
 
+      // ── Event-sourced canvas lane sync (routes/canvas-event-log.ts) ──
+      // Behind the Bearer gate above; the socket is bound to its URL lane.
+      if (url.pathname.startsWith(WS_LANES_PREFIX)) {
+        const laneId = matchLaneWsPath(url.pathname)
+        if (!laneId) return Response.json({ ok: false, error: "bad_lane" }, { status: 400 })
+        const upgraded = server.upgrade(req, {
+          data: { id: crypto.randomUUID(), client: clientInfo(req, originLabel(req)), lane: { laneId } },
+        })
+        if (upgraded) return undefined
+        return new Response("WebSocket upgrade failed", { status: 500 })
+      }
+
       // ── Live terminal (lib/terminal-bridge.ts) ──
       // Behind the Bearer gate above like every /api/* path. Unknown key → 410
       // before any upgrade, so nothing is spawned for a stale row.
@@ -206,7 +219,7 @@ export function createCompanionServer(port: number) {
       // Route chain — hooks, phone API, orchestrator, dialog mirror. Each
       // returns null for paths it doesn't own; the plain `/` page is last.
       try {
-        for (const route of [handleWorkerBlockedRoute, handleGithubWebhookRoute, handleHookRoute, brainRoute, handleWorkerMcpRoute, handleBoardRoute, handleApiRoute, handleTriageRoute, handleOrchestratorRoute, handleDialogRoute, handleModelRoute, handleCommandRoute, handleAttachRoute, handleMediaRoute, handleFilesRoute, handleGoalsRoute, handleBodyRoute, handleVaultRoute, handleRecordsRoute, handleCaptureRoute, handleTripsRoute, handleAutoCompactRoute, handleGaugeRoute, handleCopyJobsRoute, handleBuilderJobsRoute, handleTasksAgentRoute, handleMyTasksRoute, handleTasteRoute, handleNotesRoute, handleDesignStateRoute, handleCanvasRoute]) {
+        for (const route of [handleWorkerBlockedRoute, handleGithubWebhookRoute, handleHookRoute, brainRoute, handleWorkerMcpRoute, handleBoardRoute, handleCanvasEventLogRoute, handleApiRoute, handleTriageRoute, handleOrchestratorRoute, handleDialogRoute, handleModelRoute, handleCommandRoute, handleAttachRoute, handleMediaRoute, handleFilesRoute, handleGoalsRoute, handleBodyRoute, handleVaultRoute, handleRecordsRoute, handleCaptureRoute, handleTripsRoute, handleAutoCompactRoute, handleGaugeRoute, handleCopyJobsRoute, handleBuilderJobsRoute, handleTasksAgentRoute, handleMyTasksRoute, handleTasteRoute, handleNotesRoute, handleDesignStateRoute, handleCanvasRoute]) {
           const handled = await route(req, url)
           if (handled) return handled
         }

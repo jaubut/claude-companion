@@ -27,6 +27,8 @@ export interface WsData {
   mirror?: { key: string; pane: string; tmux?: { pane: string; socket: string } }
   // Set on a /api/board/sync socket (wiring/board.ts): its tldraw sync session. Never in `clients`.
   board?: { sessionId: string }
+  // Set on a /ws/lanes/:laneId socket (lib/canvas-event-log.ts): its canvas event-log lane. Never in `clients`.
+  lane?: { laneId: string }
   // The iOS build that opened this socket (X-Companion-Build at upgrade,
   // brain-v2): P3 gates archived-channel frames on it. Absent = a shipped build.
   build?: string
