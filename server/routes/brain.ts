@@ -128,7 +128,7 @@ function proposeRefusal(req: Request, deps: BrainRouteDeps): Response | null {
   const st = deps.wiring.status()
   if (!pid || !st.sessionKey) return fail(403, "forbidden")
   const s = deps.sessions().find((x) => x.key === st.sessionKey)
-  const brain = deps.sessions().find((x) => x.pid === pid)
+  const brain = deps.sessions().find((x) => x.pid === pid && x.key === st.sessionKey) ?? deps.sessions().find((x) => x.pid === pid)
   if (!s || !brain || brain.key !== s.key || brain.sessionId !== s.sessionId || brain.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
   return null
 }

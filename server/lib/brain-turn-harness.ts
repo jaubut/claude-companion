@@ -160,10 +160,12 @@ export function prepareBrainTurn(opts: {
   historySummary?: string[]
   registry?: DynamicSkillRegistry
   env?: Record<string, string | undefined>
+  /** When true (live `brain_outbox` deliveries), keep queued `[event <id>]` lines even when batched with a `[turn <id>]` line. */
+  preserveQueuedEvents?: boolean
 }): PreparedBrainTurn {
   const flags = getFeatureFlags(opts.env)
   const registry = opts.registry ?? getSharedSkillRegistry(defaultSkillsDir(opts.env))
-  const effectiveUserText = flags.ENABLE_CONTEXT_PRUNING
+  const effectiveUserText = flags.ENABLE_CONTEXT_PRUNING && !opts.preserveQueuedEvents
     ? sanitizeInteractiveBatchText(opts.userText)
     : opts.userText
   const cleanHistory = flags.ENABLE_CONTEXT_PRUNING

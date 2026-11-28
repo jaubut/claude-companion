@@ -11,8 +11,7 @@ import {
 import { classifyBrainEvent } from "../lib/brain-event-triage"
 import { appendLaneANotifications, createIsolatedBackgroundLane, fitPrioritizedTurns, runLegacyPureEventTriage, scrubInternalEventsFromReply } from "../lib/brain-lane-isolation"
 import { type ActiveBrainTurnState, type BrainTurnTrigger, canPreemptBrainTurn, isMutatingBrainToolCall } from "../lib/brain-preempt"
-import { type BrainStreamFrame, BrainTurnAccumulator, buildBrainClearFrame, buildBrainDeltaFrame, buildBrainDoneFrame } from "../lib/brain-stream"
-import { getFeatureFlags } from "../lib/feature-flags"
+import { buildBrainClearFrame, buildBrainDeltaFrame, buildBrainDoneFrame, type BrainStreamFrame, BrainTurnAccumulator } from "../lib/brain-stream"
 import { type OpsTriageDecision, type OpsTriageEvent, triageOpsEvents } from "../lib/ops-triage"
 import type { TelemetrySink } from "../lib/orchestrator-telemetry"
 import { clearTyped, dismissDeliveries, enqueueDelivery, getKv, markDelivered, markMaybe, requeueDeliveries, requeueTyped, openDeliveries, setKv, takeDeliveries } from "../lib/brain-store"
@@ -62,7 +61,7 @@ export interface BrainDeps {
   eventCoalesceMs?: number
   middayRollover?: boolean
   triageEvents?: (events: OpsTriageEvent[]) => Promise<OpsTriageDecision>
-  /** Override `ENABLE_LANE_ISOLATION` in tests; defaults to `getFeatureFlags().ENABLE_LANE_ISOLATION`. */
+  /** Opt-in Lane B background isolation in synthetic benchmark tests; defaults to false so `[event <id>]` wakes the Brain via `brain_outbox`. */
   laneIsolation?: boolean
   /** Notification bridge sink (SQLite `Database` or PostgreSQL `sql` tag) for Lane A / Lane B. */
   notificationSink?: TelemetrySink
@@ -90,7 +89,7 @@ export function createBrainWiring(deps: BrainDeps) {
   let selfWrite = 0, ticking = false, triaging = false, triageGen = 0, turnGen = 0
   let activeTurn: ActiveBrainTurnState | null = null
   let activeDraft: { draftTurnId: string; acc: BrainTurnAccumulator } | null = null
-  const isLaneIsolated = (): boolean => deps.laneIsolation ?? getFeatureFlags().ENABLE_LANE_ISOLATION
+  const isLaneIsolated = (): boolean => deps.laneIsolation === true
   const laneB = createIsolatedBackgroundLane({
     triageEvents: deps.triageEvents,
     notificationSink: deps.notificationSink,

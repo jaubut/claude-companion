@@ -989,3 +989,106 @@ describe("Side-effect-safe [event] turn preemption & guaranteed event re-queuein
     expect(h.delivered[2]!.text).toContain(`[turn ${u2.id}] follow-up question`)
   })
 })
+
+describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
+  test("wakes the idle Brain with [event <id>] for completed, PR ready, blocked, green PR, and stuck events under production defaults (triageOpsEvents + ENABLE_LANE_ISOLATION=true)", async () => {
+    const { triageOpsEvents } = await import("../lib/ops-triage")
+    const prevFlag = process.env.ENABLE_LANE_ISOLATION
+    process.env.ENABLE_LANE_ISOLATION = "true"
+    const delivered: Array<{ text: string; key: string }> = []
+    const s = session()
+    const w = mod.createBrainWiring({
+      now: () => 1_000_000,
+      alive: async () => true,
+      agentPane: async () => "p_brain",
+      spawn: async () => ({ ok: true, app: "herdr", herdrPane: "p_brain", sessionName: "brain" }),
+      stopAgent: async () => {},
+      sessions: () => [s],
+      sessionByKey: (k) => (k === s.key ? s : null),
+      tagBrain: () => true,
+      agentStatus: async () => "idle",
+      lastReply: async () => "",
+      interrupt: async () => {},
+      deliver: async (text, key) => {
+        delivered.push({ text, key })
+        return Response.json({ ok: true })
+      },
+      broadcast: () => {},
+      push: () => {},
+      paused: { read: () => false, write: () => {} },
+      contextPct: () => null,
+      compact: async () => true,
+      dispatch: { query: async () => [] } as never,
+      host: "test",
+      log: () => {},
+      eventCoalesceMs: 0,
+      triageEvents: triageOpsEvents,
+    })
+    w.setSpawnedPaneForTests("p_brain")
+    w.onSessionStart(s)
+    await Bun.sleep(2)
+    await w.onStop("sid-brain", "")
+    delivered.length = 0
+
+    const off = chat.onTurnAppended(w.onTurn)
+    try {
+      // 1. First worker completion arrives while Brain is idle → wakes Brain immediately with [event <id>]
+      const completedTurn = chat.appendTurn(
+        "orchestrator",
+        "completed [992a620330ac96f1c29ccb53e45ff1cb] remorquage-pelchat — deploy(prod): deploy main (#275-#281) to Cloud Run pelchat-app\nResult: Deployed rev 00042",
+        "992a620330ac96f1c29ccb53e45ff1cb",
+        "brain",
+      )
+      await Bun.sleep(5)
+      expect(delivered).toHaveLength(1)
+      expect(delivered[0]!.text).toContain(`[event ${completedTurn.id}] completed [992a620330ac96f1c29ccb53e45ff1cb]`)
+
+      // 2. While the Brain turn is running (busy), PR ready, blocked, green PR, and stuck events arrive → queue in brain_outbox
+      const whileBusy = [
+        chat.appendTurn(
+          "orchestrator",
+          "PR ready [98b4a93e84df1fb01c583093e601c55c] tls-dashboard-v2 — https://github.com/jaubut/tls-dashboard-v2/pull/505\nResult: Step 3 SSE ready",
+          "98b4a93e84df1fb01c583093e601c55c",
+          "brain",
+        ),
+        chat.appendTurn(
+          "orchestrator",
+          "blocked [4c5ba8203d35717219ad6c4bd00a9109] remorquage-pelchat — need API key",
+          "4c5ba8203d35717219ad6c4bd00a9109",
+          "brain",
+        ),
+        chat.appendTurn(
+          "orchestrator",
+          "green PR jaubut/tls-dashboard-v2#504 (b622b49): touches human-merge path (.github/workflows/test.yml) https://github.com/jaubut/tls-dashboard-v2/pull/504",
+          null,
+          "brain",
+        ),
+        chat.appendTurn(
+          "orchestrator",
+          'stuck tls-dashboard-v2#442 (parked): check it. Reason: "needs review" https://github.com/jaubut/tls-dashboard-v2/pull/442',
+          null,
+          "brain",
+        ),
+      ]
+      await Bun.sleep(5)
+      expect(delivered).toHaveLength(1)
+      expect(store.takeDeliveries()).toEqual(whileBusy.map((e) => e.id))
+
+      // 3. As soon as the running turn ends, queued events flush to the Brain as [event <id>]
+      await w.onStop("sid-brain", "Deploy verified; checking PRs.")
+      await Bun.sleep(5)
+      expect(delivered).toHaveLength(2)
+      for (const ev of whileBusy) {
+        expect(delivered[1]!.text).toContain(`[event ${ev.id}]`)
+      }
+
+      await w.onStop("sid-brain", "noted")
+      expect(store.openDeliveries()).toEqual([])
+    } finally {
+      off()
+      w.stop()
+      if (prevFlag === undefined) delete process.env.ENABLE_LANE_ISOLATION
+      else process.env.ENABLE_LANE_ISOLATION = prevFlag
+    }
+  })
+})

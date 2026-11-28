@@ -28,6 +28,7 @@ import { type Session, listSessions, recordSession, removeSessionByKey, setSessi
 import type { DynamicSkillRegistry } from "../lib/skill-retrieval"
 import { type SpawnResult, ensureFolderTrusted } from "../lib/spawn-session"
 import { DEFAULT_GEMINI_BRAIN_MODEL, type StreamJsonEvent, agyBin, agyBrainSettings, buildHeadlessGeminiArgs, buildPersistentGeminiArgs, formatGeminiStreamInput } from "../lib/worker-invocation"
+import { purgePhantomBrainAgySessions } from "../lib/worker-session"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, buildHeadlessClaudeArgs, defaultSpawnWorker, parseStreamJsonLine } from "../lib/worker-supervisor"
 import { brainWorkers } from "./brain-workers"
 
@@ -188,6 +189,7 @@ export function createHeadlessBrainRunner(hooks: {
   }
 
   function purgeStaleBrainSessions(): void {
+    purgePhantomBrainAgySessions(BRAIN_DIR, currentSessionId, agyConversationId)
     for (const s of listSessions()) {
       if (s.taskId === BRAIN_AGENT || s.herdrPane === HEADLESS_BRAIN_PANE) removeSessionByKey(s.key)
     }
@@ -203,6 +205,7 @@ export function createHeadlessBrainRunner(hooks: {
 
   function syncSession(activeTurnModel?: string): Session | null {
     if (!brainAlive || !currentSessionId) return null
+    purgePhantomBrainAgySessions(BRAIN_DIR, currentSessionId, agyConversationId)
     const model = activeTurnModel || sessionModel || resolveBrainSessionModel(getBrainModel(hooks.env), hooks.env)
     const family = brainFamilyForModel(model)
     const s = recordSession({
@@ -290,6 +293,7 @@ export function createHeadlessBrainRunner(hooks: {
           if (ev.sessionId) {
             if (family === "gemini") { agyConversationId = ev.sessionId; setKv("agy_conversation_id", ev.sessionId) }
             else currentSessionId = ev.sessionId
+            purgePhantomBrainAgySessions(BRAIN_DIR, currentSessionId, agyConversationId)
             sessionStarted = true
           }
           if (ev.resultText) resultReply = ev.resultText
@@ -356,6 +360,7 @@ export function createHeadlessBrainRunner(hooks: {
           if (!ev) return
           if (ev.sessionId) {
             agyConversationId = ev.sessionId
+            purgePhantomBrainAgySessions(BRAIN_DIR, currentSessionId, agyConversationId)
             setKv("agy_conversation_id", ev.sessionId)
           }
           const turn = activeWarmTurn
@@ -527,6 +532,7 @@ export function createHeadlessBrainRunner(hooks: {
         alreadyInjectedSkillIds: sessionInjectedSkills,
         registry: hooks.skillRegistry,
         env: hooks.env,
+        preserveQueuedEvents: true,
       })
       for (const sid of prepared.newlyInjectedSkillIds) sessionInjectedSkills.add(sid)
       const explicitEffort = getKv("brain_model_explicit_effort") === "1"

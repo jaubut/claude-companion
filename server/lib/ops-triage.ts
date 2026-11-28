@@ -86,7 +86,7 @@ export interface OpsTriageOpts {
 export function opsTriageMode(env: Record<string, string | undefined> = process.env): OpsTriageMode {
   const v = env.COMPANION_OPS_TRIAGE?.trim().toLowerCase()
   if (v === "off" || v === "shadow" || v === "live") return v
-  return env.NODE_ENV === "test" ? "off" : "live"
+  return "off"
 }
 
 function unquote(v: string | undefined): string | null {
@@ -116,11 +116,10 @@ const SYSTEM_PROMPT = [
   "Do not call any tools or read any files. Reply ONLY with strict JSON: {\"action\":\"ignore\"|\"escalate\",\"reason\":\"<short 1-line reason>\"}",
   "",
   "Choose \"ignore\" ONLY when NO action from the Brain or Jeremie is needed right now:",
-  "- A worker opened a PR (`PR ready [...]`) cleanly with no failure, no blocker, and no question — CI and the PR shepherd handle review automatically.",
-  "- A worker finished (`completed [...]`) cleanly with no uncommitted-work warning, no error, and no follow-up decision needed.",
-  "- Purely informational progress/status notices with nothing to merge, close, fix, or decide.",
+  "- Purely informational progress/status notices or routine acks with nothing to report, merge, close, fix, or decide.",
   "",
-  "Choose \"escalate\" whenever ANY event in the batch needs Brain or human action:",
+  "Choose \"escalate\" whenever ANY event in the batch needs Brain or human action or follow-up:",
+  "- A worker finished a task (`completed [...]`), opened a PR (`PR ready [...]`), or is blocked (`blocked [...]`).",
   "- A repo lead asks to merge or close a PR (`merge owner/repo#123`, `close ...`) or dispatch a replacement builder.",
   "- CI turned green on a PR that needs a merge card or human approval (`green PR owner/repo#123 ...` or `CI green owner/repo#123 ...`).",
   "- A PR is stuck (`stuck repo#123 ...`) and needs inspection, closing, or Jeremie's approval.",
