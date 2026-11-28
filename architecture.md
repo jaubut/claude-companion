@@ -17,10 +17,10 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/discover.ts` | 608 ⚠ 608 > cap 600 | lib | 20 | state: let firstDone, let firstExpected, let resolveFirst |
 | `lib/auto-compact.ts` | 599 | lib | 18 |  |
 | `lib/worker-invocation.ts` | 596 | lib | 44 | state: SUBCOMMAND_TOOLS: Set, NOISE_COMMANDS: Set |
-| `wiring/brain.ts` | 595 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
-| `wiring/brain-headless.ts` | 589 | lib | 14 |  |
+| `wiring/brain.ts` | 596 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
 | `lib/worker-supervisor.ts` | 588 | lib | 5 |  |
 | `lib/a2ui-macros.ts` | 587 | lib | 14 |  |
+| `wiring/brain-headless.ts` | 587 | lib | 14 |  |
 | `lib/activity.ts` | 586 | lib | 17 | state: activityListeners: Set, sessionKeyOf: WeakMap, let lastSessions, let pruneTimer, let pollTimer, progress: WeakMap, agentStatusByKey: Map |
 | `routes/hooks.ts` | 573 | route-host | 1 | emits: user_prompt · routes: 9 |
 | `lib/a2ui.ts` | 571 | lib | 35 | state: ALLOWED_COMPONENTS: Set, DANGEROUS_KEYS: Set |
@@ -67,11 +67,11 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/herdr.ts` | 367 | lib | 34 | state: let clientMod, spawnedAgents: Map |
 | `lib/ops-triage.ts` | 365 | lib | 20 |  |
 | `lib/gauge.ts` | 362 | lib | 19 |  |
-| `lib/brain-turn-harness.ts` | 358 | lib | 12 | state: let defaultRegistry, let defaultRegistryDir |
 | `lib/codex-feed.ts` | 355 | lib | 1 | state: offsets: Map, lineCounts: Map, callsByThread: Map, let timer |
 | `lib/board-url-resolve.ts` | 351 | lib | 14 |  |
 | `lib/brain-store.ts` | 350 | lib | 31 |  |
 | `lib/outbound.ts` | 348 | lib | 27 |  |
+| `lib/brain-turn-harness.ts` | 346 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
 | `lib/approval-history.ts` | 339 | lib | 32 | state: let db, listeners: Set |
 | `wiring/resolver.ts` | 339 | lib | 13 |  |
 | `lib/worker-mcp.ts` | 336 | lib | 15 |  |
@@ -280,9 +280,9 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `routes/github-webhook.ts` | 66 | lib | 4 |  |
 | `lib/link-media-palette.ts` | 65 | lib | 3 |  |
 | `lib/merge-gate.test-util.ts` | 65 | lib | 13 |  |
+| `lib/feature-flags.ts` | 64 | lib | 6 |  |
 | `lib/session-pane.ts` | 64 | lib | 4 |  |
 | `wiring/shell-sessions.ts` | 64 | lib | 5 | state: bridges: WeakMap, attaches: Map · emits: sessions · listens: onShellSessions |
-| `lib/feature-flags.ts` | 63 | lib | 6 |  |
 | `wiring/dispatch.ts` | 63 | lib | 3 | state: polledListeners: Set · emits: brain_trace |
 | `lib/auto-compact-guard.ts` | 61 | lib | 5 |  |
 | `lib/herdr-workspace.ts` | 61 | lib | 3 | state: releasing: Set |
@@ -600,6 +600,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `brainText()` | `lib/brain.ts` | `lib/brain-lane-isolation.ts`, `lib/context-pruning.ts`, `lib/front-door.ts`, `lib/orchestrator-brain.ts`, `routes/brain.ts` |
 | `SpawnedWorkerHandle()` | `lib/worker-spawn.ts` | `lib/brain-stream.ts`, `lib/desk-runner.ts`, `lib/worker-supervisor.ts`, `lib/worker-task.ts`, `lib/worker-turn-watch.ts` |
 | `DynamicSkillRegistry()` | `lib/skill-retrieval.ts` | `lib/brain-turn-harness.ts`, `lib/native-tool-executor.ts`, `lib/skill-prompt.ts`, `lib/skill-tools.ts`, `wiring/brain-headless.ts` |
+| `getFeatureFlags()` | `lib/feature-flags.ts` | `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts`, `lib/orchestrator-brain.ts`, `wiring/brain-headless.ts`, `wiring/brain.ts` |
 | `CommandEntry()` | `lib/command-list.ts` | `lib/command-catalog.ts`, `lib/command-menu.ts`, `lib/command-offpane-cache.ts`, `lib/command-offpane.ts`, `routes/command.ts` |
 | `TASK_ID_RE()` | `lib/worker-invocation.ts` | `lib/github-webhook.ts`, `lib/worker-pr-link.ts`, `lib/worker-supervisor.ts`, `lib/worker-task-store.ts`, `routes/brain.ts` |
 | `TASKS_TZ()` | `lib/my-tasks.ts` | `lib/mytask-triage.ts`, `lib/tasks-agent-chat.ts`, `lib/tasks-agent.ts`, `routes/my-tasks.ts`, `routes/my-tasks.ts#* /api/tasks/mine` |
@@ -637,7 +638,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `defaultKillPid()` | `lib/worker-pid.ts` | `lib/brain-stream.ts`, `lib/desk-runner.ts`, `lib/worker-spawn.ts`, `lib/worker-supervisor.ts` |
 | `WorkerProgress()` | `lib/worker-invocation.ts` | `lib/brain-trace.ts`, `lib/builder-jobs.ts`, `lib/worker-supervisor.ts`, `lib/worker-task.ts` |
 | `phaseOf()` | `lib/dispatch-tasks.ts` | `lib/brain-trace.ts`, `lib/dispatch-mirror.ts`, `lib/dispatch-poller.ts`, `wiring/brain-workers.ts` |
-| `getFeatureFlags()` | `lib/feature-flags.ts` | `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts`, `lib/orchestrator-brain.ts`, `wiring/brain-headless.ts` |
 | `estimateTokens()` | `lib/skill-types.ts` | `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts`, `lib/skill-loader.ts`, `lib/skill-prompt.ts` |
 | `inputLine()` | `lib/command-menu.ts` | `lib/command-list.ts`, `lib/inject-guard.ts`, `lib/submit-confirm.ts`, `lib/suggest-cleanup.ts` |
 | `herdrSendKey()` | `lib/herdr.ts` | `lib/command-offpane-herdr.ts`, `lib/herdr-inject.ts`, `lib/inject-verified.ts`, `lib/submit-confirm.ts` |

@@ -991,10 +991,16 @@ describe("Side-effect-safe [event] turn preemption & guaranteed event re-queuein
 })
 
 describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
-  test("wakes the idle Brain with [event <id>] for completed, PR ready, blocked, green PR, and stuck events under production defaults (triageOpsEvents + ENABLE_LANE_ISOLATION=true)", async () => {
+  test("wakes the idle Brain with [event <id>] for completed, PR ready, blocked, green PR, and stuck events (default ENABLE_LANE_ISOLATION, live triage with a stubbed agy that escalates)", async () => {
     const { triageOpsEvents } = await import("../lib/ops-triage")
     const prevFlag = process.env.ENABLE_LANE_ISOLATION
-    process.env.ENABLE_LANE_ISOLATION = "true"
+    delete process.env.ENABLE_LANE_ISOLATION
+    let triageCalls = 0
+    const liveTriage = (events: Parameters<typeof triageOpsEvents>[0]) => triageOpsEvents(events, {
+      mode: "live",
+      provider: "agy",
+      runAgy: async () => { triageCalls++; return { ok: true, text: "{\"action\":\"escalate\",\"reason\":\"worker receipt\"}" } },
+    })
     const delivered: Array<{ text: string; key: string }> = []
     const s = session()
     const w = mod.createBrainWiring({
@@ -1022,7 +1028,7 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
       host: "test",
       log: () => {},
       eventCoalesceMs: 0,
-      triageEvents: triageOpsEvents,
+      triageEvents: liveTriage,
     })
     w.setSpawnedPaneForTests("p_brain")
     w.onSessionStart(s)
@@ -1042,6 +1048,7 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
       await Bun.sleep(5)
       expect(delivered).toHaveLength(1)
       expect(delivered[0]!.text).toContain(`[event ${completedTurn.id}] completed [992a620330ac96f1c29ccb53e45ff1cb]`)
+      expect(triageCalls).toBe(1)
 
       // 2. While the Brain turn is running (busy), PR ready, blocked, green PR, and stuck events arrive → queue in brain_outbox
       const whileBusy = [

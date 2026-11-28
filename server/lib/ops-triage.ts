@@ -86,7 +86,7 @@ export interface OpsTriageOpts {
 export function opsTriageMode(env: Record<string, string | undefined> = process.env): OpsTriageMode {
   const v = env.COMPANION_OPS_TRIAGE?.trim().toLowerCase()
   if (v === "off" || v === "shadow" || v === "live") return v
-  return "off"
+  return env.NODE_ENV === "test" ? "off" : "live"
 }
 
 function unquote(v: string | undefined): string | null {

@@ -227,7 +227,7 @@ describe("Phase 2: Tiered Context Pruning, Cold Summaries & Thought Signature Pr
     expect(folded2?.summarizedUpToTurnId).toBe(2)
     expect(folded2?.summaryMarkdown).toContain("Queued billing webhook proposal.")
 
-    // Verify prepareBrainTurn strips mixed [event] lines and places Cold Session Summary strictly after ---
+    // Verify prepareBrainTurn keeps mixed [event] lines (already marked delivered) and places Cold Session Summary strictly after ---
     const prepared = prepareBrainTurn({
       userText: "[event e-99] PR ready [abc] repo\n[turn t-10] What did we queue earlier?",
       family: "gemini",
@@ -241,7 +241,7 @@ describe("Phase 2: Tiered Context Pruning, Cold Summaries & Thought Signature Pr
     expect(prepared.promptToSend).toContain("### Cold Session Summary")
     expect(prepared.promptToSend).toContain("Queued billing webhook proposal.")
     expect(prepared.promptToSend).toContain("[turn t-10] What did we queue earlier?")
-    expect(prepared.promptToSend).not.toContain("[event e-99]")
+    expect(prepared.promptToSend).toContain("[event e-99] PR ready [abc] repo")
     memDb.close()
   })
 })
