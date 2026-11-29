@@ -1,6 +1,7 @@
 // Request-level network gates, enforced first thing in companion-server.ts —
 // before any route, identity or auth decision.
 
+import { existsSync } from "node:fs"
 import { hostname, networkInterfaces } from "node:os"
 import { checkBearer } from "./auth"
 import { clientOrigin, isLoopback, isTailnet, isWireGuard, peerOf } from "./vault-guard"
@@ -59,10 +60,27 @@ export function tailscaleNameOf(status: string): string {
   } catch { return "" }
 }
 
+const TAILSCALE_BINS = [
+  "tailscale",
+  "/usr/local/bin/tailscale",
+  "/opt/homebrew/bin/tailscale",
+  "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+]
+
 async function readTailscaleStatus(): Promise<string> {
-  const p = Bun.spawn(["tailscale", "status", "--json"], { stdout: "pipe", stderr: "ignore", timeout: 3_000 })
-  const out = await new Response(p.stdout).text()
-  return (await p.exited) === 0 ? out : ""
+  const spawnStatus = (bin: string) => Bun.spawn([bin, "status", "--json"], { stdout: "pipe", stderr: "ignore", timeout: 3_000 })
+  for (const bin of TAILSCALE_BINS) {
+    if (bin.startsWith("/") && !existsSync(bin)) continue
+    let p: ReturnType<typeof spawnStatus>
+    try {
+      p = spawnStatus(bin)
+    } catch {
+      continue
+    }
+    const out = await new Response(p.stdout).text()
+    return (await p.exited) === 0 && out.trim() ? out : ""
+  }
+  return ""
 }
 
 // One read; a failed one keeps the last good name.
@@ -71,12 +89,41 @@ export async function refreshTailscaleName(read: () => Promise<string> = readTai
   if (name) tailscaleName = name
 }
 
-// tailscaled may start after this server, and a machine can be renamed, so the
-// name is read now and every minute. Until the first read lands, `tailscale
-// serve` requests get 421 unless the short-name rule above matches them.
-export function watchTailscaleName(everyMs = 60_000): void {
-  void refreshTailscaleName()
-  setInterval(() => void refreshTailscaleName(), everyMs).unref()
+/** Test-only reset to simulate cold boot before tailscaled answers. */
+export function _resetTailscaleNameForTest(): void {
+  tailscaleName = ""
+}
+
+// tailscaled may start after this server (or reconnect after Mac sleep), and a
+// machine can be renamed, so the name is read now and refreshed periodically.
+// While tailscaleName is still empty, retry with exponential backoff starting
+// at fastRetryMs (capped at everyMs) so boot/wake 421s recover quickly without
+// spinning forever if Tailscale is down or logged out.
+export function watchTailscaleName(
+  everyMs = 60_000,
+  read: () => Promise<string> = readTailscaleStatus,
+  fastRetryMs = 2_000,
+): () => void {
+  let stopped = false
+  let misses = 0
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const schedule = () => {
+    if (stopped) return
+    if (tailscaleName) misses = 0
+    const base = Math.min(everyMs, Math.max(1, fastRetryMs))
+    const delay = tailscaleName ? everyMs : Math.min(everyMs, base * 2 ** misses++)
+    timer = setTimeout(async () => {
+      if (stopped) return
+      await refreshTailscaleName(read)
+      schedule()
+    }, delay)
+    timer.unref?.()
+  }
+  void refreshTailscaleName(read).finally(schedule)
+  return () => {
+    stopped = true
+    if (timer) clearTimeout(timer)
+  }
 }
 
 // Read per call: DHCP / Wi-Fi changes move the LAN address while the server runs.

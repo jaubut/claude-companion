@@ -37,6 +37,7 @@ struct ClaudeCompanionMenubar {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var pollTimer: Timer?
+    private var isPolling = false
     private var status: ServerStatus = .unknown
     private var qrPanel: NSPanel?
     private var cachedServerURL: String = detectTailscaleHTTPSURL()
@@ -56,6 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func poll() async {
+        guard !isPolling else { return }
+        isPolling = true
+        defer { isPolling = false }
         let next = await fetchStatus()
         if next != status {
             status = next
@@ -366,11 +370,14 @@ enum ServerStatus: Equatable {
     case offline
     case noToken
     case running(clients: Int, pending: Int)
+    case fallback(host: String, clients: Int?, pending: Int?)
 
     var iconName: String {
         switch self {
         case .running:
             return "antenna.radiowaves.left.and.right.circle.fill"
+        case .fallback:
+            return "antenna.radiowaves.left.and.right.circle"
         case .offline, .unknown:
             return "antenna.radiowaves.left.and.right.slash"
         case .noToken:
@@ -384,21 +391,30 @@ enum ServerStatus: Equatable {
         case .offline: return "Server offline"
         case .noToken: return "No pairing token"
         case .running: return "Server running"
+        case .fallback(let host, _, _): return "Local offline · \(host) fallback"
         }
     }
 
     var detail: String? {
         switch self {
         case .running(let clients, let pending):
-            var parts: [String] = ["\(clients) client\(clients == 1 ? "" : "s")"]
-            if pending > 0 {
-                parts.append("\(pending) pending")
-            }
-            return parts.joined(separator: " · ")
+            return formatStatusDetail(clients: clients, pending: pending)
+        case .fallback(_, let clients?, let pending):
+            return formatStatusDetail(clients: clients, pending: pending ?? 0)
+        case .fallback:
+            return "Healthy (remote peer)"
         default:
             return nil
         }
     }
+}
+
+private func formatStatusDetail(clients: Int, pending: Int) -> String {
+    var parts: [String] = ["\(clients) client\(clients == 1 ? "" : "s")"]
+    if pending > 0 {
+        parts.append("\(pending) pending")
+    }
+    return parts.joined(separator: " · ")
 }
 
 private let session: URLSession = {
@@ -408,35 +424,110 @@ private let session: URLSession = {
     return URLSession(configuration: cfg)
 }()
 
-func fetchStatus() async -> ServerStatus {
-    let healthURL = URL(string: "http://127.0.0.1:4245/health")!
-    do {
-        let (_, resp) = try await session.data(from: healthURL)
-        guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-            return .offline
-        }
-    } catch {
-        return .offline
+struct CandidateHost {
+    let base: URL
+    let fallbackLabel: String?
+    let peerToken: String?
+}
+
+func trimmedNonEmpty(_ raw: String?) -> String? {
+    guard let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else {
+        return nil
     }
+    return s
+}
 
-    guard let token = readToken() else { return .noToken }
+private func isLoopbackHost(_ host: String) -> Bool {
+    let h = host.lowercased()
+    return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
 
-    var req = URLRequest(url: URL(string: "http://127.0.0.1:4245/api/status")!)
-    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    do {
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+func validatedFallbackURL(_ raw: String) -> URL? {
+    let cleaned = raw.trimmingCharacters(in: CharacterSet(charactersIn: "/ \t\n\r"))
+    guard !cleaned.isEmpty,
+          let url = URL(string: cleaned),
+          let scheme = url.scheme?.lowercased(),
+          let host = url.host,
+          !host.isEmpty else {
+        return nil
+    }
+    if scheme == "https" { return url }
+    if scheme == "http" && isLoopbackHost(host) { return url }
+    return nil
+}
+
+// Ordered candidate hosts: Mac loopback primary, then Zettlab fallback so the
+// menubar stays informative when the local Mac server is restarting or down.
+func alternateHosts(env: [String: String] = ProcessInfo.processInfo.environment) -> [CandidateHost] {
+    var hosts: [CandidateHost] = [
+        CandidateHost(base: URL(string: "http://127.0.0.1:4245")!, fallbackLabel: nil, peerToken: nil),
+    ]
+    let rawFallback = trimmedNonEmpty(env["COMPANION_PEER_ZETTLAB_URL"])
+        ?? trimmedNonEmpty(env["COMPANION_BODY_PEER"])
+        ?? "https://zettlab.tailfc45f2.ts.net"
+    if let fallbackURL = validatedFallbackURL(rawFallback) {
+        let label = fallbackURL.host?.split(separator: ".").first.map(String.init) ?? "Zettlab"
+        let peerToken = trimmedNonEmpty(env["COMPANION_PEER_ZETTLAB_TOKEN"])
+            ?? trimmedNonEmpty(env["COMPANION_BODY_PEER_TOKEN"])
+        hosts.append(CandidateHost(base: fallbackURL, fallbackLabel: label, peerToken: peerToken))
+    }
+    return hosts
+}
+
+func fetchStatus() async -> ServerStatus {
+    for candidate in alternateHosts() {
+        let healthURL = candidate.base.appendingPathComponent("health")
+        do {
+            let (_, resp) = try await session.data(from: healthURL)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                continue
+            }
+        } catch {
+            continue
+        }
+
+        // Never send the Mac's local auth.token off-host: fallback peers only
+        // report /health unless a dedicated peer token is configured.
+        if let fallbackHost = candidate.fallbackLabel {
+            guard let peerToken = candidate.peerToken else {
+                return .fallback(host: fallbackHost, clients: nil, pending: nil)
+            }
+            var req = URLRequest(url: candidate.base.appendingPathComponent("api/status"))
+            req.setValue("Bearer \(peerToken)", forHTTPHeaderField: "Authorization")
+            do {
+                let (data, resp) = try await session.data(for: req)
+                guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                    return .fallback(host: fallbackHost, clients: nil, pending: nil)
+                }
+                let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                let clients = json?["clients"] as? Int
+                let pending = json?["pending"] as? Int
+                return .fallback(host: fallbackHost, clients: clients, pending: pending)
+            } catch {
+                return .fallback(host: fallbackHost, clients: nil, pending: nil)
+            }
+        }
+
+        guard let token = readToken() else { return .noToken }
+
+        var req = URLRequest(url: candidate.base.appendingPathComponent("api/status"))
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                return .running(clients: 0, pending: 0)
+            }
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let clients = (json?["clients"] as? Int) ?? 0
+            let pending = (json?["pending"] as? Int) ?? 0
+            return .running(clients: clients, pending: pending)
+        } catch {
+            // /health was up but /api/status timed out — still report as running
+            // so the user doesn't see a flicker between green and red.
             return .running(clients: 0, pending: 0)
         }
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let clients = (json?["clients"] as? Int) ?? 0
-        let pending = (json?["pending"] as? Int) ?? 0
-        return .running(clients: clients, pending: pending)
-    } catch {
-        // /health was up but /api/status timed out — still report as running
-        // so the user doesn't see a flicker between green and red.
-        return .running(clients: 0, pending: 0)
     }
+    return .offline
 }
 
 func readToken() -> String? {
