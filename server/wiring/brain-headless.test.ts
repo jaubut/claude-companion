@@ -609,4 +609,182 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     await runner.stopAgent()
     setKv("brain_model", "auto")
   })
+
+  test("ignores retiring warm agy onExit/onStdoutLine on model switch, preserving active turn and watchdog", async () => {
+    setKv("brain_model", "auto")
+    setKv("brain_model_explicit_effort", "")
+    setKv("agy_conversation_id", "")
+    const spawns: Array<{ model: string; opts: SpawnWorkerOpts; killed: boolean }> = []
+    const oneShotSpawns: SpawnWorkerOpts[] = []
+    const stops: Array<{ sid: string; reply: string }> = []
+
+    const runner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async (sid, reply) => { stops.push({ sid, reply }) },
+      prewarm: true,
+      turnWatchdogMs: 40,
+      killGraceMs: 15,
+      env: { COMPANION_BRAIN_FAMILY: "gemini", ENABLE_ADAPTIVE_ROUTING: "true" },
+      spawnPersistentWorker: (opts): SpawnedPersistentWorkerHandle => {
+        const mIdx = opts.args.indexOf("--model")
+        const rec = { model: mIdx >= 0 ? (opts.args[mIdx + 1] ?? "") : "", opts, killed: false }
+        spawns.push(rec)
+        queueMicrotask(() => opts.onStdoutLine(JSON.stringify({ event: "init", conversation_id: "agy-race-conv" })))
+        return {
+          pid: 9500 + spawns.length,
+          writeLine: () => true,
+          closeInput: () => {},
+          kill: () => { rec.killed = true },
+        }
+      },
+      spawnWorker: (opts) => {
+        oneShotSpawns.push(opts)
+        return { pid: 9600, kill: () => {} }
+      },
+      log: () => {},
+    })
+
+    await runner.spawn(null)
+    await Bun.sleep(5)
+    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-argon-low"])
+
+    // Escalate to Tier 3 (gemini-4-hydrogen-high) and finish Turn 1
+    await runner.deliver("Run a cross-repo security audit across all services.")
+    expect(spawns).toHaveLength(2)
+    spawns[0]!.opts.onExit(0, null)
+    spawns[1]!.opts.onStdoutLine(JSON.stringify({ event: "result", result: { conversation_id: "agy-race-conv", status: "SUCCESS", response: "audit done" } }))
+    await Bun.sleep(5)
+    expect(stops).toHaveLength(1)
+
+    // Step back down to Tier 1 (gemini-4-argon-low): retiring daemon (#1, carbon/hydrogen-high) exits and emits error mid-Turn-2
+    await runner.deliver("status?")
+    expect(spawns).toHaveLength(3)
+    expect(spawns[1]!.killed).toBe(true)
+    spawns[1]!.opts.onStdoutLine(JSON.stringify({ event: "result", result: { conversation_id: "agy-race-conv", status: "ERROR", error: { message: "stale error" } } }))
+    spawns[1]!.opts.onExit(0, null)
+    await Bun.sleep(5)
+    expect(oneShotSpawns).toHaveLength(0)
+
+    // Active Turn 2 completes normally
+    spawns[2]!.opts.onStdoutLine(JSON.stringify({ event: "result", result: { conversation_id: "agy-race-conv", status: "SUCCESS", response: "tier1 answer" } }))
+    await Bun.sleep(5)
+    expect(stops.map((s) => s.reply)).toEqual(["audit done", "tier1 answer"])
+
+    // Turn 3 escalates again; retiring Turn 2 daemon exits mid-Turn-3, which must NOT clear Turn 3's watchdog
+    await runner.deliver("Run a cross-repo security audit and deadlock proof.")
+    expect(spawns).toHaveLength(4)
+    spawns[2]!.opts.onExit(0, null)
+    await Bun.sleep(70)
+    expect(oneShotSpawns).toHaveLength(0)
+    expect(stops).toHaveLength(3)
+    expect(await runner.agentStatus()).toBe("idle")
+
+    await runner.stopAgent()
+    setKv("brain_model", "auto")
+  })
+
+  test("waits for retiring warm agy exit before spawning replacement on the same conversation", async () => {
+    setKv("brain_model", "auto")
+    setKv("brain_model_explicit_effort", "")
+    setKv("agy_conversation_id", "")
+    const spawns: Array<{ model: string; opts: SpawnWorkerOpts; exited: boolean }> = []
+
+    const runner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async () => {},
+      prewarm: true,
+      retireWaitMs: 120,
+      killGraceMs: 0,
+      env: { COMPANION_BRAIN_FAMILY: "gemini", ENABLE_ADAPTIVE_ROUTING: "true" },
+      spawnPersistentWorker: (opts): SpawnedPersistentWorkerHandle => {
+        const mIdx = opts.args.indexOf("--model")
+        const rec = { model: mIdx >= 0 ? (opts.args[mIdx + 1] ?? "") : "", opts, exited: false }
+        spawns.push(rec)
+        return {
+          pid: 9700 + spawns.length,
+          writeLine: () => true,
+          closeInput: () => {},
+          kill: () => {
+            setTimeout(() => { rec.exited = true; opts.onExit(0, null) }, 25)
+          },
+        }
+      },
+      log: () => {},
+    })
+
+    await runner.spawn(null)
+    expect(spawns).toHaveLength(1)
+
+    const p = runner.deliver("Run a cross-repo security audit.")
+    await Bun.sleep(5)
+    // Still waiting on retiring daemon #0 to exit
+    expect(spawns).toHaveLength(1)
+    expect(spawns[0]!.exited).toBe(false)
+
+    const res = await p
+    expect(res.status).toBe(200)
+    expect(spawns).toHaveLength(2)
+    expect(spawns[0]!.exited).toBe(true)
+
+    await runner.stopAgent()
+    setKv("brain_model", "auto")
+  })
+
+  test("aborts hung one-shot fallback via watchdog with SIGKILL escalation and allows next delivery", async () => {
+    setKv("brain_model", "gemini-4-argon-high")
+    setKv("agy_conversation_id", "agy-hang-conv")
+    const persistentSpawns: SpawnWorkerOpts[] = []
+    const oneShotSigs: NodeJS.Signals[] = []
+    let oneShotCount = 0
+    const stops: Array<{ sid: string; reply: string }> = []
+
+    const runner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async (sid, reply) => { stops.push({ sid, reply }) },
+      turnWatchdogMs: 30,
+      killGraceMs: 20,
+      spawnPersistentWorker: (opts): SpawnedPersistentWorkerHandle => {
+        persistentSpawns.push(opts)
+        return { pid: 9800 + persistentSpawns.length, writeLine: () => true, closeInput: () => {}, kill: () => {} }
+      },
+      spawnWorker: (opts) => {
+        oneShotCount++
+        const idx = oneShotCount
+        if (idx === 2) {
+          queueMicrotask(() => {
+            opts.onStdoutLine(JSON.stringify({ event: "result", result: { conversation_id: "agy-hang-conv", status: "SUCCESS", response: "recovered after watchdog" } }))
+            opts.onExit(0, null)
+          })
+        }
+        return {
+          pid: 9900 + idx,
+          kill: (sig) => { if (idx === 1) oneShotSigs.push(sig) },
+        }
+      },
+      log: () => {},
+    })
+
+    await runner.spawn("hang-brain-sid")
+    expect((await runner.deliver("first")).status).toBe(200)
+    // Crash warm daemon to trigger hung one-shot fallback (#1)
+    persistentSpawns[0]!.onExit(1, null)
+    await Bun.sleep(75)
+
+    expect(oneShotSigs).toEqual(["SIGTERM", "SIGKILL"])
+    expect(stops).toEqual([{ sid: "hang-brain-sid", reply: "" }])
+    expect(await runner.agentStatus()).toBe("idle")
+
+    // Next delivery succeeds (200, not 409 busy); crash warm #2 to verify one-shot #2 runs cleanly
+    const res2 = await runner.deliver("second")
+    expect(res2.status).toBe(200)
+    persistentSpawns[1]!.onExit(1, null)
+    await Bun.sleep(15)
+    expect(stops).toEqual([
+      { sid: "hang-brain-sid", reply: "" },
+      { sid: "hang-brain-sid", reply: "recovered after watchdog" },
+    ])
+
+    await runner.stopAgent()
+    setKv("brain_model", "auto")
+  })
 })

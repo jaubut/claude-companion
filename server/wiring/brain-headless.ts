@@ -6,18 +6,12 @@ import { classifyPromptRoute, shouldSwitchWarmAgyModel } from "../lib/adaptive-r
 import { BRAIN_AGENT } from "../lib/brain"
 import { getKv, setKv } from "../lib/brain-store"
 import {
-  BrainTurnAccumulator,
-  type SpawnedPersistentWorkerHandle,
-  defaultSpawnPersistentWorker,
-  extractStreamToolCall,
-  readAgyStepText,
+  BrainTurnAccumulator, DEFAULT_BRAIN_KILL_GRACE_MS, DEFAULT_BRAIN_RETIRE_WAIT_MS,
+  type SpawnedPersistentWorkerHandle, createExitSignal, createTurnWatchdog,
+  defaultSpawnPersistentWorker, extractStreamToolCall, readAgyStepText,
+  terminateWorkerHandle, waitWithCap,
 } from "../lib/brain-stream"
-import {
-  type PreparedBrainTurn,
-  type TurnMetricsTracker,
-  prepareBrainTurn,
-  startBrainTurnMetrics,
-} from "../lib/brain-turn-harness"
+import { type PreparedBrainTurn, type TurnMetricsTracker, prepareBrainTurn, startBrainTurnMetrics } from "../lib/brain-turn-harness"
 import { commandCatalog } from "../lib/command-catalog"
 import { getFeatureFlags } from "../lib/feature-flags"
 import { extractLastAssistantMessage } from "../lib/last-assistant"
@@ -39,12 +33,9 @@ export const BRAIN_DIR = process.env.COMPANION_BRAIN_DIR?.trim() || join(import.
 export const HEADLESS_BRAIN_PANE = "headless:brain"
 /** Runtime-injected --allowedTools for headless Brain CLI tools added without touching human-merge brain/.claude/settings.json. */
 export const BRAIN_RUNTIME_ALLOWED_TOOLS = [
-  "Bash(bin/ui:*)",
-  "Bash(./bin/ui:*)",
-  "Bash(bin/dispatch:*)",
-  "Bash(./bin/dispatch:*)",
-  "Bash(bin/load-skill:*)",
-  "Bash(./bin/load-skill:*)",
+  "Bash(bin/ui:*)", "Bash(./bin/ui:*)",
+  "Bash(bin/dispatch:*)", "Bash(./bin/dispatch:*)",
+  "Bash(bin/load-skill:*)", "Bash(./bin/load-skill:*)",
 ] as const
 
 export function buildBrainClaudeArgs(opts: { prompt: string; sessionId: string; resume: boolean; mode: string; model?: string; mcpConfig?: string }): string[] {
@@ -127,6 +118,9 @@ export function createHeadlessBrainRunner(hooks: {
   spawnWorker?: (opts: SpawnWorkerOpts) => SpawnedWorkerHandle
   spawnPersistentWorker?: (opts: SpawnWorkerOpts) => SpawnedPersistentWorkerHandle
   prewarm?: boolean
+  killGraceMs?: number
+  retireWaitMs?: number
+  turnWatchdogMs?: number
   log?: (msg: string) => void
   telemetrySink?: TelemetrySink
   skillRegistry?: DynamicSkillRegistry
@@ -136,39 +130,30 @@ export function createHeadlessBrainRunner(hooks: {
   const spawnOneShot = hooks.spawnWorker ?? defaultSpawnWorker
   const spawnPersistent = hooks.spawnPersistentWorker ?? defaultSpawnPersistentWorker
   const log = hooks.log ?? companionLog
-  let currentSessionId = ""
-  let agyConversationId = ""
-  let agyBootPrefixSent = false
+  const killGraceMs = hooks.killGraceMs ?? DEFAULT_BRAIN_KILL_GRACE_MS
+  const retireWaitMs = hooks.retireWaitMs ?? (hooks.spawnPersistentWorker || hooks.spawnWorker ? 0 : DEFAULT_BRAIN_RETIRE_WAIT_MS)
+  const resolveMaxTurnMs = (prepared: PreparedBrainTurn): number => {
+    if (typeof hooks.turnWatchdogMs === "number") return hooks.turnWatchdogMs
+    const env = hooks.env ?? process.env
+    const base = Number(env.COMPANION_BRAIN_TURN_MAX_MS ?? process.env.COMPANION_BRAIN_TURN_MAX_MS ?? 300_000)
+    return base > 0 && prepared.timeoutMs ? Math.max(base, prepared.timeoutMs) : base
+  }
+  interface WarmAgyEntry { handle: SpawnedPersistentWorkerHandle; model: string; retired: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
+  interface OneShotState { acc: BrainTurnAccumulator; cancelled: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
+  let currentSessionId = "", agyConversationId = "", agyBootPrefixSent = false
   let sessionModel: string | null = null
-  let sessionStarted = false
-  let brainAlive = false
-  let activeHandle: SpawnedWorkerHandle | null = null
-  let activeOneShot: { acc: BrainTurnAccumulator; cancelled: boolean } | null = null
-  let activePid: number | null = null
-  let delivering = false
-  let turnInFlight = false
-  let lastTurnReply = ""
-  let sweptLegacyHerdr = false
-  let mcpConfig = ""
+  let sessionStarted = false, brainAlive = false, delivering = false, turnInFlight = false, sweptLegacyHerdr = false
+  let activeHandle: SpawnedWorkerHandle | null = null, activeOneShot: OneShotState | null = null
+  let activePid: number | null = null, interruptGen = 0, lastTurnReply = "", mcpConfig = ""
   const sessionInjectedSkills = new Set<string>()
-  let warmAgy: { handle: SpawnedPersistentWorkerHandle; model: string } | null = null
-  let activeWarmTurn: {
-    prompt: string; turnModel: string; prepared: PreparedBrainTurn; metrics: TurnMetricsTracker
-    acc: BrainTurnAccumulator; settled: boolean; cancelReason: "interrupt" | "stop" | null
-  } | null = null
+  let warmAgy: WarmAgyEntry | null = null, retiringAgyExit: Promise<void> | null = null
+  let activeWarmTurn: { prompt: string; turnModel: string; prepared: PreparedBrainTurn; metrics: TurnMetricsTracker; acc: BrainTurnAccumulator; settled: boolean; cancelReason: "interrupt" | "stop" | null } | null = null
 
   function emitTurnText(acc: BrainTurnAccumulator, rawText: string, isDelta = false): void {
     const pushed = acc.pushText(rawText, isDelta)
     lastTurnReply = acc.currentText()
     sessionStarted = true
-    if (pushed) {
-      hooks.onTextDelta?.(currentSessionId, {
-        draftTurnId: acc.draftTurnId,
-        delta: pushed.delta,
-        text: pushed.text,
-        blockIndex: pushed.blockIndex,
-      })
-    }
+    if (pushed) hooks.onTextDelta?.(currentSessionId, { draftTurnId: acc.draftTurnId, delta: pushed.delta, text: pushed.text, blockIndex: pushed.blockIndex })
   }
 
   function ingestStreamEvent(line: string, ev: StreamJsonEvent, family: BrainFamily, acc: BrainTurnAccumulator): void {
@@ -224,37 +209,42 @@ export function createHeadlessBrainRunner(hooks: {
     return s
   }
 
-  let warmTurnWatchdog: ReturnType<typeof setTimeout> | null = null
-  const clearWarmWatchdog = (): void => {
-    if (warmTurnWatchdog) { clearTimeout(warmTurnWatchdog); warmTurnWatchdog = null }
-  }
+  const warmWatchdog = createTurnWatchdog()
+  const oneShotWatchdog = createTurnWatchdog()
 
-  function stopWarmAgy(reason: "interrupt" | "stop" = "stop"): void {
-    clearWarmWatchdog()
+  function stopWarmAgy(reason: "interrupt" | "stop" = "stop", keepTurnInFlight = false): void {
+    warmWatchdog.clear()
     if (activeWarmTurn && !activeWarmTurn.settled) {
       activeWarmTurn.cancelReason = reason
       activeWarmTurn.settled = true
     }
     activeWarmTurn = null
-    if (!activeHandle) turnInFlight = false
-    const w = warmAgy
-    warmAgy = null
+    if (!activeHandle && !keepTurnInFlight) turnInFlight = false
+    const w = warmAgy; warmAgy = null
     if (!activeHandle) activePid = null
     if (w) {
-      w.handle.closeInput()
-      w.handle.kill("SIGTERM")
+      w.retired = true
+      retiringAgyExit = w.exitPromise
+      w.cancelKill = terminateWorkerHandle(w.handle, killGraceMs)
+    }
+  }
+
+  function terminateOneShot(): void {
+    oneShotWatchdog.clear()
+    const oneShot = activeOneShot
+    if (oneShot) { oneShot.cancelled = true; activeOneShot = null }
+    const h = activeHandle
+    activeHandle = null; activePid = null; turnInFlight = false; delivering = false
+    if (h) {
+      if (oneShot) { retiringAgyExit = oneShot.exitPromise; oneShot.cancelKill = terminateWorkerHandle(h, killGraceMs) }
+      else terminateWorkerHandle(h, killGraceMs)
     }
   }
 
   function newMetrics(sid: string, turnModel: string, prepared: PreparedBrainTurn): TurnMetricsTracker {
     return startBrainTurnMetrics({
-      sessionId: sid,
-      routeTier: prepared.routeTier,
-      modelId: turnModel,
-      thinkingLevel: prepared.thinkingLevel,
-      injectedSkillCount: prepared.injectedSkillCount,
-      estimatedPromptTokens: prepared.estimatedPromptTokens,
-      now: hooks.now,
+      sessionId: sid, routeTier: prepared.routeTier, modelId: turnModel, thinkingLevel: prepared.thinkingLevel,
+      injectedSkillCount: prepared.injectedSkillCount, estimatedPromptTokens: prepared.estimatedPromptTokens, now: hooks.now,
     })
   }
 
@@ -272,11 +262,11 @@ export function createHeadlessBrainRunner(hooks: {
     acc.resetBlocks()
     lastTurnReply = ""
     turnInFlight = true
-    const oneShotState = { acc, cancelled: false }
+    const { exitPromise, markExited } = createExitSignal()
+    const oneShotState: OneShotState = { acc, cancelled: false, exitPromise, markExited, cancelKill: null }
     activeOneShot = oneShotState
     const metrics = newMetrics(currentSessionId, turnModel, prepared)
-    let settled = false
-    let resultReply = ""
+    let settled = false, resultReply = ""
     try {
       const handle = spawnOneShot({
         cmd,
@@ -302,6 +292,10 @@ export function createHeadlessBrainRunner(hooks: {
           if (!settled && !oneShotState.cancelled) hooks.noteActivity(currentSessionId)
         },
         onExit(code, sig) {
+          oneShotWatchdog.clear()
+          oneShotState.cancelKill?.(); oneShotState.cancelKill = null
+          oneShotState.markExited()
+          if (retiringAgyExit === oneShotState.exitPromise) retiringAgyExit = null
           cleanupPromptDir()
           if (settled) return
           settled = true; delivering = false; turnInFlight = false; activeHandle = null
@@ -310,13 +304,10 @@ export function createHeadlessBrainRunner(hooks: {
           if (oneShotState.cancelled) { syncSession(); return }
           if (code === 0 && !sig) sessionStarted = true
           syncSession()
-          const sid = currentSessionId
-          const captured = acc.finalReply(resultReply || lastTurnReply)
+          const sid = currentSessionId, captured = acc.finalReply(resultReply || lastTurnReply)
           void metrics.finish({ isError: code !== 0 || !!sig, telemetrySink: hooks.telemetrySink }).catch(() => undefined)
-          void (async () => {
-            const reply = captured || await extractLastAssistantMessage(transcriptPath(BRAIN_DIR, sid)).catch(() => "")
-            await hooks.onStop(sid, reply, acc.draftTurnId)
-          })()
+          void (captured ? Promise.resolve(captured) : extractLastAssistantMessage(transcriptPath(BRAIN_DIR, sid)).catch(() => ""))
+            .then((reply) => hooks.onStop(sid, reply, acc.draftTurnId))
         },
       })
       delivering = false
@@ -324,9 +315,25 @@ export function createHeadlessBrainRunner(hooks: {
         activeHandle = handle
         activePid = handle.pid > 1 ? handle.pid : null
         syncSession(turnModel)
+        const maxTurnMs = resolveMaxTurnMs(prepared), sid = currentSessionId
+        oneShotWatchdog.arm(maxTurnMs, () => {
+          if (settled || oneShotState.cancelled) return
+          log(`[brain] one-shot ${family} turn exceeded ${maxTurnMs}ms watchdog — aborting stuck turn`)
+          settled = true; oneShotState.cancelled = true; delivering = false; turnInFlight = false
+          if (activeHandle === handle) activeHandle = null
+          if (activeOneShot === oneShotState) activeOneShot = null
+          activePid = null
+          retiringAgyExit = oneShotState.exitPromise
+          oneShotState.cancelKill = terminateWorkerHandle(handle, killGraceMs)
+          cleanupPromptDir(); syncSession()
+          void metrics.finish({ isError: true, telemetrySink: hooks.telemetrySink }).catch(() => undefined)
+          void hooks.onStop(sid, acc.finalReply(resultReply || lastTurnReply) || "", acc.draftTurnId)
+        })
       }
       return Response.json({ ok: true })
     } catch (err) {
+      oneShotWatchdog.clear()
+      oneShotState.markExited()
       cleanupPromptDir()
       settled = true; delivering = false; turnInFlight = false; activeHandle = null
       if (activeOneShot === oneShotState) activeOneShot = null
@@ -336,18 +343,20 @@ export function createHeadlessBrainRunner(hooks: {
     }
   }
 
-  function ensureWarmAgy(turnModel: string): SpawnedPersistentWorkerHandle | null {
-    if (warmAgy && warmAgy.model === turnModel) return warmAgy.handle
+  async function ensureWarmAgy(turnModel: string): Promise<SpawnedPersistentWorkerHandle | null> {
+    if (warmAgy && warmAgy.model === turnModel && !warmAgy.retired) return warmAgy.handle
     if (warmAgy) stopWarmAgy("stop")
-    const args = buildPersistentGeminiArgs({
-      sessionId: agyConversationId,
-      resume: !!agyConversationId,
-      mode: "auto",
-      model: turnModel,
-      settings: agyBrainSettings(),
-    })
+    await waitWithCap(retiringAgyExit, retireWaitMs)
+    if (!brainAlive) return null
+    if (warmAgy && warmAgy.model === turnModel && !warmAgy.retired) return warmAgy.handle
+    if (warmAgy) stopWarmAgy("stop")
+    const args = buildPersistentGeminiArgs({ sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings() })
     try {
-      let spawnedHandle: SpawnedPersistentWorkerHandle | null = null
+      const { exitPromise, markExited } = createExitSignal()
+      const entry: WarmAgyEntry = {
+        handle: null as unknown as SpawnedPersistentWorkerHandle,
+        model: turnModel, retired: false, exitPromise, markExited, cancelKill: null,
+      }
       const handle = spawnPersistent({
         cmd: agyBin(),
         args,
@@ -355,6 +364,7 @@ export function createHeadlessBrainRunner(hooks: {
         env: { ...process.env, COMPANION_TASK_ID: BRAIN_AGENT, DISPATCH_HEADLESS: "1", COMPANION_BOARD_CALLER: "brain" },
         onStdoutLine(line) {
           commandCatalog.noteLine(BRAIN_DIR, line)
+          if (entry.retired || (warmAgy && warmAgy !== entry)) return
           const ev = parseStreamJsonLine(line)
           if (!ev) return
           if (ev.sessionId) {
@@ -368,35 +378,45 @@ export function createHeadlessBrainRunner(hooks: {
           if (ev.sessionId) sessionStarted = true
           ingestStreamEvent(line, ev, "gemini", turn.acc)
           if (ev.done) {
-            clearWarmWatchdog()
+            warmWatchdog.clear()
             turn.settled = true
             activeWarmTurn = null
             if (ev.isError && !lastTurnReply) {
               log(`[brain] warm agy turn error (${ev.resultText || "unknown"}), falling back to agy --print`)
-              stopWarmAgy("stop")
-              startOneShotTurn(turn.prompt, turn.turnModel, "gemini", turn.prepared, turn.acc)
+              const turnSid = currentSessionId, myGen = interruptGen
+              stopWarmAgy("stop", true)
+              if (retireWaitMs > 0) {
+                void waitWithCap(retiringAgyExit, retireWaitMs).then(() => {
+                  if (!brainAlive || currentSessionId !== turnSid || interruptGen !== myGen) {
+                    delivering = false; turnInFlight = false; syncSession(); return
+                  }
+                  startOneShotTurn(turn.prompt, turn.turnModel, "gemini", turn.prepared, turn.acc)
+                })
+              } else {
+                startOneShotTurn(turn.prompt, turn.turnModel, "gemini", turn.prepared, turn.acc)
+              }
               return
             }
             delivering = false; turnInFlight = false; sessionStarted = true
             syncSession(turn.turnModel)
-            const sid = currentSessionId
-            const captured = turn.acc.finalReply((!ev.isError ? ev.resultText : undefined) || lastTurnReply)
+            const sid = currentSessionId, captured = turn.acc.finalReply((!ev.isError ? ev.resultText : undefined) || lastTurnReply)
             void turn.metrics.finish({ isError: !!ev.isError, telemetrySink: hooks.telemetrySink }).catch(() => undefined)
-            void (async () => {
-              const reply = captured || await extractLastAssistantMessage(transcriptPath(BRAIN_DIR, sid)).catch(() => "")
-              await hooks.onStop(sid, reply, turn.acc.draftTurnId)
-            })()
+            void (captured ? Promise.resolve(captured) : extractLastAssistantMessage(transcriptPath(BRAIN_DIR, sid)).catch(() => ""))
+              .then((reply) => hooks.onStop(sid, reply, turn.acc.draftTurnId))
           }
         },
         onStderrLine() {
+          if (entry.retired || (warmAgy && warmAgy !== entry)) return
           if (activeWarmTurn && !activeWarmTurn.settled) hooks.noteActivity(currentSessionId)
         },
         onExit(code, sig) {
-          clearWarmWatchdog()
-          if (warmAgy?.handle === spawnedHandle) {
-            warmAgy = null
-            if (!activeHandle) activePid = null
-          }
+          entry.cancelKill?.(); entry.cancelKill = null
+          entry.markExited()
+          if (retiringAgyExit === entry.exitPromise) retiringAgyExit = null
+          if (entry.retired || warmAgy !== entry) return
+          warmWatchdog.clear()
+          warmAgy = null
+          if (!activeHandle) activePid = null
           const turn = activeWarmTurn
           if (!turn || turn.settled) { syncSession(); return }
           turn.settled = true
@@ -408,8 +428,8 @@ export function createHeadlessBrainRunner(hooks: {
           startOneShotTurn(turn.prompt, turn.turnModel, "gemini", turn.prepared, turn.acc)
         },
       })
-      spawnedHandle = handle
-      warmAgy = { handle, model: turnModel }
+      entry.handle = handle
+      warmAgy = entry
       if (!activeHandle) activePid = handle.pid > 1 ? handle.pid : null
       syncSession(turnModel)
       return handle
@@ -454,6 +474,7 @@ export function createHeadlessBrainRunner(hooks: {
         sweptLegacyHerdr = true
         void brainWorkers.stopBrain().catch(() => undefined)
       }
+      interruptGen++
       stopWarmAgy("stop")
       ensureFolderTrusted(BRAIN_DIR)
       mcpConfig = writeBrainMcpConfig()
@@ -480,25 +501,18 @@ export function createHeadlessBrainRunner(hooks: {
         const prewarmModel = getFeatureFlags(hooks.env).ENABLE_ADAPTIVE_ROUTING && getKv("brain_model_explicit_effort") !== "1"
           ? classifyPromptRoute("", { env: hooks.env }).cliModelFlag
           : sessionModel
-        ensureWarmAgy(prewarmModel)
+        await ensureWarmAgy(prewarmModel)
       }
       syncSession(sessionModel)
       return { ok: true, app: "herdr", herdrPane: HEADLESS_BRAIN_PANE, sessionName: BRAIN_AGENT }
     },
     async stopAgent(): Promise<void> {
-      brainAlive = false
-      stopWarmAgy("stop")
-      if (activeOneShot) { activeOneShot.cancelled = true; activeOneShot = null }
-      const h = activeHandle
-      activeHandle = null; activePid = null; turnInFlight = false; delivering = false
-      if (h) h.kill("SIGTERM")
+      brainAlive = false; interruptGen++
+      stopWarmAgy("stop"); terminateOneShot()
     },
     async interrupt(): Promise<void> {
-      stopWarmAgy("interrupt")
-      if (activeOneShot) { activeOneShot.cancelled = true; activeOneShot = null }
-      const h = activeHandle
-      activeHandle = null; activePid = null; turnInFlight = false; delivering = false
-      if (h) h.kill("SIGTERM")
+      interruptGen++
+      stopWarmAgy("interrupt"); terminateOneShot()
       syncSession()
     },
     agentStatus(): Promise<string> {
@@ -540,11 +554,15 @@ export function createHeadlessBrainRunner(hooks: {
         ? warmAgy.model
         : routedModel
       if (family === "gemini") {
-        const prompt = prepared.promptToSend
+        const prompt = prepared.promptToSend, myGen = interruptGen
+        const acc = new BrainTurnAccumulator()
+        const warmHandle = await ensureWarmAgy(effectiveModel)
+        if (!brainAlive || currentSessionId !== turnSid || interruptGen !== myGen) {
+          delivering = false
+          return Response.json({ ok: false, error: brainAlive ? "interrupted" : "brain_not_running" }, { status: brainAlive ? 409 : 503 })
+        }
         agyBootPrefixSent = true
         lastTurnReply = ""
-        const acc = new BrainTurnAccumulator()
-        const warmHandle = ensureWarmAgy(effectiveModel)
         if (warmHandle) {
           turnInFlight = true
           activeWarmTurn = {
@@ -553,23 +571,17 @@ export function createHeadlessBrainRunner(hooks: {
             acc, settled: false, cancelReason: null,
           }
           if (warmHandle.writeLine(formatGeminiStreamInput(prompt))) {
-            clearWarmWatchdog()
-            const baseMaxMs = Number(process.env.COMPANION_BRAIN_TURN_MAX_MS ?? 300_000)
-            const maxTurnMs = baseMaxMs > 0 && prepared.timeoutMs ? Math.max(baseMaxMs, prepared.timeoutMs) : baseMaxMs
-            if (maxTurnMs > 0) {
-              const watchedTurn = activeWarmTurn
-              warmTurnWatchdog = setTimeout(() => {
-                warmTurnWatchdog = null
-                if (!activeWarmTurn || activeWarmTurn !== watchedTurn || activeWarmTurn.settled) return
-                log(`[brain] warm agy turn exceeded ${maxTurnMs}ms watchdog — aborting stuck turn`)
-                const captured = watchedTurn.acc.finalReply(lastTurnReply)
-                void watchedTurn.metrics.finish({ isError: true, telemetrySink: hooks.telemetrySink }).catch(() => undefined)
-                stopWarmAgy("interrupt")
-                turnInFlight = false; delivering = false; syncSession()
-                void hooks.onStop(turnSid, captured || "", watchedTurn.acc.draftTurnId)
-              }, maxTurnMs)
-              warmTurnWatchdog.unref?.()
-            }
+            const maxTurnMs = resolveMaxTurnMs(prepared)
+            const watchedTurn = activeWarmTurn
+            warmWatchdog.arm(maxTurnMs, () => {
+              if (!activeWarmTurn || activeWarmTurn !== watchedTurn || activeWarmTurn.settled) return
+              log(`[brain] warm agy turn exceeded ${maxTurnMs}ms watchdog — aborting stuck turn`)
+              const captured = watchedTurn.acc.finalReply(lastTurnReply)
+              void watchedTurn.metrics.finish({ isError: true, telemetrySink: hooks.telemetrySink }).catch(() => undefined)
+              stopWarmAgy("interrupt")
+              turnInFlight = false; delivering = false; syncSession()
+              void hooks.onStop(turnSid, captured || "", watchedTurn.acc.draftTurnId)
+            })
             delivering = false
             activePid = warmHandle.pid > 1 ? warmHandle.pid : null
             syncSession(effectiveModel)

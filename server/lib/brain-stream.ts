@@ -48,6 +48,68 @@ export function defaultSpawnPersistentWorker(opts: SpawnWorkerOpts): SpawnedPers
   }
 }
 
+export const DEFAULT_BRAIN_KILL_GRACE_MS = 1_500
+export const DEFAULT_BRAIN_RETIRE_WAIT_MS = 2_000
+
+/** Close stdin if supported, send SIGTERM, and escalate to SIGKILL after graceMs unless cancelled on exit. */
+export function terminateWorkerHandle(
+  handle: Pick<SpawnedWorkerHandle, "kill"> & { closeInput?(): void },
+  graceMs = DEFAULT_BRAIN_KILL_GRACE_MS,
+): () => void {
+  handle.closeInput?.()
+  handle.kill("SIGTERM")
+  if (graceMs <= 0) return () => {}
+  let done = false
+  const timer = setTimeout(() => {
+    if (done) return
+    done = true
+    handle.kill("SIGKILL")
+  }, graceMs)
+  timer.unref?.()
+  return () => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+  }
+}
+
+/** Wait for a retiring process exit promise up to capMs (returns immediately when null or capMs <= 0). */
+export function waitWithCap(promise: Promise<void> | null, capMs: number): Promise<void> {
+  if (!promise || capMs <= 0) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(finish, capMs)
+    timer.unref?.()
+    void promise.then(finish, finish)
+  })
+}
+
+export function createExitSignal(): { exitPromise: Promise<void>; markExited: () => void } {
+  let markExited!: () => void
+  const exitPromise = new Promise<void>((resolve) => { markExited = resolve })
+  return { exitPromise, markExited }
+}
+
+export function createTurnWatchdog(): { arm(ms: number, onFire: () => void): void; clear(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const clear = () => { if (timer) { clearTimeout(timer); timer = null } }
+  return {
+    clear,
+    arm(ms: number, onFire: () => void) {
+      clear()
+      if (ms <= 0) return
+      timer = setTimeout(() => { timer = null; onFire() }, ms)
+      timer.unref?.()
+    },
+  }
+}
+
 // Live WebSocket delta streaming + stable draftTurnId reconciliation for the Brain thread.
 // Every Brain turn mints one stable draftTurnId. Multi-block assistant text chunks (even with
 // tool calls in between) accumulate under that single draftTurnId, reconcile in-place into the

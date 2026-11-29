@@ -39,28 +39,16 @@ export { BRAIN_DIR, HEADLESS_BRAIN_PANE, getBrainModel, type ProposeInput, propo
 export interface BrainStatus { state: BrainState; sessionKey: string | null; since: number; restarts: number; host: string; activity: BrainActivity | null }
 
 export interface BrainDeps {
-  now(): number
-  alive(): Promise<boolean>
-  agentPane(): Promise<string>
-  spawn(resume: string | null): Promise<SpawnResult>
-  stopAgent(): Promise<void>
-  sessions(): Session[]
-  sessionByKey(key: string): Session | null
-  tagBrain(key: string): boolean
-  deliver(text: string, key: string): Promise<Response>
-  agentStatus(key: string): Promise<string>
-  lastReply(s: Session): Promise<string>
-  interrupt(key: string): Promise<void>
-  broadcast(frame: Record<string, unknown>): void
-  push(payload: ApnsPayload): void
+  now(): number; alive(): Promise<boolean>; agentPane(): Promise<string>
+  spawn(resume: string | null): Promise<SpawnResult>; stopAgent(): Promise<void>
+  sessions(): Session[]; sessionByKey(key: string): Session | null; tagBrain(key: string): boolean
+  deliver(text: string, key: string): Promise<Response>; agentStatus(key: string): Promise<string>
+  lastReply(s: Session): Promise<string>; interrupt(key: string): Promise<void>
+  broadcast(frame: Record<string, unknown>): void; push(payload: ApnsPayload): void
   paused: { read(): boolean; write(on: boolean): void }
-  contextPct(key: string): number | null
-  compact(key: string, text: string): Promise<boolean>
-  dispatch: DispatchWiring
-  host: string
-  log(msg: string): void
-  eventCoalesceMs?: number
-  middayRollover?: boolean
+  contextPct(key: string): number | null; compact(key: string, text: string): Promise<boolean>
+  dispatch: DispatchWiring; host: string; log(msg: string): void
+  eventCoalesceMs?: number; middayRollover?: boolean
   triageEvents?: (events: OpsTriageEvent[]) => Promise<OpsTriageDecision>
   /** Override `ENABLE_LANE_ISOLATION` (default false, so `[event <id>]` wakes the Brain via `brain_outbox`). */
   laneIsolation?: boolean
@@ -81,7 +69,7 @@ export function createBrainWiring(deps: BrainDeps) {
   let spawnedAt = 0, busySince = 0, lastHookAt = 0, lastActivity = deps.now(), compactedAt = 0, turnsSinceReset = 0
   let pane = "", lastReplyText = ""
   let sessionKey: string | null = null, sessionId: string | null = null
-  let busy = false, pendingSeed = false, compacting = false
+  let busy = false, pendingSeed = false, compacting = false, busyRefusedSince = 0
   let control: "flush" | "rollover" | null = null
   let timer: ReturnType<typeof setInterval> | null = null
   let coalesceTimer: ReturnType<typeof setTimeout> | null = null
@@ -118,7 +106,7 @@ export function createBrainWiring(deps: BrainDeps) {
 
   const syncActivity = (): void => activity.sync({ busy, compacting, flushing: control === "flush" })
   const setBusy = (on: boolean): void => { busy = on; busySince = on ? deps.now() : 0; syncActivity() }
-  const forgetSession = (): void => { sessionKey = sessionId = null; activeTurn = null; activeDraft = null; setBusy(false) }
+  const forgetSession = (): void => { sessionKey = sessionId = null; activeTurn = null; activeDraft = null; busyRefusedSince = 0; setBusy(false) }
 
   function target(): Session | null {
     if (!sessionKey || !sessionId) return null
@@ -130,7 +118,7 @@ export function createBrainWiring(deps: BrainDeps) {
     if (s.taskId !== BRAIN_AGENT || !s.sessionId || !pane || !s.herdrPane || s.herdrPane !== pane) return false
     if (s.key === sessionKey && s.sessionId === sessionId) return true
     if (target()) return false
-    sessionKey = s.key; sessionId = s.sessionId; setBusy(false); compacting = false
+    sessionKey = s.key; sessionId = s.sessionId; busyRefusedSince = 0; setBusy(false); compacting = false
     setKv("session_id", s.sessionId)
     deps.log(`[brain] adopted ${s.key} sid=${s.sessionId.slice(0, 8)} pane=${pane}`)
     return true
@@ -188,16 +176,17 @@ export function createBrainWiring(deps: BrainDeps) {
     }
   }
 
-  async function type(text: string): Promise<"ok" | "maybe" | "refused"> {
+  async function type(text: string): Promise<"ok" | "maybe" | "busy" | "refused"> {
     const s = target()
     if (!s) return "refused"
     let res: Response
     try { res = await deps.deliver(text, s.key) } catch { return "refused" }
     const body = await res.json().catch(() => ({})) as { ok?: unknown; error?: unknown }
-    if (res.ok && body.ok === true) return "ok"
-    if (body.error === "not_submitted") return "maybe"
-    deps.log(`[brain] delivery refused: ${typeof body.error === "string" ? body.error : res.status}`)
-    return "refused"
+    if (res.ok && body.ok === true) { busyRefusedSince = 0; return "ok" }
+    if (body.error === "not_submitted") { busyRefusedSince = 0; return "maybe" }
+    const err = typeof body.error === "string" ? body.error : String(res.status)
+    deps.log(`[brain] delivery refused: ${err}`)
+    return err === "busy" ? "busy" : "refused"
   }
 
   async function memoryRef(): Promise<string | null> {
@@ -266,7 +255,19 @@ export function createBrainWiring(deps: BrainDeps) {
       if (evToRequeue.length > 0) requeueDeliveries(evToRequeue, deps.now())
       return
     }
-    if (out === "refused") { if (activeTurn === turnState) activeTurn = null; setBusy(false); return }
+    if (out === "busy" || out === "refused") {
+      if (activeTurn === turnState) activeTurn = null
+      setBusy(false)
+      if (out === "busy") {
+        busyRefusedSince ||= deps.now()
+        if (deps.now() - busyRefusedSince >= TURN_END_GRACE_MS && sessionKey) {
+          deps.log("[brain] runner stuck busy while supervisor idle — interrupting runner to clear deadlock")
+          busyRefusedSince = 0
+          await deps.interrupt(sessionKey).catch(() => undefined)
+        }
+      }
+      return
+    }
     if (seed) { pendingSeed = false; requeueDeliveries(queued.filter((id) => !ids.includes(id))) }
     lastActivity = deps.now()
     if (out === "maybe") {
@@ -303,7 +304,7 @@ export function createBrainWiring(deps: BrainDeps) {
     const draftTurnId = explicitDraftTurnId || finishedDraft?.draftTurnId || finishedTurn?.draftTurnId || null
     const hadStream = !!finishedDraft?.acc.hasStreamed() || !!explicitDraftTurnId
     const blockIdx = finishedDraft?.acc.currentBlockIndex() ?? 0
-    setBusy(false); lastActivity = deps.now()
+    busyRefusedSince = 0; setBusy(false); lastActivity = deps.now()
     const rawText = reply.trim()
     const combinedText = finishedDraft?.acc.hasStreamed() ? finishedDraft.acc.finalReply(rawText) : rawText
     const text = isLaneIsolated() ? scrubInternalEventsFromReply(combinedText) : combinedText
@@ -371,9 +372,10 @@ export function createBrainWiring(deps: BrainDeps) {
         }
       }
       if (busy && quietFor > BUSY_MAX_MS) {
-        deps.log("[brain] no hook from the brain while busy — the turn is considered lost, delivery resumes")
+        deps.log("[brain] no hook from the brain while busy — the turn is considered lost, interrupting runner so delivery resumes")
         if (activeTurn?.trigger === "event") requeueActiveEvents(activeTurn.turnIds)
-        activeTurn = null; activeDraft = null; setBusy(false)
+        activeTurn = null; activeDraft = null; busyRefusedSince = 0; setBusy(false)
+        if (sessionKey) await deps.interrupt(sessionKey).catch(() => undefined)
       }
       await flush(); await maintain()
     } catch (err) {
@@ -387,7 +389,7 @@ export function createBrainWiring(deps: BrainDeps) {
   async function maintain(): Promise<void> {
     if (busy || !sessionKey || deps.paused.read()) return
     const now = deps.now()
-    const startControlTurn = async (kind: "rollover" | "flush", prompt: string): Promise<"ok" | "maybe" | "refused"> => {
+    const startControlTurn = async (kind: "rollover" | "flush", prompt: string): Promise<"ok" | "maybe" | "busy" | "refused"> => {
       activeTurn = { gen: ++turnGen, trigger: kind, turnIds: [], draftTurnId: randomUUID(), sideEffectFired: true, sideEffectReason: kind, preempted: false, startedAt: now }
       setBusy(true)
       const out = await type(prompt)

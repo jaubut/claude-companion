@@ -1651,11 +1651,17 @@
         },
         {
           "path": "lib/brain-stream.ts",
-          "lines": 439,
+          "lines": 501,
           "kind": "lib",
           "exports": [
             "SpawnedPersistentWorkerHandle",
             "defaultSpawnPersistentWorker",
+            "DEFAULT_BRAIN_KILL_GRACE_MS",
+            "DEFAULT_BRAIN_RETIRE_WAIT_MS",
+            "terminateWorkerHandle",
+            "waitWithCap",
+            "createExitSignal",
+            "createTurnWatchdog",
             "BrainStreamOp",
             "BrainStreamClearReason",
             "BrainStreamFrame",
@@ -10030,7 +10036,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 587,
+          "lines": 599,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -10464,7 +10470,7 @@
         },
         {
           "path": "wiring/brain.ts",
-          "lines": 596,
+          "lines": 598,
           "kind": "lib",
           "exports": [
             "BrainStatus",
@@ -21787,6 +21793,18 @@
             "wiring/orchestrator.ts"
           ]
         },
+        "DEFAULT_BRAIN_KILL_GRACE_MS": {
+          "module": "lib/brain-stream.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "DEFAULT_BRAIN_RETIRE_WAIT_MS": {
+          "module": "lib/brain-stream.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
         "BrainTurnAccumulator": {
           "module": "lib/brain-stream.ts",
           "callers": [
@@ -21794,10 +21812,42 @@
             "wiring/brain.ts"
           ]
         },
+        "createExitSignal": {
+          "module": "lib/brain-stream.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "createTurnWatchdog": {
+          "module": "lib/brain-stream.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
         "readAgyStepText": {
           "module": "lib/brain-stream.ts",
           "callers": [
             "wiring/brain-headless.ts"
+          ]
+        },
+        "terminateWorkerHandle": {
+          "module": "lib/brain-stream.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "waitWithCap": {
+          "module": "lib/brain-stream.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "getKv": {
+          "module": "lib/brain-store.ts",
+          "callers": [
+            "wiring/brain-headless.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain.ts"
           ]
         },
         "PreparedBrainTurn": {
@@ -21812,28 +21862,14 @@
             "wiring/brain-headless.ts"
           ]
         },
-        "prepareBrainTurn": {
-          "module": "lib/brain-turn-harness.ts",
+        "purgePhantomBrainAgySessions": {
+          "module": "lib/worker-session.ts",
           "callers": [
             "wiring/brain-headless.ts"
           ]
         },
         "startBrainTurnMetrics": {
           "module": "lib/brain-turn-harness.ts",
-          "callers": [
-            "wiring/brain-headless.ts"
-          ]
-        },
-        "getKv": {
-          "module": "lib/brain-store.ts",
-          "callers": [
-            "wiring/brain-headless.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain.ts"
-          ]
-        },
-        "purgePhantomBrainAgySessions": {
-          "module": "lib/worker-session.ts",
           "callers": [
             "wiring/brain-headless.ts"
           ]
@@ -21854,6 +21890,12 @@
         },
         "buildPersistentGeminiArgs": {
           "module": "lib/worker-invocation.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "prepareBrainTurn": {
+          "module": "lib/brain-turn-harness.ts",
           "callers": [
             "wiring/brain-headless.ts"
           ]
