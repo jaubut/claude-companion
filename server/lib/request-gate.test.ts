@@ -2,7 +2,7 @@ import { test, expect } from "bun:test"
 import { hostname, networkInterfaces } from "node:os"
 import { getAuthToken } from "./auth"
 import { clientOrigin, isWireGuard, keyCommandGate, recordPeer } from "./vault-guard"
-import { funnelRequestAllowed, hookCallerAllowed, hostAllowed, refreshTailscaleName, tailscaleNameOf } from "./request-gate"
+import { _resetTailscaleNameForTest, funnelRequestAllowed, hookCallerAllowed, hostAllowed, refreshTailscaleName, tailscaleNameOf, watchTailscaleName } from "./request-gate"
 
 // Every /hooks/* route the server answers (routes/hooks.ts, brain.ts, gauge.ts, copy-jobs.ts).
 const HOOK_PATHS = [
@@ -111,6 +111,51 @@ test("funnelRequestAllowed admits public Funnel and Cloudflare Tunnel traffic ON
     expect([path, funnelRequestAllowed(new Request(`http://127.0.0.1:4245${path}`, { headers: funnel }), path)]).toEqual([path, false])
     expect([path, funnelRequestAllowed(new Request(`http://127.0.0.1:4245${path}`, { headers: cf }), path)]).toEqual([path, false])
     expect([path, funnelRequestAllowed(new Request(`http://127.0.0.1:4245${path}`), path)]).toEqual([path, true])
+  }
+})
+
+test("watchTailscaleName retries quickly until tailscaled reports a name, then stop cancels further reads", async () => {
+  _resetTailscaleNameForTest()
+  let calls = 0
+  let resolveReady!: () => void
+  const ready = new Promise<void>((r) => { resolveReady = r })
+  const stop = watchTailscaleName(60_000, async () => {
+    calls += 1
+    if (calls < 3) return ""
+    resolveReady()
+    return JSON.stringify({ Self: { DNSName: "fast-wake.tailfc45f2.ts.net." } })
+  }, 5)
+  try {
+    await ready
+    await new Promise((r) => setTimeout(r, 15))
+    expect(calls).toBe(3)
+    expect(hostAllowed("fast-wake.tailfc45f2.ts.net")).toBe(true)
+  } finally {
+    stop()
+  }
+  const settledCalls = calls
+  await new Promise((r) => setTimeout(r, 25))
+  expect(calls).toBe(settledCalls)
+})
+
+test("watchTailscaleName backs off exponentially up to everyMs when tailscaled stays unavailable", async () => {
+  _resetTailscaleNameForTest()
+  const timestamps: number[] = []
+  let resolveDone!: () => void
+  const done = new Promise<void>((r) => { resolveDone = r })
+  const stop = watchTailscaleName(40, async () => {
+    timestamps.push(Date.now())
+    if (timestamps.length >= 5) resolveDone()
+    return ""
+  }, 5)
+  try {
+    await done
+    const gaps = timestamps.slice(1).map((t, i) => t - timestamps[i]!)
+    // Backoff sequence: 5ms -> 10ms -> 20ms -> 40ms (capped at everyMs=40)
+    expect(gaps[gaps.length - 1]!).toBeGreaterThanOrEqual(25)
+    expect(gaps[gaps.length - 1]!).toBeGreaterThan(gaps[0]!)
+  } finally {
+    stop()
   }
 })
 
