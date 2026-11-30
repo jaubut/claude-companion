@@ -7,6 +7,7 @@ import {
   defaultSpawnPersistentWorker,
   extractStreamToolCall,
 } from "./brain-stream"
+import { BRAIN_A2UI_RULES } from "./brain"
 import { isOperationalEventText } from "./context-pruning"
 import { getFeatureFlags } from "./feature-flags"
 import {
@@ -155,7 +156,11 @@ export function prepareBrainTurn(opts: {
   const flags = getFeatureFlags(opts.env)
   const registry = opts.registry ?? getSharedSkillRegistry(defaultSkillsDir(opts.env))
   // Queued `[event <id>]` lines are already marked delivered: never strip them from a mixed `[turn <id>]` batch.
-  const effectiveUserText = opts.userText
+  // On Gemini Turn 1, AGY_BOOT_PREFIX already carries BRAIN_A2UI_RULES, so drop the duplicate copy from bootSeed().
+  const effectiveUserText =
+    opts.family === "gemini" && !opts.bootPrefixSent && opts.legacyAgyBootPrefix.includes(BRAIN_A2UI_RULES)
+      ? opts.userText.replace(`\n${BRAIN_A2UI_RULES}\n`, "\n").replace(BRAIN_A2UI_RULES, "")
+      : opts.userText
   const cleanHistory = flags.ENABLE_CONTEXT_PRUNING
     ? (opts.historySummary ?? []).filter((h) => !isOperationalEventText(h))
     : opts.historySummary

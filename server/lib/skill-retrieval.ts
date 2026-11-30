@@ -124,8 +124,12 @@ export class DynamicSkillRegistry {
 
       // Explicit slash-command or exact skill-id mention
       const lowerId = skill.id.toLowerCase()
-      if (queryText.includes(`/${lowerId}`)) {
+      const explicitSlash = queryText.includes(`/${lowerId}`)
+      if (explicitSlash) {
         score += 15
+      } else if (skill.manualOnly) {
+        // Respect disable-model-invocation: manual-only skills never auto-inject via BM25/keyword overlap.
+        return { skill, score: 0 }
       } else if (lowerId.length >= 4 && new RegExp(`(?:^|[^a-z0-9])${lowerId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|[^a-z0-9])`).test(queryText)) {
         score += 12
       }
@@ -166,7 +170,7 @@ export class DynamicSkillRegistry {
     const selectedIds = new Set(dynamicSkills.map((s) => s.id))
 
     const availableDirectory: SkillDirectoryEntry[] = candidatePool
-      .filter((s) => !selectedIds.has(s.id))
+      .filter((s) => !selectedIds.has(s.id) && !s.manualOnly)
       .map((s) => ({
         id: s.id,
         name: s.name,

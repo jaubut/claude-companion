@@ -34,10 +34,6 @@
       "Bash(bin/thread:*)",
       "Bash(bin/todo:*)",
       "Bash(bin/worker:*)",
-      "Bash(~/.claude/tools/dispatch.sh:*)",
-      "Bash(/home/aubut/.claude/tools/dispatch.sh:*)",
-      "Bash(DISPATCH_PR_URL=* ~/.claude/tools/dispatch.sh:*)",
-      "Bash(DISPATCH_PR_URL=* /home/aubut/.claude/tools/dispatch.sh:*)",
       "mcp__board__board_asset",
       "mcp__board__board_read",
       "mcp__board__board_write",
@@ -51,22 +47,15 @@
       "mcp__tls__note_create",
       "mcp__tls__note_update",
       "mcp__tls__query",
-      "mcp__tls__search",
-      "mcp__turso__note",
-      "mcp__turso__note_create",
-      "mcp__turso__note_update",
-      "mcp__turso__query",
-      "mcp__turso__search"
+      "mcp__tls__search"
     ]
   },
   "sandbox": {
     "excludedCommands": [
-      "bin/*",
       "./bin/*",
+      "bin/*",
       "~/claude-companion/brain/bin/*",
-      "/home/aubut/claude-companion/brain/bin/*",
-      "~/.claude/tools/dispatch.sh",
-      "/home/aubut/.claude/tools/dispatch.sh"
+      "/home/aubut/claude-companion/brain/bin/*"
     ]
   }
 }
