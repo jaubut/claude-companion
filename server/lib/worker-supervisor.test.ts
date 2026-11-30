@@ -1729,7 +1729,7 @@ sleep 30 & wait $!
       } finally { releaseGh(); releaseFetch(); rmSync(h.home, { recursive: true, force: true }) }
     })
 
-    test("unspecified headless worker dispatches default to gemini (agy + gemini-4-argon-high); explicit claude, >90KB prompt cleanup, and legacy reload stay claude", async () => {
+    test("unspecified headless worker dispatches default to gemini (agy + gemini-4-carbon-high); explicit claude, >90KB prompt cleanup, and legacy reload stay claude", async () => {
       const h = harness()
       try {
         const dGem = await h.sup.dispatchTask({ taskId: "def-gm", repo: "claude-companion", prompt: "Build default" })

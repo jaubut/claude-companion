@@ -84,6 +84,6 @@ test("model open/set: one claude-only list (no auto), index round-trips, current
   const gemOpen = await post("/api/model/open", { key: gemRow.key })
   expect(gemOpen.status).toBe(200)
   const gemChoices = gemOpen.body.choices as Array<{ index: number; text: string; current: boolean }>
-  expect(gemChoices.find((c) => c.current)?.text).toStartWith("Gemini 4 Argon (High)")
+  expect(gemChoices.find((c) => c.current)?.text).toStartWith("Gemini 4 Carbon (High)")
   removeSessionByKey(gemRow.key)
 })

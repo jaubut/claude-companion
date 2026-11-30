@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29",
+  "generatedAt": "2026-11-30",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -361,7 +361,7 @@
         },
         {
           "path": "lib/adaptive-routing.ts",
-          "lines": 196,
+          "lines": 193,
           "kind": "lib",
           "exports": [
             "GEMINI4_UNIFIED_CONTEXT_WINDOW",
@@ -1572,6 +1572,31 @@
             "lib/orchestrator-chat.ts",
             "lib/orchestrator-db.ts",
             "lib/orchestrator-telemetry.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/brain-model.ts",
+          "lines": 63,
+          "kind": "lib",
+          "exports": [
+            "BrainEffortTier",
+            "BrainFamily",
+            "resolveBrainEffortDefault",
+            "getBrainModel",
+            "brainFamilyForModel",
+            "resolveBrainSessionModel"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/brain-store.ts",
+            "lib/worker-invocation.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -10037,7 +10062,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 599,
+          "lines": 564,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -10045,12 +10070,6 @@
             "BRAIN_RUNTIME_ALLOWED_TOOLS",
             "buildBrainClaudeArgs",
             "writeBrainMcpConfig",
-            "BrainEffortTier",
-            "resolveBrainEffortDefault",
-            "getBrainModel",
-            "BrainFamily",
-            "brainFamilyForModel",
-            "resolveBrainSessionModel",
             "AGY_BOOT_PREFIX",
             "BrainDeltaEvent",
             "createHeadlessBrainRunner"
@@ -10063,6 +10082,7 @@
           "imports": [
             "lib/adaptive-routing.ts",
             "lib/brain.ts",
+            "lib/brain-model.ts",
             "lib/brain-store.ts",
             "lib/brain-stream.ts",
             "lib/brain-turn-harness.ts",
@@ -14316,6 +14336,15 @@
           "module": "lib/brain-event-triage.ts",
           "callers": [
             "lib/brain-lane-isolation.ts",
+            "wiring/brain.ts"
+          ]
+        },
+        "getKv": {
+          "module": "lib/brain-store.ts",
+          "callers": [
+            "lib/brain-model.ts",
+            "wiring/brain-headless.ts",
+            "wiring/brain-stuck-events.ts",
             "wiring/brain.ts"
           ]
         },
@@ -21794,6 +21823,42 @@
             "wiring/orchestrator.ts"
           ]
         },
+        "BrainEffortTier": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "BrainFamily": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "brainFamilyForModel": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "resolveBrainEffortDefault": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "getBrainModel": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "resolveBrainSessionModel": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
         "DEFAULT_BRAIN_KILL_GRACE_MS": {
           "module": "lib/brain-stream.ts",
           "callers": [
@@ -21841,14 +21906,6 @@
           "module": "lib/brain-stream.ts",
           "callers": [
             "wiring/brain-headless.ts"
-          ]
-        },
-        "getKv": {
-          "module": "lib/brain-store.ts",
-          "callers": [
-            "wiring/brain-headless.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain.ts"
           ]
         },
         "PreparedBrainTurn": {
@@ -22233,12 +22290,6 @@
           ]
         },
         "HEADLESS_BRAIN_PANE": {
-          "module": "wiring/brain-headless.ts",
-          "callers": [
-            "wiring/brain.ts"
-          ]
-        },
-        "getBrainModel": {
           "module": "wiring/brain-headless.ts",
           "callers": [
             "wiring/brain.ts"

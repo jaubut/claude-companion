@@ -58,8 +58,8 @@ function normalizeGemini4BaseModel(raw: string | undefined, fallback: string): s
 
 /**
  * Resolve a valid Antigravity `agy` CLI `--model` flag (`server/routes/model.ts` catalog):
- * - Tier 1 (fast Brain default): `gemini-4-argon-low`
- * - Tier 2 (standard action / analytical): `gemini-4-argon-medium` / `gemini-4-carbon-medium`
+ * - Tier 1 (fast Brain default): `gemini-4-carbon-low`
+ * - Tier 2 (standard action / analytical): `gemini-4-carbon-medium`
  * - Tier 3 (deep multi-file / deepest reasoning): `gemini-4-carbon-high` / `gemini-4-hydrogen-high`
  */
 function resolveAgyCliTierFlag(rawOverride: string | undefined, defaultCliFlag: string): string {
@@ -132,10 +132,7 @@ export function classifyPromptRoute(
     const defaultBase = hasAnalytical ? "gemini-4-neon" : "gemini-4-hydrogen"
     const modelId = normalizeGemini4BaseModel(env.COMPANION_TIER2_MODEL, defaultBase)
     const thinkingLevel = enforceNonMinimalLevel("medium")
-    const cliModelFlag = resolveAgyCliTierFlag(
-      env.COMPANION_TIER2_AGY_MODEL,
-      hasAnalytical ? "gemini-4-carbon-medium" : "gemini-4-argon-medium",
-    )
+    const cliModelFlag = resolveAgyCliTierFlag(env.COMPANION_TIER2_AGY_MODEL, "gemini-4-carbon-medium")
     return {
       tier: "tier2_standard",
       modelId,
@@ -150,7 +147,7 @@ export function classifyPromptRoute(
   reasons.push("simple_qa_or_lookup")
   const modelId = normalizeGemini4BaseModel(env.COMPANION_TIER1_MODEL, "gemini-4-hydrogen")
   const thinkingLevel = enforceNonMinimalLevel("low")
-  const cliModelFlag = resolveAgyCliTierFlag(env.COMPANION_TIER1_AGY_MODEL, "gemini-4-argon-low")
+  const cliModelFlag = resolveAgyCliTierFlag(env.COMPANION_TIER1_AGY_MODEL, "gemini-4-carbon-low")
   return {
     tier: "tier1_fast",
     modelId,

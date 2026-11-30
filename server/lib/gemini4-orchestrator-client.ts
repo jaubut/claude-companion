@@ -313,10 +313,10 @@ export async function* runGemini4OrchestratorTurn(opts: {
     opts.routeOverride ??
     (flags.ENABLE_ADAPTIVE_ROUTING
       ? classifyPromptRoute(opts.userPrompt, { env: opts.env })
-      : {
+        : {
           tier: "tier1_fast",
-          modelId: "gemini-4-argon",
-          cliModelFlag: "gemini-4-argon-low",
+          modelId: "gemini-4-carbon",
+          cliModelFlag: "gemini-4-carbon-low",
           thinkingLevel: "low",
           timeoutMs: resolveTierTimeoutMs("tier1_fast"),
           reasons: ["adaptive_routing_disabled_default"],

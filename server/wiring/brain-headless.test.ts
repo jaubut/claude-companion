@@ -88,9 +88,9 @@ describe("brain family and Gemini 4 resolution", () => {
     expect(brainFamilyForModel("claude-sonnet-5-5")).toBe("claude")
   })
 
-  test("resolves default model from picker, COMPANION_BRAIN_DEFAULT_MODEL, COMPANION_BRAIN_EFFORT_DEFAULT, or COMPANION_BRAIN_FAMILY=gemini (gemini-4-argon-low default)", () => {
-    expect(DEFAULT_GEMINI_WORKER_MODEL).toBe("gemini-4-argon-high")
-    expect(DEFAULT_GEMINI_BRAIN_MODEL).toBe("gemini-4-argon-low")
+  test("resolves default model from picker, COMPANION_BRAIN_DEFAULT_MODEL, COMPANION_BRAIN_EFFORT_DEFAULT, or COMPANION_BRAIN_FAMILY=gemini (gemini-4-carbon-low default)", () => {
+    expect(DEFAULT_GEMINI_WORKER_MODEL).toBe("gemini-4-carbon-high")
+    expect(DEFAULT_GEMINI_BRAIN_MODEL).toBe("gemini-4-carbon-low")
     expect(resolveBrainEffortDefault({})).toBe("low")
     expect(resolveBrainEffortDefault({ COMPANION_BRAIN_EFFORT_DEFAULT: "medium" })).toBe("medium")
     expect(resolveBrainEffortDefault({ COMPANION_BRAIN_EFFORT_DEFAULT: "high" })).toBe("high")
@@ -101,22 +101,38 @@ describe("brain family and Gemini 4 resolution", () => {
     expect(resolveBrainSessionModel("gemini-4-argon", {})).toBe("gemini-4-argon-low")
     expect(resolveBrainSessionModel("gemini-4-carbon", {})).toBe("gemini-4-carbon-low")
     expect(resolveBrainSessionModel("gemini-4-argon", { COMPANION_BRAIN_EFFORT_DEFAULT: "medium" })).toBe("gemini-4-argon-medium")
-    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_DEFAULT_MODEL: "gemini-4-argon-medium" })).toBe("gemini-4-argon-medium")
-    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "gemini" })).toBe("gemini-4-argon-low")
-    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "gemini", COMPANION_BRAIN_EFFORT_DEFAULT: "medium" })).toBe("gemini-4-argon-medium")
+    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_DEFAULT_MODEL: "gemini-4-carbon-medium" })).toBe("gemini-4-carbon-medium")
+    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "gemini" })).toBe("gemini-4-carbon-low")
+    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "gemini", COMPANION_BRAIN_EFFORT_DEFAULT: "medium" })).toBe("gemini-4-carbon-medium")
     // Setting COMPANION_BRAIN_EFFORT_DEFAULT alone must never switch a Claude Brain onto Gemini
     expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_EFFORT_DEFAULT: "high" })).toBe("claude-opus-5-5")
     expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "claude", COMPANION_BRAIN_EFFORT_DEFAULT: "low" })).toBe("claude-opus-5-5")
     expect(resolveBrainSessionModel("auto", {})).toBe("claude-opus-5-5")
 
-    // Legacy KV high values downgrade to -low unless explicitly opted into high effort
-    setKv("brain_model", "gemini-4-argon-high")
+    // Legacy KV Argon values migrate to Carbon and legacy high values downgrade to -low unless explicitly pinned
+    setKv("brain_model_explicit_argon", "")
     setKv("brain_model_explicit_effort", "")
-    expect(getBrainModel({})).toBe("gemini-4-argon-low")
+    setKv("brain_model", "gemini-4-argon-high")
+    expect(getBrainModel({})).toBe("gemini-4-carbon-low")
+    setKv("brain_model", "gemini-4-argon-low")
+    expect(getBrainModel({})).toBe("gemini-4-carbon-low")
+    setKv("brain_model", "Gemini 4 Argon (Medium)")
+    expect(getBrainModel({})).toBe("Gemini 4 Carbon (Medium)")
+    setKv("brain_model", "Orchestrator (Argon)")
+    expect(getBrainModel({})).toBe("gemini-pro-orchestrator")
     setKv("brain_model", "Gemini 4 Carbon (High)")
     expect(getBrainModel({})).toBe("gemini-4-carbon-low")
     setKv("brain_model_explicit_effort", "1")
     expect(getBrainModel({})).toBe("Gemini 4 Carbon (High)")
+
+    // Explicit user pin after migration preserves Argon
+    const pinRunner = createHeadlessBrainRunner({ noteActivity: () => {}, onStop: async () => {} })
+    pinRunner.setModel("Gemini 4 Argon (High)")
+    expect(getBrainModel({})).toBe("Gemini 4 Argon (High)")
+    pinRunner.setModel("Gemini 4 Carbon (Low)")
+    expect(getBrainModel({})).toBe("Gemini 4 Carbon (Low)")
+
+    setKv("brain_model_explicit_argon", "")
     setKv("brain_model_explicit_effort", "")
     setKv("brain_model", "auto")
   })
@@ -238,7 +254,7 @@ describe("brain family and Gemini 4 resolution", () => {
 
 describe("warm persistent Antigravity Brain session & CLI fallback", () => {
   test("keeps one warm persistent agy daemon alive across turns instead of cold-booting per turn", async () => {
-    setKv("brain_model", "gemini-4-argon-high")
+    setKv("brain_model", "gemini-4-carbon-high")
     setKv("agy_conversation_id", "")
     const persistentSpawns: Array<{ opts: SpawnWorkerOpts; lines: string[]; killed: boolean }> = []
     const oneShotSpawns: SpawnWorkerOpts[] = []
@@ -332,7 +348,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
   })
 
   test("seamlessly falls back to one-shot agy --print --conversation when the warm daemon crashes mid-turn", async () => {
-    setKv("brain_model", "gemini-4-argon-high")
+    setKv("brain_model", "gemini-4-carbon-high")
     setKv("agy_conversation_id", "agy-saved-conv-99")
     const persistentSpawns: SpawnWorkerOpts[] = []
     const oneShotSpawns: SpawnWorkerOpts[] = []
@@ -394,7 +410,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     const tempHome = mkdtempSync(join(tmpdir(), "cc-agy-stream-home-"))
     process.env.HOME = tempHome
     try {
-      setKv("brain_model", "gemini-4-argon-low")
+      setKv("brain_model", "gemini-4-carbon-low")
       setKv("agy_conversation_id", "")
       const convId = "agy-stream-conv-42"
       const transcriptDir = join(tempHome, ".gemini", "antigravity-cli", "brain", convId, ".system_generated", "logs")
@@ -478,7 +494,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     }
   })
 
-  test("keeps prewarmed gemini-4-argon-low daemon alive across Tier 1 and Tier 2 turns, escalates on Tier 3, and steps back down after Tier 3", async () => {
+  test("keeps prewarmed gemini-4-carbon-low daemon alive across Tier 1 and Tier 2 turns, escalates on Tier 3, and steps back down after Tier 3", async () => {
     setKv("brain_model", "auto")
     setKv("brain_model_explicit_effort", "")
     setKv("agy_conversation_id", "")
@@ -521,14 +537,14 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
 
     await runner.spawn(null)
     await Bun.sleep(5)
-    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-argon-low"])
+    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-carbon-low"])
 
-    // Turn 1 (Tier 1): reuses prewarmed gemini-4-argon-low
+    // Turn 1 (Tier 1): reuses prewarmed gemini-4-carbon-low
     await runner.deliver("hey, status?")
     await Bun.sleep(10)
     expect(spawns).toHaveLength(1)
 
-    // Turn 2 (Tier 2 PR review): reuses warm gemini-4-argon-low (zero cold-respawn penalty)
+    // Turn 2 (Tier 2 PR review): reuses warm gemini-4-carbon-low (zero cold-respawn penalty)
     await runner.deliver("Review PR #381 and diagnose why the failing CI check occurred.")
     await Bun.sleep(10)
     expect(spawns).toHaveLength(1)
@@ -536,12 +552,12 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     // Turn 3 (Tier 3 deep audit): escalates warm daemon to gemini-4-hydrogen-high
     await runner.deliver("Run a cross-repo security audit and race condition root-cause analysis across all services.")
     await Bun.sleep(10)
-    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-argon-low", "gemini-4-hydrogen-high"])
+    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-carbon-low", "gemini-4-hydrogen-high"])
 
-    // Turn 4 (Tier 1 follow-up): steps back down to gemini-4-argon-low so Brain never stays stuck on hydrogen-high
+    // Turn 4 (Tier 1 follow-up): steps back down to gemini-4-carbon-low so Brain never stays stuck on hydrogen-high
     await runner.deliver("got it, thanks")
     await Bun.sleep(10)
-    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-argon-low", "gemini-4-hydrogen-high", "gemini-4-argon-low"])
+    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-carbon-low", "gemini-4-hydrogen-high", "gemini-4-carbon-low"])
 
     await runner.stopAgent()
     setKv("brain_model", "auto")
@@ -549,7 +565,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
 
   test("preserves queued [event <id>] lines in mixed outbox deliveries and purges phantom headless:agy:<id> duplicate Brain sessions", async () => {
     const { workerOwnsConvo } = await import("../lib/worker-session")
-    setKv("brain_model", "Gemini 4 Argon (High)")
+    setKv("brain_model", "Gemini 4 Carbon (High)")
     setKv("agy_conversation_id", "")
     const writtenLines: string[] = []
 
@@ -646,7 +662,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
 
     await runner.spawn(null)
     await Bun.sleep(5)
-    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-argon-low"])
+    expect(spawns.map((s) => s.model)).toEqual(["gemini-4-carbon-low"])
 
     // Escalate to Tier 3 (gemini-4-hydrogen-high) and finish Turn 1
     await runner.deliver("Run a cross-repo security audit across all services.")
@@ -656,7 +672,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     await Bun.sleep(5)
     expect(stops).toHaveLength(1)
 
-    // Step back down to Tier 1 (gemini-4-argon-low): retiring daemon (#1, carbon/hydrogen-high) exits and emits error mid-Turn-2
+    // Step back down to Tier 1 (gemini-4-carbon-low): retiring daemon (#1, carbon/hydrogen-high) exits and emits error mid-Turn-2
     await runner.deliver("status?")
     expect(spawns).toHaveLength(3)
     expect(spawns[1]!.killed).toBe(true)
@@ -731,7 +747,7 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
   })
 
   test("aborts hung one-shot fallback via watchdog with SIGKILL escalation and allows next delivery", async () => {
-    setKv("brain_model", "gemini-4-argon-high")
+    setKv("brain_model", "gemini-4-carbon-high")
     setKv("agy_conversation_id", "agy-hang-conv")
     const persistentSpawns: SpawnWorkerOpts[] = []
     const oneShotSigs: NodeJS.Signals[] = []

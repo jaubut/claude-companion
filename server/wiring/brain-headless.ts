@@ -4,6 +4,10 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { classifyPromptRoute, shouldSwitchWarmAgyModel } from "../lib/adaptive-routing"
 import { BRAIN_AGENT } from "../lib/brain"
+import {
+  type BrainEffortTier, type BrainFamily, brainFamilyForModel,
+  getBrainModel, resolveBrainEffortDefault, resolveBrainSessionModel,
+} from "../lib/brain-model"
 import { getKv, setKv } from "../lib/brain-store"
 import {
   BrainTurnAccumulator, DEFAULT_BRAIN_KILL_GRACE_MS, DEFAULT_BRAIN_RETIRE_WAIT_MS,
@@ -21,12 +25,16 @@ import { transcriptPath } from "../lib/session-titles"
 import { type Session, listSessions, recordSession, removeSessionByKey, setSessionModel } from "../lib/sessions"
 import type { DynamicSkillRegistry } from "../lib/skill-retrieval"
 import { type SpawnResult, ensureFolderTrusted } from "../lib/spawn-session"
-import { DEFAULT_GEMINI_BRAIN_MODEL, type StreamJsonEvent, agyBin, agyBrainSettings, buildHeadlessGeminiArgs, buildPersistentGeminiArgs, formatGeminiStreamInput } from "../lib/worker-invocation"
+import { type StreamJsonEvent, agyBin, agyBrainSettings, buildHeadlessGeminiArgs, buildPersistentGeminiArgs, formatGeminiStreamInput } from "../lib/worker-invocation"
 import { purgePhantomBrainAgySessions } from "../lib/worker-session"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, buildHeadlessClaudeArgs, defaultSpawnWorker, parseStreamJsonLine } from "../lib/worker-supervisor"
 import { brainWorkers } from "./brain-workers"
 
-export { type SpawnedPersistentWorkerHandle, defaultSpawnPersistentWorker }
+export {
+  type BrainEffortTier, type BrainFamily, type SpawnedPersistentWorkerHandle,
+  brainFamilyForModel, defaultSpawnPersistentWorker, getBrainModel,
+  resolveBrainEffortDefault, resolveBrainSessionModel,
+}
 
 /** The brain's cwd: its CLAUDE.md + .claude/settings.json (repo `brain/`, or COMPANION_BRAIN_DIR). */
 export const BRAIN_DIR = process.env.COMPANION_BRAIN_DIR?.trim() || join(import.meta.dir, "..", "..", "brain")
@@ -50,51 +58,6 @@ export function writeBrainMcpConfig(dir = join(homedir(), ".claude-companion"), 
   writeFileSync(path, JSON.stringify({ mcpServers: { board: { type: "http", url: `http://127.0.0.1:${port}/api/mcp/board`, headersHelper } } }, null, 2), { mode: 0o600 })
   chmodSync(path, 0o600)
   return path
-}
-
-export type BrainEffortTier = "low" | "medium" | "high"
-
-export function resolveBrainEffortDefault(env: Record<string, string | undefined> = process.env): BrainEffortTier {
-  const raw = env.COMPANION_BRAIN_EFFORT_DEFAULT?.trim().toLowerCase()
-  return raw === "medium" || raw === "high" || raw === "low" ? raw : "low"
-}
-
-function mapBareGeminiBrainModel(raw: string, effort: BrainEffortTier): string {
-  const lower = raw.trim().toLowerCase()
-  if (lower === "gemini-4-argon" || lower === "gemini 4 argon") return `gemini-4-argon-${effort}`
-  if (lower === "gemini-4-carbon" || lower === "gemini 4 carbon") return `gemini-4-carbon-${effort}`
-  return raw.trim()
-}
-
-export function getBrainModel(env: Record<string, string | undefined> = process.env): string {
-  const stored = (getKv("brain_model") || "").trim()
-  if (!stored) return "auto"
-  const effort = resolveBrainEffortDefault(env)
-  if (effort !== "high" && getKv("brain_model_explicit_effort") !== "1") {
-    const lower = stored.toLowerCase()
-    if (lower === "gemini-4-argon-high" || lower === "gemini 4 argon (high)") return `gemini-4-argon-${effort}`
-    if (lower === "gemini-4-carbon-high" || lower === "gemini 4 carbon (high)") return `gemini-4-carbon-${effort}`
-  }
-  return mapBareGeminiBrainModel(stored, effort)
-}
-
-export type BrainFamily = "claude" | "gemini"
-
-export function brainFamilyForModel(model: string): BrainFamily {
-  const m = model.trim().toLowerCase()
-  return m.startsWith("gemini") || m.startsWith("orchestrator") ? "gemini" : "claude"
-}
-
-export function resolveBrainSessionModel(configured: string, env: Record<string, string | undefined> = process.env): string {
-  const effort = resolveBrainEffortDefault(env)
-  const norm = mapBareGeminiBrainModel(configured, effort)
-  if (norm && norm.toLowerCase() !== "auto") return norm
-  const envModel = env.COMPANION_BRAIN_DEFAULT_MODEL?.trim()
-  if (envModel) return mapBareGeminiBrainModel(envModel, effort)
-  if (env.COMPANION_BRAIN_FAMILY?.trim().toLowerCase() === "gemini") {
-    return effort === "low" ? DEFAULT_GEMINI_BRAIN_MODEL : `gemini-4-argon-${effort}`
-  }
-  return "claude-opus-5-5"
 }
 
 export const AGY_BOOT_PREFIX =
@@ -451,6 +414,7 @@ export function createHeadlessBrainRunner(hooks: {
       const nextFamily = brainFamilyForModel(nextModel)
       setKv("brain_model", m)
       setKv("brain_model_explicit_effort", /(?:-high|\(high\))$/i.test(m) ? "1" : "")
+      setKv("brain_model_explicit_argon", /argon/i.test(m) ? "1" : "")
       sessionModel = nextModel
       if (prevModel && prevModel !== nextModel && !isBusy()) stopWarmAgy("stop")
       if (prevFamily && prevFamily !== nextFamily) {
@@ -498,7 +462,8 @@ export function createHeadlessBrainRunner(hooks: {
       brainAlive = true
       lastTurnReply = ""
       if (family === "gemini" && (hooks.prewarm ?? process.env.NODE_ENV !== "test")) {
-        const prewarmModel = getFeatureFlags(hooks.env).ENABLE_ADAPTIVE_ROUTING && getKv("brain_model_explicit_effort") !== "1"
+        const explicitPin = getKv("brain_model_explicit_effort") === "1" || getKv("brain_model_explicit_argon") === "1"
+        const prewarmModel = getFeatureFlags(hooks.env).ENABLE_ADAPTIVE_ROUTING && !explicitPin
           ? classifyPromptRoute("", { env: hooks.env }).cliModelFlag
           : sessionModel
         await ensureWarmAgy(prewarmModel)
@@ -547,9 +512,9 @@ export function createHeadlessBrainRunner(hooks: {
         env: hooks.env,
       })
       for (const sid of prepared.newlyInjectedSkillIds) sessionInjectedSkills.add(sid)
-      const explicitEffort = getKv("brain_model_explicit_effort") === "1"
-      const routedModel = family === "gemini" && prepared.routedModelId && !explicitEffort ? prepared.routedModelId : turnModel
-      const effectiveModel = family === "gemini" && warmAgy && !explicitEffort
+      const explicitPin = getKv("brain_model_explicit_effort") === "1" || getKv("brain_model_explicit_argon") === "1"
+      const routedModel = family === "gemini" && prepared.routedModelId && !explicitPin ? prepared.routedModelId : turnModel
+      const effectiveModel = family === "gemini" && warmAgy && !explicitPin
         && !shouldSwitchWarmAgyModel(warmAgy.model, routedModel, prepared.routeTier, hooks.env)
         ? warmAgy.model
         : routedModel

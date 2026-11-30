@@ -318,9 +318,11 @@ describe("transcript backfill", () => {
       ensureAgyBrainSession,
       extractAgyUserPrompt,
       normalizeAgyCliModelFlag,
+      readAgyModel,
     } = await import("./agy-feed")
 
     mkdirSync(agyRootDir(dir), { recursive: true })
+    expect(readAgyModel(dir)).toBe("Gemini 4 Carbon (Medium)")
     const brainSession = ensureAgyBrainSession(dir)
     expect(brainSession).not.toBeNull()
     expect(brainSession?.key).toBe(AGY_BRAIN_KEY)
