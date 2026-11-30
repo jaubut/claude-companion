@@ -13,7 +13,7 @@ import { dispatchWiring } from "./dispatch"
 import { orchEmit } from "./orchestrator"
 
 // bin/pr-resolve-conflicts (POST /hooks/brain/pr-resolve-conflicts): a conflicting agent PR gets a fresh, neutral
-// Gemini (gemini-4-argon-high) worker on a fresh branch at its head (it pushes to the head), never a resumed builder session. Every check is made here from
+// Gemini (gemini-4-carbon-high) worker on a fresh branch at its head (it pushes to the head), never a resumed builder session. Every check is made here from
 // GitHub and the notes DB, never from the caller's word:
 //   repo jaubut/* (403 not_own_repo) · open (409 not_open) · head `dispatch/*` (403 not_agent_branch) ·
 //   not a fork (403 cross_repository) · base plain ref characters (403 unsafe_base) ·

@@ -38,7 +38,7 @@ describe("Phase 4: Deterministic Fast Classifier & Route Tiers", () => {
     delete process.env.ENABLE_ADAPTIVE_ROUTING
   })
 
-  test("routes simple Q&A and status lookups to Tier 1 (SDK gemini-4-hydrogen low, agy CLI gemini-4-argon-low, <1ms, zero prompt rewrite)", () => {
+  test("routes simple Q&A and status lookups to Tier 1 (SDK gemini-4-hydrogen low, agy CLI gemini-4-carbon-low, <1ms, zero prompt rewrite)", () => {
     const raw = "What is the current deployment status?"
     const t0 = performance.now()
     const decision = classifyPromptRoute(raw)
@@ -48,16 +48,16 @@ describe("Phase 4: Deterministic Fast Classifier & Route Tiers", () => {
     expect(decision.tier).toBe("tier1_fast")
     expect(decision.modelId).toBe("gemini-4-hydrogen")
     expect(decision.thinkingLevel).toBe("low")
-    expect(decision.cliModelFlag).toBe("gemini-4-argon-low")
-    expect(normalizeAgyCliModelFlag(decision.cliModelFlag)).toBe("gemini-4-argon-low")
+    expect(decision.cliModelFlag).toBe("gemini-4-carbon-low")
+    expect(normalizeAgyCliModelFlag(decision.cliModelFlag)).toBe("gemini-4-carbon-low")
   })
 
-  test("routes single-file edits and PR reviews to Tier 2 (SDK hydrogen/neon medium, agy CLI argon-medium/carbon-medium)", () => {
+  test("routes single-file edits and PR reviews to Tier 2 (SDK hydrogen/neon medium, agy CLI gemini-4-carbon-medium)", () => {
     const singleEdit = classifyPromptRoute("Fix the null check in server/lib/ops-triage.ts and add a unit test.")
     expect(singleEdit.tier).toBe("tier2_standard")
     expect(singleEdit.modelId).toBe("gemini-4-hydrogen")
     expect(singleEdit.thinkingLevel).toBe("medium")
-    expect(singleEdit.cliModelFlag).toBe("gemini-4-argon-medium")
+    expect(singleEdit.cliModelFlag).toBe("gemini-4-carbon-medium")
 
     const prReview = classifyPromptRoute("Review PR #381 and diagnose why the failing CI check occurred.")
     expect(prReview.tier).toBe("tier2_standard")
@@ -338,6 +338,22 @@ describe("Phase 4: Native Tool Invocation, Zod Self-Correction & SSE Stream", ()
     // 1 initial attempt + 2 retries = 3 total model calls, then halts cleanly with done event
     expect(calls).toBe(3)
     expect(events.at(-1)?.event).toBe("done")
+
+    // With adaptive routing disabled, fallback modelId is gemini-4-carbon (never argon)
+    const fallbackPayloads: Gemini4NativeRequestPayload[] = []
+    for await (const _ev of runGemini4OrchestratorTurn({
+      sessionId: "sess_non_adaptive_fallback",
+      userPrompt: "Quick check",
+      env: { ENABLE_ADAPTIVE_ROUTING: "false" },
+      telemetrySink: memDb,
+      transport: async function* (payload) {
+        fallbackPayloads.push(payload)
+        yield { parts: [{ text: "ok" }] }
+      },
+    })) {
+      /* consume */
+    }
+    expect(fallbackPayloads[0]?.modelId).toBe("gemini-4-carbon")
   })
 
   test("HeadlessBrainRunner routes Tier 1 and Tier 3 Gemini 4 CLI flags cleanly with zero agy_exit_1 errors", async () => {
@@ -391,7 +407,7 @@ describe("Phase 4: Native Tool Invocation, Zod Self-Correction & SSE Stream", ()
     expect(r2.status).toBe(200)
     await Bun.sleep(20)
 
-    expect(spawnedModels).toEqual(["gemini-4-argon-low", "gemini-4-hydrogen-high"])
+    expect(spawnedModels).toEqual(["gemini-4-carbon-low", "gemini-4-hydrogen-high"])
 
     const rows = memDb.query("SELECT route_tier, model_id, thinking_level, ttft_ms, tool_error_count FROM orchestrator_turn_metrics ORDER BY rowid ASC").all() as Array<{
       route_tier: string
@@ -403,7 +419,7 @@ describe("Phase 4: Native Tool Invocation, Zod Self-Correction & SSE Stream", ()
     expect(rows.length).toBe(2)
     expect(rows[0]).toMatchObject({
       route_tier: "tier1_fast",
-      model_id: "gemini-4-argon-low",
+      model_id: "gemini-4-carbon-low",
       thinking_level: "low",
       tool_error_count: 0,
     })
@@ -416,9 +432,9 @@ describe("Phase 4: Native Tool Invocation, Zod Self-Correction & SSE Stream", ()
     })
 
     const { shouldSwitchWarmAgyModel } = await import("./adaptive-routing")
-    expect(shouldSwitchWarmAgyModel("gemini-4-argon-low", "gemini-4-carbon-medium", "tier2_standard", {})).toBe(false)
-    expect(shouldSwitchWarmAgyModel("gemini-4-argon-low", "gemini-4-hydrogen-high", "tier3_deep", {})).toBe(true)
-    expect(shouldSwitchWarmAgyModel("gemini-4-hydrogen-high", "gemini-4-argon-low", "tier1_fast", {})).toBe(true)
+    expect(shouldSwitchWarmAgyModel("gemini-4-carbon-low", "gemini-4-carbon-medium", "tier2_standard", {})).toBe(false)
+    expect(shouldSwitchWarmAgyModel("gemini-4-carbon-low", "gemini-4-hydrogen-high", "tier3_deep", {})).toBe(true)
+    expect(shouldSwitchWarmAgyModel("gemini-4-hydrogen-high", "gemini-4-carbon-low", "tier1_fast", {})).toBe(true)
 
     const agyMapped = agyStreamLineToOrchestratorEvents(
       JSON.stringify({ event: "assistant", message: { content: "Hello SSE" } }),
@@ -494,7 +510,7 @@ describe("Spec §5 Final Definition of Done (All 4 Feature Flags Enabled)", () =
     expect(tokenReductionRatio).toBeGreaterThanOrEqual(0.6)
     expect(upgradedPrepared.injectedSkillCount).toBeLessThanOrEqual(5 + 1)
     expect(upgradedPrepared.routeTier).toBe("tier1_fast")
-    expect(upgradedPrepared.routedModelId).toBe("gemini-4-argon-low")
+    expect(upgradedPrepared.routedModelId).toBe("gemini-4-carbon-low")
     // Verify Turn 1 stdin on agy does NOT duplicate full CLAUDE.md/AGENTS.md text
     expect(upgradedPrepared.promptToSend).toStartWith("[System]\n")
     expect(upgradedPrepared.promptToSend.length).toBeLessThan(12_000)

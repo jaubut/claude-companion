@@ -131,7 +131,7 @@ export function readAgyModel(home = homedir()): string {
       return parsed.model.trim()
     }
   } catch { /* ignore */ }
-  return "Gemini 4 Argon (Medium)"
+  return "Gemini 4 Carbon (Medium)"
 }
 
 export function agyBrainStatePath(home = homedir()): string {

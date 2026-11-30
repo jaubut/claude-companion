@@ -498,8 +498,8 @@ export function agyBin(home = homedir()): string {
   return existsSync(bin) ? bin : "agy"
 }
 
-export const DEFAULT_GEMINI_WORKER_MODEL = "gemini-4-argon-high"
-export const DEFAULT_GEMINI_BRAIN_MODEL = "gemini-4-argon-low"
+export const DEFAULT_GEMINI_WORKER_MODEL = "gemini-4-carbon-high"
+export const DEFAULT_GEMINI_BRAIN_MODEL = "gemini-4-carbon-low"
 /** Below Linux MAX_ARG_STRLEN (131,072 bytes): prompts larger than this go via a 0600 temp file + --add-dir. */
 export const GEMINI_INLINE_PROMPT_MAX = 90_000
 
