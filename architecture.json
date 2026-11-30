@@ -1754,7 +1754,7 @@
         },
         {
           "path": "lib/brain-turn-harness.ts",
-          "lines": 346,
+          "lines": 351,
           "kind": "lib",
           "exports": [
             "getSharedSkillRegistry",
@@ -1780,6 +1780,7 @@
           "imports": [
             "lib/adaptive-routing.ts",
             "lib/brain-stream.ts",
+            "lib/brain.ts",
             "lib/context-pruning.ts",
             "lib/feature-flags.ts",
             "lib/orchestrator-telemetry.ts",
@@ -6335,7 +6336,7 @@
         },
         {
           "path": "lib/skill-retrieval.ts",
-          "lines": 187,
+          "lines": 191,
           "kind": "lib",
           "exports": [
             "compactSkillDescription",
@@ -14571,6 +14572,12 @@
             "lib/orchestrator-brain.ts",
             "wiring/brain-headless.ts",
             "wiring/brain.ts"
+          ]
+        },
+        "BRAIN_A2UI_RULES": {
+          "module": "lib/brain.ts",
+          "callers": [
+            "lib/brain-turn-harness.ts"
           ]
         },
         "isOperationalEventText": {

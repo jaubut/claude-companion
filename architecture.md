@@ -71,9 +71,9 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/gauge.ts` | 362 | lib | 19 |  |
 | `lib/codex-feed.ts` | 355 | lib | 1 | state: offsets: Map, lineCounts: Map, callsByThread: Map, let timer |
 | `lib/board-url-resolve.ts` | 351 | lib | 14 |  |
+| `lib/brain-turn-harness.ts` | 351 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
 | `lib/brain-store.ts` | 350 | lib | 31 |  |
 | `lib/outbound.ts` | 348 | lib | 27 |  |
-| `lib/brain-turn-harness.ts` | 346 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
 | `lib/approval-history.ts` | 339 | lib | 32 | state: let db, listeners: Set |
 | `wiring/resolver.ts` | 339 | lib | 13 |  |
 | `lib/worker-mcp.ts` | 336 | lib | 15 |  |
@@ -168,11 +168,11 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/command-offpane-herdr.ts` | 193 | lib | 4 | state: scrapes: Map |
 | `lib/agent-notifications.ts` | 191 | lib | 9 | state: SEVERITY_SET: Set |
 | `lib/approval-history-auto.ts` | 191 | lib | 14 | state: let buffer, let timer, let lastErrorLog, flushListeners: Set, let retention |
+| `lib/skill-retrieval.ts` | 191 | lib | 2 | state: STOPWORDS: Set |
 | `wiring/brain-pr-close.ts` | 191 | lib | 6 |  |
 | `lib/transcript-cursor.ts` | 189 | lib | 13 | state: cursors: WeakMap |
 | `lib/inject-guard.ts` | 188 | lib | 7 |  |
 | `lib/skill-loader.ts` | 187 | lib | 6 |  |
-| `lib/skill-retrieval.ts` | 187 | lib | 2 | state: STOPWORDS: Set |
 | `lib/secret-requests.ts` | 186 | lib | 12 | state: entries: Map · emits: secret_request, secret_request_resolved |
 | `lib/worker-blocked.ts` | 186 | lib | 10 | emits: orchestrator |
 | `lib/scrape-registry.ts` | 175 | lib | 13 | state: panes: Map, ttys: Map, let tmuxServer, let nameSeq |
