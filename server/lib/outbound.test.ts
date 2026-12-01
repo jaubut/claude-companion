@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
+import { resolveToolPath } from "./agents-home"
 import {
   BODY_MAX_BYTES, type OutboundPayload, type OutboundProposal, type OutboundStore,
   canonicalJson, createOutboundStore, currentOutbound, executeOutbound, outboundSource, parseMessageId, payloadHash, produceOutbound,
@@ -361,8 +362,8 @@ describe("gmailArgv", () => {
     expect(minimal).not.toContain("--body-stdin")
   })
 
-  test("parses cleanly against ~/.claude/tools/gmail.py real argparse parser without network access", async () => {
-    const realPath = join(homedir(), ".claude", "tools", "gmail.py")
+  test("parses cleanly against tools/gmail.py real argparse parser without network access", async () => {
+    const realPath = resolveToolPath("gmail.py")
     let tempDir: string | null = null
     const prevEnv = process.env.COMPANION_GMAIL_PY
     if (!existsSync(realPath) && !prevEnv) {

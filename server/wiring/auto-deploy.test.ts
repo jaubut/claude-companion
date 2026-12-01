@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { type ShFn, realSh } from "../lib/live-repo"
@@ -208,6 +208,72 @@ describe("auto-deploy: claude-config", () => {
     await loop.tick()
     expect(w.rows().filter((r) => r.result === "sync_held")).toHaveLength(1)
     expect(w.calls).toHaveLength(1) // not re-triggered for the same head
+  })
+
+  test("(a) post-cutover ~/.agents with .git (no ~/.claude on disk at all): fast-forwards ~/.agents cleanly and logs ~/.agents", async () => {
+    const w = world()
+    rmSync(join(w.home, ".claude"), { recursive: true, force: true })
+    spawnSync("git", ["clone", "-q", join(w.home, "claude-config.git"), join(w.home, ".agents")])
+    expect(existsSync(join(w.home, ".claude"))).toBe(false)
+
+    const from = w.head(".agents")
+    const to = w.push("claude-config", "skills/new-skill/SKILL.md", "# New\n")
+    const loop = createAutoDeploy(w.deps)
+    expect(await loop.deployNow("claude-config")).toEqual({ ok: true, repo: "claude-config", result: "synced", from, to, commits: 1 })
+    expect(w.head(".agents")).toBe(to)
+    expect(w.calls).toEqual([]) // fast-forwarded directly without claude-config-sync.service
+    expect(w.events.at(-1)).toContain("claude-config deployed: ~/.agents is at")
+    expect(w.rows().at(-1)).toMatchObject({ repo: "claude-config", path: "~/.agents", result: "synced", head: to })
+    expect(existsSync(join(w.home, ".claude"))).toBe(false)
+  })
+
+  test("(a2) post-cutover ~/.agents refuses dirty_overlap without clobbering local edits and installs mcp-tls deps when lock changes", async () => {
+    const w = world()
+    rmSync(join(w.home, ".claude"), { recursive: true, force: true })
+    spawnSync("git", ["clone", "-q", join(w.home, "claude-config.git"), join(w.home, ".agents")])
+    const agentsDir = join(w.home, ".agents")
+
+    // Dirty overlap is refused cleanly, naming ~/.agents
+    writeFileSync(join(agentsDir, "app.ts"), "local edit\n")
+    w.push("claude-config", "app.ts", "upstream edit\n")
+    const refused = await deployRepo("claude-config", "brain", w.deps)
+    expect(refused).toMatchObject({ ok: false, error: "dirty_overlap" })
+    expect(readFileSync(join(agentsDir, "app.ts"), "utf8")).toBe("local edit\n")
+    expect(w.events.at(-1)).toContain("~/.agents")
+
+    // Clean tree + mcp-tls/bun.lock change runs bun install in ~/.agents/mcp-tls
+    git(agentsDir, "checkout", "--", "app.ts")
+    w.push("claude-config", "mcp-tls/package.json", '{"name":"mcp-tls"}\n')
+    const to = w.push("claude-config", "mcp-tls/bun.lock", "lock-v2\n")
+    const deployed = await deployRepo("claude-config", "auto", w.deps)
+    expect(deployed).toMatchObject({ ok: true, result: "synced", to })
+    expect(w.calls).toEqual(["bun install --frozen-lockfile"])
+  })
+
+  test("(b) pre-cutover fallback: ~/.agents has skill symlinks only while ~/.claude has .git", async () => {
+    const w = world()
+    mkdirSync(join(w.home, ".claude", "skills", "cso"), { recursive: true })
+    writeFileSync(join(w.home, ".claude", "skills", "cso", "SKILL.md"), "# CSO\n")
+    mkdirSync(join(w.home, ".agents", "skills"), { recursive: true })
+    symlinkSync("../../.claude/skills/cso", join(w.home, ".agents", "skills", "cso"))
+
+    const from = w.head(".claude")
+    const to = w.push("claude-config")
+    const loop = createAutoDeploy(w.deps)
+    expect(await loop.deployNow("claude-config")).toEqual({ ok: true, repo: "claude-config", result: "sync_started", from, to, commits: 1 })
+    expect(w.events.at(-1)).toContain("~/.claude")
+  })
+
+  test("(c) AGENTS_HOME env override deploys the overridden checkout path", async () => {
+    const w = world()
+    const customDir = join(w.home, "custom-agents-checkout")
+    spawnSync("git", ["clone", "-q", join(w.home, "claude-config.git"), customDir])
+    const from = git(customDir, "rev-parse", "HEAD").out
+    const to = w.push("claude-config")
+    const out = await deployRepo("claude-config", "brain", { ...w.deps, env: { AGENTS_HOME: customDir } })
+    expect(out).toEqual({ ok: true, repo: "claude-config", result: "synced", from, to, commits: 1 })
+    expect(git(customDir, "rev-parse", "HEAD").out).toBe(to)
+    expect(w.events.at(-1)).toContain("~/custom-agents-checkout")
   })
 })
 

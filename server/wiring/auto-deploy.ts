@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { type AgentsEnv, configRepoCheckoutDir, envForHome, formatHomePath, resolveStatePath } from "../lib/agents-home"
 import { BRAIN_THREAD } from "../lib/brain"
 import { type ShFn, realSh } from "../lib/live-repo"
 import { companionLog } from "../lib/log"
@@ -46,16 +47,20 @@ export interface DeployDeps {
   event(text: string): void
   now(): number
   home: string
+  env?: AgentsEnv
 }
 
 export type DeployResult =
   | { ok: true; repo: DeployRepo; result: "up_to_date"; head: string }
-  | { ok: true; repo: DeployRepo; result: "restarting" | "sync_started" | "no_restart"; from: string; to: string; commits: number }
+  | { ok: true; repo: DeployRepo; result: "restarting" | "sync_started" | "synced" | "no_restart"; from: string; to: string; commits: number }
   | { ok: false; repo: string; error: string; detail?: string; from?: string; to?: string }
 
 export const isDeployRepo = (r: unknown): r is DeployRepo => typeof r === "string" && (DEPLOY_REPOS as readonly string[]).includes(r)
 
-const dirOf = (repo: DeployRepo, home: string) => (repo === "claude-companion" ? join(home, "claude-companion") : join(home, ".claude"))
+const dirOf = (repo: DeployRepo, deps: Pick<DeployDeps, "home" | "env">): string =>
+  repo === "claude-companion"
+    ? join(deps.home, "claude-companion")
+    : configRepoCheckoutDir(envForHome(deps.home, deps.env), deps.home)
 const UNIT: Record<DeployRepo, string> = { "claude-companion": "claude-companion.service", "claude-config": "claude-config-sync.service" }
 const markerPath = (home: string) => join(home, ".claude-companion", "deploy-pending.json")
 const short = (s: string) => s.slice(0, 7)
@@ -82,7 +87,7 @@ async function record(deps: DeployDeps, repo: DeployRepo, summary: string, meta:
 
 /** Where a repo stands against origin/main, after a fetch. Refusals are final for that head. */
 async function inspect(deps: DeployDeps, repo: DeployRepo): Promise<{ dir: string; from: string; to: string } | Extract<DeployResult, { ok: false }>> {
-  const dir = dirOf(repo, deps.home)
+  const dir = dirOf(repo, deps)
   if (!existsSync(join(dir, ".git"))) return { ok: false, repo, error: "no_checkout", detail: dir }
   const branch = await git(deps, dir, ["symbolic-ref", "-q", "--short", "HEAD"])
   if (branch.out.trim() !== "main") return { ok: false, repo, error: "not_on_main", detail: branch.out.trim() || "detached" }
@@ -100,22 +105,42 @@ export async function deployRepo(repo: string, source: "auto" | "brain", deps: D
   const at = await inspect(deps, repo)
   if ("ok" in at) return at
   const { dir, from, to } = at
+  const label = formatHomePath(dir, deps.home)
   if (from === to) return { ok: true, repo, result: "up_to_date", head: to }
   if (!(await git(deps, dir, ["merge-base", "--is-ancestor", from, to])).ok) {
     const out: DeployResult = { ok: false, repo, error: "not_fast_forward", from, to, detail: "local main has commits origin/main does not — never reset; fix by hand" }
-    await record(deps, repo, `Deploy of ${repo} refused: ${short(from)} is not an ancestor of origin/main ${short(to)} (local commits) — fix by hand`, { from, to, result: out.error, source })
+    await record(deps, repo, `Deploy of ${repo} (${label}) refused: ${short(from)} is not an ancestor of origin/main ${short(to)} (local commits) — fix by hand`, { from, to, path: label, result: out.error, source })
     return out
   }
   const commits = Number((await git(deps, dir, ["rev-list", "--count", `${from}..${to}`])).out.trim()) || 0
 
   if (repo === "claude-config") {
-    const started = await deps.sh("systemctl", ["--user", "start", "--no-block", UNIT[repo]], { cwd: dir, timeoutMs: 30_000 })
-    if (!started.ok) {
-      await record(deps, repo, `Deploy of claude-config ${short(from)}→${short(to)} failed: could not start ${UNIT[repo]}`, { from, to, commits, result: "sync_start_failed", source })
-      return { ok: false, repo, error: "sync_start_failed", from, to, detail: started.err.trim().slice(0, 200) }
+    if (resolve(dir) === resolve(join(deps.home, ".claude"))) {
+      const started = await deps.sh("systemctl", ["--user", "start", "--no-block", UNIT[repo]], { cwd: dir, timeoutMs: 30_000 })
+      if (!started.ok) {
+        await record(deps, repo, `Deploy of claude-config ${short(from)}→${short(to)} (${label}) failed: could not start ${UNIT[repo]}`, { from, to, path: label, commits, result: "sync_start_failed", source })
+        return { ok: false, repo, error: "sync_start_failed", from, to, detail: started.err.trim().slice(0, 200) }
+      }
+      await record(deps, repo, `Deploying claude-config ${short(from)}→${short(to)} (${commits} commit${commits === 1 ? "" : "s"}) at ${label}: claude-config-sync started`, { from, to, path: label, commits, result: "sync_started", source })
+      return { ok: true, repo, result: "sync_started", from, to, commits }
     }
-    await record(deps, repo, `Deploying claude-config ${short(from)}→${short(to)} (${commits} commit${commits === 1 ? "" : "s"}): claude-config-sync started`, { from, to, commits, result: "sync_started", source })
-    return { ok: true, repo, result: "sync_started", from, to, commits }
+    const cfgChanged = (await git(deps, dir, ["diff", "--name-only", from, to])).out.split("\n").filter(Boolean)
+    const cfgFf = await git(deps, dir, ["merge", "--ff-only", "--quiet", "refs/remotes/origin/main"])
+    if (!cfgFf.ok) {
+      const detail = redactSecrets(cfgFf.err.trim()).slice(0, 300)
+      await record(deps, repo, `Deploy of claude-config ${short(from)}→${short(to)} at ${label} refused: the fast-forward would overwrite local edits (nothing changed) — ${detail.slice(0, 120)}`, { from, to, path: label, commits, result: "dirty_overlap", source })
+      return { ok: false, repo, error: "dirty_overlap", from, to, detail }
+    }
+    const mcpDir = join(dir, "mcp-tls")
+    if ((cfgChanged.includes("mcp-tls/package.json") || cfgChanged.includes("mcp-tls/bun.lock")) && existsSync(join(mcpDir, "package.json"))) {
+      const inst = await deps.sh("bun", ["install", "--frozen-lockfile"], { cwd: mcpDir, timeoutMs: 300_000 })
+      if (!inst.ok) {
+        await record(deps, repo, `claude-config fast-forwarded ${short(from)}→${short(to)} at ${label} but mcp-tls bun install failed`, { from, to, head: to, path: label, commits, result: "install_failed", source })
+        return { ok: false, repo, error: "install_failed", from, to, detail: inst.err.trim().slice(0, 200) }
+      }
+    }
+    await record(deps, repo, `claude-config deployed: ${label} is at ${short(to)} (${commits} commit${commits === 1 ? "" : "s"})`, { from, to, head: to, path: label, commits, result: "synced", source })
+    return { ok: true, repo, result: "synced", from, to, commits }
   }
 
   const changed = (await git(deps, dir, ["diff", "--name-only", from, to])).out.split("\n").filter(Boolean)
@@ -158,7 +183,7 @@ export async function confirmBoot(deps: DeployDeps = realDeps()): Promise<void> 
   let m: { from?: string; to?: string }
   try { m = JSON.parse(readFileSync(file, "utf8")) as typeof m } catch { return }
   rmSync(file, { force: true })
-  const head = (await git(deps, dirOf("claude-companion", deps.home), ["rev-parse", "HEAD"])).out.trim()
+  const head = (await git(deps, dirOf("claude-companion", deps), ["rev-parse", "HEAD"])).out.trim()
   const ok = head === m.to
   await record(deps, "claude-companion", ok ? `claude-companion restarted at ${short(head)} (deploy ${short(m.from ?? "")}→${short(m.to ?? "")} done)` : `claude-companion restarted at ${short(head)}, expected ${short(m.to ?? "")}`, { from: m.from, to: m.to, head, result: ok ? "restarted" : "restart_mismatch" })
 }
@@ -189,13 +214,14 @@ export function createAutoDeploy(deps: DeployDeps) {
     const at = await inspect(deps, repo)
     if ("ok" in at) return // no checkout / not on main / offline: nothing to deploy from here
     if (s.syncTarget) {
+      const label = formatHomePath(at.dir, deps.home)
       if (at.from === s.syncTarget || (await git(deps, at.dir, ["merge-base", "--is-ancestor", s.syncTarget, at.from])).ok) {
-        await record(deps, repo, `claude-config deployed: ~/.claude is at ${short(at.from)}`, { to: s.syncTarget, head: at.from, result: "synced" })
+        await record(deps, repo, `claude-config deployed: ${label} is at ${short(at.from)}`, { to: s.syncTarget, head: at.from, path: label, result: "synced" })
         s.syncTarget = null
       } else if (deps.now() - s.syncSince >= SYNC_GRACE_MS) {
         let flags = ""
-        try { flags = readFileSync(join(deps.home, ".claude", "state", "claude-config-sync", "last-flags"), "utf8").trim().slice(0, 300) } catch { /* none */ }
-        await record(deps, repo, `claude-config not deployed after ${SYNC_GRACE_MS / 60_000} min: ~/.claude still at ${short(at.from)}, target ${short(s.syncTarget)}${flags ? ` — sync flags: ${flags}` : ""}`, { to: s.syncTarget, head: at.from, result: "sync_held" })
+        try { flags = readFileSync(resolveStatePath(join("claude-config-sync", "last-flags"), envForHome(deps.home, deps.env), deps.home), "utf8").trim().slice(0, 300) } catch { /* none */ }
+        await record(deps, repo, `claude-config not deployed after ${SYNC_GRACE_MS / 60_000} min: ${label} still at ${short(at.from)}, target ${short(s.syncTarget)}${flags ? ` — sync flags: ${flags}` : ""}`, { to: s.syncTarget, head: at.from, path: label, result: "sync_held" })
         s.syncTarget = null
       }
     }
@@ -223,6 +249,7 @@ function realDeps(): DeployDeps {
     event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
     now: Date.now,
     home: homedir(),
+    env: process.env,
   }
 }
 

@@ -12,6 +12,7 @@
 // command (herdr resolves the agent hosted in that pane), so sessions
 // addressed by pane need no agent name at all. The name is kept only for logs.
 
+import { resolveToolPath } from "./agents-home"
 import type { KeyGate } from "./key-gate"
 
 export interface ExecResult { status: number | null; stdout: string; stderr: string; error?: Error }
@@ -22,12 +23,12 @@ interface HerdrClientModule {
   pinnedFromEnv(v: string | undefined): string[]
 }
 
-export const HERDR_CLIENT_PATH = process.env.COMPANION_HERDR_CLIENT
-  || `${process.env.HOME}/.claude/tools/herdr-client.ts`
+export const HERDR_CLIENT_PATH = process.env.COMPANION_HERDR_CLIENT || resolveToolPath("herdr-client.ts")
 
 let clientMod: Promise<HerdrClientModule | null> | null = null
 function loadClient(): Promise<HerdrClientModule | null> {
-  return clientMod ??= import(HERDR_CLIENT_PATH).then((m) => m as HerdrClientModule, () => null)
+  const target = process.env.COMPANION_HERDR_CLIENT || resolveToolPath("herdr-client.ts")
+  return clientMod ??= import(target).then((m) => m as HerdrClientModule, () => null)
 }
 
 // A herdr error as the shared client throws it (HerdrError has `.code`).

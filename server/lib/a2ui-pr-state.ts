@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { resolveStatePath } from "./agents-home"
 import { type A2UIComponent, type A2UIEngineDeps, getSurfaceDataModel, updateSurfaceComponents } from "./a2ui"
 import { findA2UITurn } from "./orchestrator-chat"
 
@@ -12,8 +11,6 @@ const GEMINI_HEADING = /^♊️? \*\*Gemini review\*\* \(agy\b/u
 const CODEX_HEADING = /^\s*🧠 \*\*Codex review\*\*/u
 const LOW_FILE = /^docs\/.+\.md$|^README\.md$|\.test\.ts$|^architecture\.(json|md)$/
 const LOW_FILE_LIMIT = 100
-const CLAUDE_PAUSED_FLAG = join(homedir(), ".claude", "state", "claude-review-paused")
-const CLAUDE_NORMAL_FLAG = join(homedir(), ".claude", "state", "claude-review-normal")
 
 export interface GhCheck { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string }
 export interface GhComment { body?: string; author?: { login?: string } | null }
@@ -67,8 +64,8 @@ export function computeReviewState(
     return "approved"
   }
 
-  const claudePaused = existsSync(CLAUDE_PAUSED_FLAG)
-  const claudeNormal = opts.claudeNormal ?? (!claudePaused && existsSync(CLAUDE_NORMAL_FLAG))
+  const claudePaused = existsSync(resolveStatePath("claude-review-paused"))
+  const claudeNormal = opts.claudeNormal ?? (!claudePaused && existsSync(resolveStatePath("claude-review-normal")))
   const clientOrigin = opts.clientOrigin ?? false
   const normalClaudeOnly = claudeNormal && tier === "normal" && !clientOrigin
   const normalGeminiOnly = !claudeNormal && tier === "normal" && !clientOrigin

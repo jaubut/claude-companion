@@ -2,6 +2,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, sta
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { Database } from "bun:sqlite"
+import { resolveLegacyStateReadPath, resolveWritableStatePath } from "./agents-home"
 import { appendFeedEvent, getFeed, type FeedEvent } from "./feed"
 import { syncExternalToolActivity, clearExternalSessionActivity } from "./activity"
 import { type Session, getSessionByKey, isHeadlessSession, listSessions, recordSession } from "./sessions"
@@ -134,12 +135,10 @@ export function readAgyModel(home = homedir()): string {
   return "Gemini 4 Carbon (Medium)"
 }
 
-export function agyBrainStatePath(home = homedir()): string {
-  return join(home, ".claude", "state", "agy-brain.json")
-}
+export const agyBrainStatePath = (home = homedir()): string => resolveWritableStatePath("agy-brain.json", undefined, home)
 
 export function readAgyBrainState(home = homedir()): AgyBrainState {
-  const path = agyBrainStatePath(home)
+  const path = resolveLegacyStateReadPath(agyBrainStatePath(home))
   const fallback: AgyBrainState = {
     sessionId: "",
     model: DEFAULT_AGY_BRAIN_MODEL,

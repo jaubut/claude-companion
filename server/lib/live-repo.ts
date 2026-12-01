@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { toolsDir as resolveToolsDir } from "./agents-home"
 
 export interface ShResult { ok: boolean; code: number; out: string; err: string }
 export type ShFn = (cmd: string, args: string[], opts: { cwd: string; timeoutMs: number; env?: Record<string, string> }) => Promise<ShResult>
@@ -41,17 +42,20 @@ export const realSh: ShFn = async (cmd, args, opts) => {
 
 export interface RepoEntry { match: RegExp; path: string; name?: string; project?: string; requires?: string[]; /** GitHub "owner/name" (claude-config `github`). */ github?: string }
 
-export const toolsDir = (): string => join(process.env.HOME || homedir(), ".claude", "tools")
+export const toolsDir = (env: Record<string, string | undefined> = process.env): string => resolveToolsDir(env)
 
 /**
  * Where REPO_MAP is read from, in order. `COMPANION_REPO_MAP` pins one file;
  * `COMPANION_DISPATCH_RUN` (older override, tests) pins the legacy file;
- * else repo-map.ts, then dispatch-run.ts.
+ * else repo-map.ts, then dispatch-run.ts (from `~/.agents/tools` first, `~/.claude/tools` fallback).
  */
 export function repoMapCandidates(env: Record<string, string | undefined> = process.env): string[] {
   if (env.COMPANION_REPO_MAP) return [env.COMPANION_REPO_MAP]
   if (env.COMPANION_DISPATCH_RUN) return [env.COMPANION_DISPATCH_RUN]
-  return [join(toolsDir(), "repo-map.ts"), join(toolsDir(), "dispatch-run.ts")]
+  const primary = toolsDir(env)
+  const legacy = join(env.HOME || homedir(), ".claude", "tools")
+  const dirs = !env.AGENTS_HOME?.trim() && primary !== legacy && existsSync(legacy) ? [primary, legacy] : [primary]
+  return dirs.flatMap((d) => [join(d, "repo-map.ts"), join(d, "dispatch-run.ts")])
 }
 
 function readText(file: string): string | null {

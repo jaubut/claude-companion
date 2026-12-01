@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { readdirSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { agentProfilesDir } from "./agents-home"
 import { dashboardBase } from "./dashboard-client"
 import type { Task, TaskStatus } from "./orchestrator-chat"
 import type { ExecFn, QueryFn, Row, SqlArg } from "./turso"
@@ -331,10 +330,10 @@ export const ANSWER_MAX = 4000
 export const TITLE_MAX = 120
 
 function agentsDir(): string {
-  return process.env.COMPANION_AGENTS_DIR || join(process.env.HOME || homedir(), ".claude", "agents")
+  return process.env.COMPANION_AGENTS_DIR || agentProfilesDir()
 }
 
-/** Agents dispatch-run can start: ~/.claude/agents/*.md plus the catch-all `claude`. */
+/** Agents dispatch-run can start: ~/.agents/agents/*.md (with ~/.claude/agents fallback) plus the catch-all `claude`. */
 export function agentAllowlist(dir: string = agentsDir()): Set<string> {
   const set = new Set(["claude"])
   try {

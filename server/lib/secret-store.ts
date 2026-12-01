@@ -1,6 +1,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { resolveToolPath } from "./agents-home"
 import { writeLimiter } from "./vault-guard"
 import { forwardVault, vaultUpstream } from "./vault-upstream"
 
@@ -81,7 +82,7 @@ export function storePath(): string {
 }
 
 export function syncToolPath(): string {
-  return process.env.TLS_SECRETS_TOOL ?? join(homedir(), ".claude", "tools", "tls-secrets.py")
+  return process.env.TLS_SECRETS_TOOL ?? resolveToolPath("tls-secrets.py")
 }
 
 /** Writes are only possible where the masking sync tool exists. */

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { configRepoCheckoutDir, envForHome } from "../lib/agents-home"
 import { BRAIN_AGENT, BRAIN_THREAD, LEAD_PREFIX, brainEnabled, isRoutineLeadAck, leadSlug } from "../lib/brain"
 import { type Herdr, herdrWorkspacePanes, herdrWorkspaces, realHerdr } from "../lib/herdr"
 import { type ShFn, githubName, isDir, realSh, repoEntriesSafe } from "../lib/live-repo"
@@ -77,12 +78,17 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
 
 /** The user's `sandbox.excludedCommands`. Thrown on an unreadable file: a lead without the full deny list doesn't start. */
 function excludedCommands(home: string): string[] {
-  try {
-    const s = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as { sandbox?: { excludedCommands?: string[] } }
-    return s.sandbox?.excludedCommands ?? []
-  } catch (err) {
-    throw new Error(`user settings unreadable: ${(err as Error)?.message ?? err}`)
+  const candidates = [...new Set([join(configRepoCheckoutDir(envForHome(home), home), "settings.json"), join(home, ".claude", "settings.json")])]
+  let lastErr: unknown = new Error("missing settings.json")
+  for (const file of candidates) {
+    try {
+      const s = JSON.parse(readFileSync(file, "utf8")) as { sandbox?: { excludedCommands?: string[] } }
+      return s.sandbox?.excludedCommands ?? []
+    } catch (err) {
+      lastErr = err
+    }
   }
+  throw new Error(`user settings unreadable: ${(lastErr as Error)?.message ?? lastErr}`)
 }
 
 /**

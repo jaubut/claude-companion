@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { resolveAgentsHome } from "../lib/agents-home"
 import { BODY_CHANNEL, buildComponentDetail } from "../lib/body"
 import { type InvestigationResult, localBodyHost, routeFor } from "../lib/body-investigate"
 import { knownPaths, runInvestigatorCli } from "../lib/body-investigator"
@@ -59,7 +60,9 @@ export function resolverSpec(model: string, addDirs: string[]): ReadonlySpec {
 export function memoryDirs(home: string = process.env.HOME || homedir(), env: Record<string, string | undefined> = process.env, dirOk: (p: string) => boolean = isDir): string[] {
   const listed = env.COMPANION_RESOLVER_MEMORY_DIRS?.split(":").map((d) => d.trim()).filter(Boolean)
   const base = join(home, ".claude", "projects")
-  const candidates = listed?.length ? listed : [join(base, "-Users-jeremieaubut", "memory"), join(base, home.replace(/[/.]/g, "-"), "memory")]
+  const candidates = listed?.length
+    ? listed
+    : [join(resolveAgentsHome(env, home), "memory"), join(base, "-Users-jeremieaubut", "memory"), join(base, home.replace(/[/.]/g, "-"), "memory")]
   return [...new Set(candidates)].filter(dirOk)
 }
 

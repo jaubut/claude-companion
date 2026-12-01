@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { resolveStatePath } from "../lib/agents-home"
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
 import { companionLog } from "../lib/log"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
@@ -76,8 +75,6 @@ interface PrMergeDeps {
   claudeNormalFlag?: string
   humanApproved?(pr: number, repo: string): boolean
 }
-const CLAUDE_PAUSED_FLAG = join(homedir(), ".claude", "state", "claude-review-paused")
-const CLAUDE_NORMAL_FLAG = join(homedir(), ".claude", "state", "claude-review-normal")
 const HUMAN_APPROVAL_WINDOW_MS = 30 * 60_000
 const NEGATION_RE = /\b(don't|dont|do not|never|no|wait|hold|stop|refuse|pas)\b/i
 const SYNTHESIZED_A2UI_USER_TURN_RE = /^(?:Email confirmed \[|Confirmed deploy \[)/i
@@ -279,8 +276,8 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   const red = notGreen(v)
   if (red.length) return fail(409, "not_green", { reasons: red })
   if (!humanApproved) {
-    const claudePaused = existsSync(fullDeps.pausedFlag ?? CLAUDE_PAUSED_FLAG)
-    const claudeNormal = !claudePaused && existsSync(fullDeps.claudeNormalFlag ?? CLAUDE_NORMAL_FLAG)
+    const claudePaused = existsSync(fullDeps.pausedFlag ?? resolveStatePath("claude-review-paused"))
+    const claudeNormal = !claudePaused && existsSync(fullDeps.claudeNormalFlag ?? resolveStatePath("claude-review-normal"))
     const unapproved = notApproved(v, claudeNormal, park.clientOrigin)
     if (unapproved.length) return fail(409, "not_approved", { reasons: unapproved, head: v.headRefOid })
   }

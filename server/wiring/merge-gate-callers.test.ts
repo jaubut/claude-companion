@@ -105,7 +105,7 @@ const CALLERS: Array<[string, (w: World, gate: MergeGateFn) => Promise<Outcome>]
 const merges = (w: World) => w.calls.filter((c) => c[1] === "merge")
 const rows = (w: World) => w.db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action NOT IN ('outcome:merged', 'brain:pr-merge')").get() as { n: number }
 
-const REAL_TOOLS = join(process.env.HOME || homedir(), ".claude", "tools")
+const REAL_TOOLS = toolsDir()
 const hasRealTools = existsSync(join(REAL_TOOLS, "pr-gate.ts"))
 
 function matrix(toolsFor: () => string): void {

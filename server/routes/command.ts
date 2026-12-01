@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { skillsDir } from "../lib/agents-home"
 import type { CommandEntry } from "../lib/command-list"
 import { suggestFromList } from "../lib/command-menu"
 import { commandCatalog } from "../lib/command-catalog"
@@ -33,7 +34,12 @@ function listAgyCommands(): CommandEntry[] {
   if (cachedAgyCommands && Date.now() - cachedAgyCommands.at < 60_000) return cachedAgyCommands.items
   const seen = new Set<string>(AGY_BUILTIN_COMMANDS.map((c) => c.name))
   const out: CommandEntry[] = [...AGY_BUILTIN_COMMANDS]
-  for (const dir of [join(homedir(), ".agents", "skills"), join(homedir(), ".claude", "skills")]) {
+  const home = process.env.HOME?.trim() || homedir()
+  const primary = skillsDir(process.env, home)
+  const dirs = existsSync(join(home, ".agents", ".git")) || existsSync(join(home, ".agents", "tools")) || process.env.AGENTS_HOME?.trim()
+    ? [primary]
+    : [...new Set([primary, join(home, ".claude", "skills")])]
+  for (const dir of dirs) {
     if (!existsSync(dir)) continue
     try {
       for (const entry of readdirSync(dir)) {

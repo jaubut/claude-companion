@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30",
+  "generatedAt": "2026-12-01",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -220,7 +220,7 @@
         },
         {
           "path": "lib/a2ui-pr-state.ts",
-          "lines": 159,
+          "lines": 156,
           "kind": "lib",
           "exports": [
             "GhCheck",
@@ -247,6 +247,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/a2ui.ts",
             "lib/orchestrator-chat.ts"
           ],
@@ -441,8 +442,38 @@
           "externals": []
         },
         {
+          "path": "lib/agents-home.ts",
+          "lines": 151,
+          "kind": "lib",
+          "exports": [
+            "AgentsEnv",
+            "envForHome",
+            "resolveAgentsHome",
+            "configRepoCheckoutDir",
+            "skillsDir",
+            "rulesDir",
+            "toolsDir",
+            "stateDir",
+            "agentProfilesDir",
+            "resolveToolPath",
+            "resolveStatePath",
+            "resolveWritableStatePath",
+            "resolveLegacyStateReadPath",
+            "formatHomePath"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/agy-feed.ts",
-          "lines": 1276,
+          "lines": 1275,
           "kind": "lib",
           "exports": [
             "AGY_BRAIN_KEY",
@@ -496,6 +527,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/feed.ts",
             "lib/activity.ts",
             "lib/sessions.ts",
@@ -1276,7 +1308,7 @@
         },
         {
           "path": "lib/body-fix.ts",
-          "lines": 67,
+          "lines": 73,
           "kind": "lib",
           "exports": [
             "FixCard",
@@ -1296,7 +1328,7 @@
         },
         {
           "path": "lib/body-investigate-engine.ts",
-          "lines": 383,
+          "lines": 384,
           "kind": "lib",
           "exports": [
             "PEER_TIMEOUT_MS",
@@ -1332,6 +1364,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/apns.ts",
             "lib/body.ts",
             "lib/body-alert.ts",
@@ -2230,6 +2263,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/command-list.ts",
             "lib/worker-invocation.ts"
           ],
@@ -2722,7 +2756,7 @@
         },
         {
           "path": "lib/desk-runner.ts",
-          "lines": 416,
+          "lines": 417,
           "kind": "lib",
           "exports": [
             "DESK_PANE_PREFIX",
@@ -2752,6 +2786,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/worker-invocation.ts",
             "lib/worker-spawn.ts",
             "lib/worker-pid.ts",
@@ -2978,7 +3013,7 @@
         },
         {
           "path": "lib/dispatch-tasks.ts",
-          "lines": 556,
+          "lines": 555,
           "kind": "lib",
           "exports": [
             "DispatchStatus",
@@ -3043,6 +3078,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/dashboard-client.ts",
             "lib/orchestrator-chat.ts",
             "lib/turso.ts"
@@ -3512,7 +3548,7 @@
         },
         {
           "path": "lib/herdr.ts",
-          "lines": 367,
+          "lines": 368,
           "kind": "lib",
           "exports": [
             "ExecResult",
@@ -3559,6 +3595,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/key-gate.ts"
           ],
           "listeners": [],
@@ -4134,7 +4171,7 @@
         },
         {
           "path": "lib/live-repo.ts",
-          "lines": 290,
+          "lines": 294,
           "kind": "lib",
           "exports": [
             "ShResult",
@@ -4172,7 +4209,9 @@
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
-          "imports": [],
+          "imports": [
+            "lib/agents-home.ts"
+          ],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -5903,7 +5942,7 @@
         },
         {
           "path": "lib/secret-store.ts",
-          "lines": 502,
+          "lines": 503,
           "kind": "lib",
           "exports": [
             "SyncFn",
@@ -5946,6 +5985,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/vault-guard.ts",
             "lib/vault-upstream.ts"
           ],
@@ -6285,7 +6325,7 @@
         },
         {
           "path": "lib/skill-loader.ts",
-          "lines": 187,
+          "lines": 289,
           "kind": "lib",
           "exports": [
             "parseSkillFrontmatter",
@@ -6293,7 +6333,10 @@
             "inferSkillCategory",
             "LoadSkillsOptions",
             "defaultSkillsDir",
-            "loadSkillManifests"
+            "defaultRulesDir",
+            "loadSkillManifests",
+            "RuleDocument",
+            "loadRuleDocuments"
           ],
           "state": [],
           "emits": [],
@@ -6301,6 +6344,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/skill-types.ts"
           ],
           "listeners": [],
@@ -6309,10 +6353,11 @@
         },
         {
           "path": "lib/skill-prompt.ts",
-          "lines": 144,
+          "lines": 155,
           "kind": "lib",
           "exports": [
             "STATIC_LOAD_SKILL_INSTRUCTIONS",
+            "resetStaticBrainRulesCacheForTests",
             "loadStaticBrainRules",
             "renderFullSkillBlock",
             "BuiltSystemPrompt",
@@ -6327,6 +6372,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/skill-loader.ts",
             "lib/skill-retrieval.ts",
             "lib/skill-types.ts"
           ],
@@ -6739,7 +6785,7 @@
         },
         {
           "path": "lib/tasks-agent-rules.ts",
-          "lines": 276,
+          "lines": 275,
           "kind": "lib",
           "exports": [
             "SLIP_MIN",
@@ -6780,6 +6826,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/my-tasks.ts"
           ],
           "listeners": [],
@@ -8274,7 +8321,7 @@
         },
         {
           "path": "lib/worker-task-store.ts",
-          "lines": 127,
+          "lines": 132,
           "kind": "lib",
           "exports": [
             "workerStateFile",
@@ -8300,6 +8347,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/worker-supervisor.ts",
             "lib/worker-invocation.ts"
           ],
@@ -8947,7 +8995,7 @@
         },
         {
           "path": "routes/command.ts",
-          "lines": 118,
+          "lines": 124,
           "kind": "route-host",
           "exports": [
             "handleCommandRoute"
@@ -8971,6 +9019,7 @@
           ],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/command-list.ts",
             "lib/command-menu.ts",
             "lib/command-catalog.ts",
@@ -9814,7 +9863,7 @@
         },
         {
           "path": "wiring/auto-deploy.ts",
-          "lines": 241,
+          "lines": 268,
           "kind": "lib",
           "exports": [
             "DEPLOY_REPOS",
@@ -9841,6 +9890,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/brain.ts",
             "lib/live-repo.ts",
             "lib/log.ts",
@@ -9879,7 +9929,7 @@
         },
         {
           "path": "wiring/body-agent.ts",
-          "lines": 171,
+          "lines": 172,
           "kind": "lib",
           "exports": [
             "BodyAgentDeps",
@@ -9897,6 +9947,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/body.ts",
             "lib/body-agent.ts",
             "lib/body-fix.ts",
@@ -10107,7 +10158,7 @@
         },
         {
           "path": "wiring/brain-lead.ts",
-          "lines": 270,
+          "lines": 276,
           "kind": "lib",
           "exports": [
             "leadArgs",
@@ -10131,6 +10182,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/brain.ts",
             "lib/herdr.ts",
             "lib/live-repo.ts",
@@ -10178,7 +10230,7 @@
         },
         {
           "path": "wiring/brain-pr-merge.ts",
-          "lines": 323,
+          "lines": 320,
           "kind": "lib",
           "exports": [
             "PR_MERGE_ACTION",
@@ -10192,6 +10244,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/brain.ts",
             "lib/log.ts",
             "lib/merge-gate.ts",
@@ -11007,7 +11060,7 @@
         },
         {
           "path": "wiring/outbound.ts",
-          "lines": 53,
+          "lines": 52,
           "kind": "lib",
           "exports": [
             "SEND_TIMEOUT_MS",
@@ -11023,6 +11076,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/orchestrator-db.ts",
             "lib/outbound.ts"
           ],
@@ -11195,7 +11249,7 @@
         },
         {
           "path": "wiring/resolver.ts",
-          "lines": 339,
+          "lines": 342,
           "kind": "lib",
           "exports": [
             "RESOLVER_ALLOWED",
@@ -11218,6 +11272,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/agents-home.ts",
             "lib/body.ts",
             "lib/body-investigate.ts",
             "lib/body-investigator.ts",
@@ -12848,6 +12903,14 @@
             "lib/a2ui.ts"
           ]
         },
+        "resolveStatePath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/a2ui-pr-state.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/brain-pr-merge.ts"
+          ]
+        },
         "TurnCard": {
           "module": "lib/orchestrator-chat.ts",
           "callers": [
@@ -13058,6 +13121,24 @@
             "lib/brain-stream.ts",
             "lib/transcript-backfill.ts",
             "lib/transcript.ts"
+          ]
+        },
+        "resolveWritableStatePath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/agy-feed.ts",
+            "lib/command-catalog.ts",
+            "lib/desk-runner.ts",
+            "lib/worker-task-store.ts"
+          ]
+        },
+        "resolveLegacyStateReadPath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/agy-feed.ts",
+            "lib/command-catalog.ts",
+            "lib/desk-runner.ts",
+            "lib/worker-task-store.ts"
           ]
         },
         "QuestionItem": {
@@ -14035,6 +14116,23 @@
           "callers": [
             "lib/body-investigate-engine.ts",
             "wiring/body-agent.ts"
+          ]
+        },
+        "envForHome": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/body-investigate-engine.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-lead.ts"
+          ]
+        },
+        "resolveAgentsHome": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/body-investigate-engine.ts",
+            "wiring/body-agent.ts",
+            "wiring/resolver.ts"
           ]
         },
         "clampChars": {
@@ -15203,6 +15301,14 @@
             "lib/design-state.ts"
           ]
         },
+        "AgentsEnv": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/desk-runner.ts",
+            "lib/worker-task-store.ts",
+            "wiring/auto-deploy.ts"
+          ]
+        },
         "defaultGetParentPid": {
           "module": "lib/worker-pid.ts",
           "callers": [
@@ -15570,6 +15676,12 @@
             "lib/orchestrator-channels.ts"
           ]
         },
+        "agentProfilesDir": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/dispatch-tasks.ts"
+          ]
+        },
         "dashboardBase": {
           "module": "lib/dashboard-client.ts",
           "callers": [
@@ -15872,6 +15984,15 @@
           "callers": [
             "lib/herdr-workspace.ts",
             "lib/spawn-session.ts"
+          ]
+        },
+        "resolveToolPath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/herdr.ts",
+            "lib/secret-store.ts",
+            "lib/tasks-agent-rules.ts",
+            "wiring/outbound.ts"
           ]
         },
         "SpawnAgent": {
@@ -16215,12 +16336,6 @@
             "lib/triage-pr.ts",
             "wiring/brain-pr-merge.ts",
             "wiring/triage.ts"
-          ]
-        },
-        "toolsDir": {
-          "module": "lib/live-repo.ts",
-          "callers": [
-            "lib/merge-gate.ts"
           ]
         },
         "DialogItem": {
@@ -17794,12 +17909,37 @@
             "lib/skill-loader.ts"
           ]
         },
+        "rulesDir": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/skill-loader.ts"
+          ]
+        },
         "SkillManifest": {
           "module": "lib/skill-types.ts",
           "callers": [
             "lib/skill-loader.ts",
             "lib/skill-prompt.ts",
             "lib/skill-retrieval.ts"
+          ]
+        },
+        "skillsDir": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/skill-loader.ts",
+            "routes/command.ts"
+          ]
+        },
+        "defaultRulesDir": {
+          "module": "lib/skill-loader.ts",
+          "callers": [
+            "lib/skill-prompt.ts"
+          ]
+        },
+        "loadRuleDocuments": {
+          "module": "lib/skill-loader.ts",
+          "callers": [
+            "lib/skill-prompt.ts"
           ]
         },
         "SkillSelectionResult": {
@@ -21441,6 +21581,19 @@
           "module": "lib/auto-compact-stats.ts",
           "callers": [
             "wiring/auto-compact.ts"
+          ]
+        },
+        "configRepoCheckoutDir": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "wiring/auto-deploy.ts",
+            "wiring/brain-lead.ts"
+          ]
+        },
+        "formatHomePath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "wiring/auto-deploy.ts"
           ]
         },
         "realSh": {

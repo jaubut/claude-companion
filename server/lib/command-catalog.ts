@@ -15,8 +15,8 @@
 
 import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname } from "node:path"
+import { resolveLegacyStateReadPath, resolveWritableStatePath } from "./agents-home"
 import type { CommandEntry } from "./command-list"
 import { scrubAgentEnv } from "./worker-invocation"
 
@@ -128,7 +128,7 @@ export interface CommandCatalog {
 
 export function createCommandCatalog(opts: { probe?: Probe; file?: string; now?: () => number } = {}): CommandCatalog {
   const probeFn = opts.probe ?? defaultProbe
-  let file = opts.file ?? join(homedir(), ".claude", "state", "companion-commands.json")
+  let file = opts.file ?? resolveWritableStatePath("companion-commands.json")
   const now = opts.now ?? Date.now
   const byCwd = new Map<string, CatalogEntry>()
   const inflight = new Map<string, Promise<CommandEntry[] | null>>()
@@ -138,7 +138,7 @@ export function createCommandCatalog(opts: { probe?: Probe; file?: string; now?:
     if (loaded) return
     loaded = true
     try {
-      const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, CatalogEntry>
+      const raw = JSON.parse(readFileSync(resolveLegacyStateReadPath(file), "utf8")) as Record<string, CatalogEntry>
       for (const [cwd, e] of Object.entries(raw)) {
         if (e && Array.isArray(e.commands) && typeof e.at === "number") byCwd.set(cwd, e)
       }

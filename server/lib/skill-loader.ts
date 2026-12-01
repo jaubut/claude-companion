@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
+import { rulesDir, skillsDir as resolveSkillsDir } from "./agents-home"
 import { type SkillCategory, type SkillManifest, estimateTokens, isSkillCategory } from "./skill-types"
 
 const SKILL_ID_SAFE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
@@ -78,14 +79,26 @@ export interface LoadSkillsOptions {
   includeCommandsDir?: boolean
 }
 
-export function defaultSkillsDir(env: Record<string, string | undefined> = process.env, home = homedir()): string {
+export function defaultSkillsDir(env: Record<string, string | undefined> = process.env, home = env.HOME?.trim() || homedir()): string {
   const explicit = env.COMPANION_SKILLS_DIR?.trim()
   if (explicit) return explicit
+  const primary = resolveSkillsDir(env, home)
+  if (existsSync(primary) || env.AGENTS_HOME?.trim()) return primary
   const claudeSkills = join(home, ".claude", "skills")
   if (existsSync(claudeSkills)) return claudeSkills
   const workspaceConfigSkills = join(home, "jaubut", "claude-config", "skills")
   if (existsSync(workspaceConfigSkills)) return workspaceConfigSkills
-  return claudeSkills
+  return primary
+}
+
+export function defaultRulesDir(env: Record<string, string | undefined> = process.env, home = env.HOME?.trim() || homedir()): string {
+  const explicit = env.COMPANION_RULES_DIR?.trim()
+  if (explicit) return explicit
+  const primary = rulesDir(env, home)
+  if (existsSync(primary) || env.AGENTS_HOME?.trim()) return primary
+  const claudeRules = join(home, ".claude", "rules")
+  if (existsSync(claudeRules)) return claudeRules
+  return primary
 }
 
 function buildManifestFromFile(
@@ -127,24 +140,18 @@ function buildManifestFromFile(
   }
 }
 
-/**
- * Deterministically load `SkillManifest[]` from a skills directory (`<skillsDir>/<id>/SKILL.md`)
- * and optional sibling `commands/*.md`, sorted lexicographically by `id`.
- */
-export function loadSkillManifests(skillsDir = defaultSkillsDir(), opts: LoadSkillsOptions = {}): SkillManifest[] {
-  if (!existsSync(skillsDir)) return []
-  const pinnedIds = opts.pinnedIds ?? new Set<string>()
-  const byId = new Map<string, SkillManifest>()
-
+function collectSkillsFromDir(skillsDir: string, pinnedIds: ReadonlySet<string>, byId: Map<string, SkillManifest>): void {
+  if (!existsSync(skillsDir)) return
   let entries: string[] = []
   try {
     entries = readdirSync(skillsDir).sort()
   } catch {
-    return []
+    return
   }
 
   for (const entry of entries) {
     if (entry.startsWith(".") || entry.startsWith("_") || entry === "synced" || entry === "INDEX.md") continue
+    if (byId.has(entry)) continue
     const dirPath = join(skillsDir, entry)
     let isDir = false
     try {
@@ -162,25 +169,120 @@ export function loadSkillManifests(skillsDir = defaultSkillsDir(), opts: LoadSki
     const manifest = buildManifestFromFile(entry, skillFile, pinnedIds)
     if (manifest) byId.set(manifest.id, manifest)
   }
+}
 
+function collectCommandsFromDir(commandsDir: string, pinnedIds: ReadonlySet<string>, byId: Map<string, SkillManifest>): void {
+  if (!existsSync(commandsDir)) return
+  let cmdFiles: string[] = []
+  try {
+    cmdFiles = readdirSync(commandsDir).sort()
+  } catch {
+    return
+  }
+  for (const file of cmdFiles) {
+    if (!file.endsWith(".md")) continue
+    const id = file.slice(0, -3)
+    if (byId.has(id)) continue
+    const filePath = join(commandsDir, file)
+    try {
+      if (!statSync(filePath).isFile()) continue
+    } catch {
+      continue
+    }
+    const manifest = buildManifestFromFile(id, filePath, pinnedIds)
+    if (manifest) byId.set(manifest.id, manifest)
+  }
+}
+
+function preCutoverHomeForSubdir(dir: string, leaf: string): string | null {
+  if (basename(dir) !== leaf) return null
+  const parent = dirname(dir)
+  if (basename(parent) !== ".agents") return null
+  const home = dirname(parent)
+  return existsSync(join(home, ".agents", ".git")) || existsSync(join(home, ".agents", "tools")) ? null : home
+}
+
+/**
+ * Deterministically load `SkillManifest[]` from a skills directory (`<skillsDir>/<id>/SKILL.md`,
+ * following real directories and symlinks cleanly) and optional sibling `commands/*.md`, sorted by `id`.
+ * Pre-cutover (`~/.agents/skills` symlinks without `~/.agents/.git`), un-symlinked skills in `~/.claude` fall back cleanly.
+ */
+export function loadSkillManifests(skillsDir = defaultSkillsDir(), opts: LoadSkillsOptions = {}): SkillManifest[] {
+  const pinnedIds = opts.pinnedIds ?? new Set<string>()
+  const byId = new Map<string, SkillManifest>()
+
+  collectSkillsFromDir(skillsDir, pinnedIds, byId)
   if (opts.includeCommandsDir !== false) {
-    const commandsDir = join(dirname(skillsDir), "commands")
-    if (existsSync(commandsDir)) {
-      let cmdFiles: string[] = []
-      try {
-        cmdFiles = readdirSync(commandsDir).sort()
-      } catch {
-        cmdFiles = []
-      }
-      for (const file of cmdFiles) {
-        if (!file.endsWith(".md")) continue
-        const id = file.slice(0, -3)
-        if (byId.has(id)) continue
-        const manifest = buildManifestFromFile(id, join(commandsDir, file), pinnedIds)
-        if (manifest) byId.set(manifest.id, manifest)
-      }
+    collectCommandsFromDir(join(dirname(skillsDir), "commands"), pinnedIds, byId)
+  }
+
+  const fallbackHome = preCutoverHomeForSubdir(skillsDir, "skills")
+  if (fallbackHome) {
+    collectSkillsFromDir(join(fallbackHome, ".claude", "skills"), pinnedIds, byId)
+    if (opts.includeCommandsDir !== false) {
+      collectCommandsFromDir(join(fallbackHome, ".claude", "commands"), pinnedIds, byId)
     }
   }
 
+  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export interface RuleDocument {
+  id: string
+  name: string
+  paths: string[]
+  alwaysOn: boolean
+  content: string
+  body: string
+}
+
+function collectRulesFromDir(dir: string, byId: Map<string, RuleDocument>): void {
+  if (!existsSync(dir)) return
+  let files: string[] = []
+  try {
+    files = readdirSync(dir).sort()
+  } catch {
+    return
+  }
+  for (const file of files) {
+    if (!file.endsWith(".md") || file.startsWith(".") || file.startsWith("_")) continue
+    const id = file.slice(0, -3)
+    if (!SKILL_ID_SAFE_RE.test(id) || byId.has(id)) continue
+    const filePath = join(dir, file)
+    try {
+      if (!statSync(filePath).isFile()) continue
+    } catch {
+      continue
+    }
+    let raw = ""
+    try {
+      raw = readFileSync(filePath, "utf8")
+    } catch {
+      continue
+    }
+    const normalized = normalizeLf(raw).trim()
+    if (!normalized) continue
+    const { meta, body } = parseSkillFrontmatter(normalized)
+    const rawPaths = Array.isArray(meta.paths) ? meta.paths.filter((p): p is string => typeof p === "string" && !!p.trim()) : []
+    const name = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : id
+    byId.set(id, {
+      id,
+      name,
+      paths: rawPaths,
+      alwaysOn: rawPaths.length === 0,
+      content: normalized,
+      body: body.trim(),
+    })
+  }
+}
+
+/** Load rule `.md` files from `~/.agents/rules` (resolving real files and symlinks), with `~/.claude/rules` fallback. */
+export function loadRuleDocuments(dir = defaultRulesDir()): RuleDocument[] {
+  const byId = new Map<string, RuleDocument>()
+  collectRulesFromDir(dir, byId)
+  const fallbackHome = preCutoverHomeForSubdir(dir, "rules")
+  if (fallbackHome) {
+    collectRulesFromDir(join(fallbackHome, ".claude", "rules"), byId)
+  }
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
