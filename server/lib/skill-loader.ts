@@ -14,7 +14,64 @@ function flatText(v: unknown): string {
   return String(v ?? "").split(/\s+/).filter(Boolean).join(" ")
 }
 
-export function parseSkillFrontmatter(rawText: string): { meta: Record<string, unknown>; body: string } {
+function stripYamlQuotes(s: string, stripInlineComment = false): string {
+  const trimmed = s.trim()
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return (stripInlineComment ? trimmed.replace(/[ \t]+#.*$/, "") : trimmed).trim()
+}
+
+function splitTopLevelCommas(raw: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (ch === "{") depth++
+    else if (ch === "}" && depth > 0) depth--
+    else if (ch === "," && depth === 0) {
+      parts.push(raw.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(raw.slice(start))
+  return parts
+}
+
+function extractFallbackListOrScalar(yamlBlock: string, key: string): string[] | string | undefined {
+  const lines = yamlBlock.split("\n")
+  const headerRe = new RegExp(`^${key}:[ \\t]*(.*)$`)
+  for (let i = 0; i < lines.length; i++) {
+    const m = headerRe.exec(lines[i] ?? "")
+    if (!m) continue
+    const rest = stripYamlQuotes(m[1] ?? "", true)
+    if (rest) {
+      if (rest.startsWith("[") && rest.endsWith("]")) {
+        return splitTopLevelCommas(rest.slice(1, -1))
+          .map((item) => stripYamlQuotes(item, true))
+          .filter(Boolean)
+      }
+      return rest
+    }
+    const items: string[] = []
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j] ?? ""
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith("#")) continue
+      if (/^[A-Za-z0-9_.-]+:/.test(line)) break
+      const itemMatch = /^[ \t]*-[ \t]*(.+)$/.exec(line)
+      if (itemMatch?.[1]) {
+        const cleaned = stripYamlQuotes(itemMatch[1], true)
+        if (cleaned) items.push(cleaned)
+      }
+    }
+    return items
+  }
+  return undefined
+}
+
+export function parseSkillFrontmatter(rawText: string): { meta: Record<string, unknown>; body: string; yamlFallback?: boolean } {
   const normalized = normalizeLf(rawText)
   const m = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(normalized)
   if (!m) return { meta: {}, body: normalized }
@@ -26,16 +83,22 @@ export function parseSkillFrontmatter(rawText: string): { meta: Record<string, u
       return { meta: parsed as Record<string, unknown>, body }
     }
   } catch {
-    /* Fallback to conservative key:value line extraction when frontmatter contains unquoted colons */
+    /* Fallback to conservative key/list extraction when frontmatter has unquoted `*` globs or colons */
   }
   const meta: Record<string, unknown> = {}
-  for (const key of ["name", "description", "when_to_use", "category", "alwaysInclude", "disable-model-invocation"]) {
-    const lineMatch = new RegExp(`^${key}:\\s*(.+)$`, "m").exec(yamlBlock)
+  const stripCommentKeys = new Set(["category", "alwaysInclude", "disable-model-invocation", "alwaysApply", "trigger"])
+  for (const key of ["name", "description", "when_to_use", "category", "alwaysInclude", "disable-model-invocation", "alwaysApply", "trigger"]) {
+    const lineMatch = new RegExp(`^${key}:[ \\t]*(.+)$`, "m").exec(yamlBlock)
     if (lineMatch?.[1]) {
-      meta[key] = lineMatch[1].trim().replace(/^["']|["']$/g, "")
+      const val = stripYamlQuotes(lineMatch[1], stripCommentKeys.has(key))
+      if (val) meta[key] = val
     }
   }
-  return { meta, body }
+  for (const listKey of ["paths", "globs", "triggers"]) {
+    const extracted = extractFallbackListOrScalar(yamlBlock, listKey)
+    if (extracted !== undefined) meta[listKey] = extracted
+  }
+  return { meta, body, yamlFallback: true }
 }
 
 export function extractSkillTriggers(id: string, description: string, explicitTriggers?: unknown): string[] {
@@ -236,6 +299,64 @@ export interface RuleDocument {
   body: string
 }
 
+function normalizeGlobList(val: unknown): string[] {
+  if (typeof val === "string") {
+    return splitTopLevelCommas(val)
+      .map((s) => stripYamlQuotes(s))
+      .filter(Boolean)
+  }
+  if (Array.isArray(val)) {
+    return val.flatMap((item) => (typeof item === "string" ? normalizeGlobList(item) : []))
+  }
+  return []
+}
+
+function hasNonEmptyScopeValue(val: unknown): boolean {
+  if (val === undefined || val === null || val === "") return false
+  if (Array.isArray(val)) return val.length > 0
+  return true
+}
+
+export function parseRuleDocument(id: string, rawText: string): RuleDocument | null {
+  if (!SKILL_ID_SAFE_RE.test(id)) return null
+  const normalized = normalizeLf(rawText).trim()
+  if (!normalized) return null
+
+  const rawFmMatch = /^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/.exec(normalized)
+  const rawYamlBlock = rawFmMatch?.[1] ?? ""
+  const { meta, body, yamlFallback } = parseSkillFrontmatter(normalized)
+  const paths = [...new Set([...normalizeGlobList(meta.paths), ...normalizeGlobList(meta.globs)])]
+
+  let alwaysOn = paths.length === 0 && !hasNonEmptyScopeValue(meta.paths) && !hasNonEmptyScopeValue(meta.globs)
+  if (meta.alwaysApply === false || String(meta.alwaysApply ?? "").trim().toLowerCase() === "false") {
+    alwaysOn = false
+  }
+  if (meta.trigger !== undefined && meta.trigger !== null && String(meta.trigger).trim() !== "") {
+    if (String(meta.trigger).trim().toLowerCase() !== "always_on") {
+      alwaysOn = false
+    }
+  }
+  if (yamlFallback && rawYamlBlock) {
+    if (/^(?:paths|globs):/m.test(rawYamlBlock) || /^alwaysApply:[ \t]*false\b/im.test(rawYamlBlock)) {
+      alwaysOn = false
+    }
+    const trigMatch = /^trigger:[ \t]*([^\s#]+)/m.exec(rawYamlBlock)
+    if (trigMatch?.[1] && stripYamlQuotes(trigMatch[1]).toLowerCase() !== "always_on") {
+      alwaysOn = false
+    }
+  }
+
+  const name = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : id
+  return {
+    id,
+    name,
+    paths,
+    alwaysOn,
+    content: normalized,
+    body: body.trim(),
+  }
+}
+
 function collectRulesFromDir(dir: string, byId: Map<string, RuleDocument>): void {
   if (!existsSync(dir)) return
   let files: string[] = []
@@ -260,19 +381,8 @@ function collectRulesFromDir(dir: string, byId: Map<string, RuleDocument>): void
     } catch {
       continue
     }
-    const normalized = normalizeLf(raw).trim()
-    if (!normalized) continue
-    const { meta, body } = parseSkillFrontmatter(normalized)
-    const rawPaths = Array.isArray(meta.paths) ? meta.paths.filter((p): p is string => typeof p === "string" && !!p.trim()) : []
-    const name = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : id
-    byId.set(id, {
-      id,
-      name,
-      paths: rawPaths,
-      alwaysOn: rawPaths.length === 0,
-      content: normalized,
-      body: body.trim(),
-    })
+    const doc = parseRuleDocument(id, raw)
+    if (doc) byId.set(id, doc)
   }
 }
 

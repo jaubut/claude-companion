@@ -64,8 +64,18 @@ export function localizeCwd(cwd: string, home: string = process.env.HOME || home
     const m = c.match(/^\/(?:home|Users)\/[^/]+(\/.*)?$/)
     out = m ? home + (m[1] ?? "") : c
   }
-  if (out === join(home, ".claude") && !exists(out) && (exists(join(home, ".agents", ".git")) || exists(join(home, ".agents", "tools")))) {
-    return join(home, ".agents")
+  const claudeRoot = join(home, ".claude")
+  const agentsRoot = join(home, ".agents")
+  const cutoverActive = exists(join(agentsRoot, ".git")) || exists(join(agentsRoot, "tools"))
+  if (cutoverActive) {
+    if (out === claudeRoot) return agentsRoot
+    if (out.startsWith(`${claudeRoot}/`)) {
+      const rel = out.slice(claudeRoot.length + 1)
+      const isCliRuntime = rel === "projects" || rel.startsWith("projects/") || rel === "sessions" || rel.startsWith("sessions/")
+      if (!isCliRuntime && (exists(join(agentsRoot, rel)) || !exists(out))) {
+        return join(agentsRoot, rel)
+      }
+    }
   }
   return out
 }

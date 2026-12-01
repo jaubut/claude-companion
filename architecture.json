@@ -1308,7 +1308,7 @@
         },
         {
           "path": "lib/body-fix.ts",
-          "lines": 73,
+          "lines": 83,
           "kind": "lib",
           "exports": [
             "FixCard",
@@ -6325,7 +6325,7 @@
         },
         {
           "path": "lib/skill-loader.ts",
-          "lines": 289,
+          "lines": 399,
           "kind": "lib",
           "exports": [
             "parseSkillFrontmatter",
@@ -6336,6 +6336,7 @@
             "defaultRulesDir",
             "loadSkillManifests",
             "RuleDocument",
+            "parseRuleDocument",
             "loadRuleDocuments"
           ],
           "state": [],

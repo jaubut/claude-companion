@@ -27,7 +27,7 @@ import { deskStateFile } from "./desk-runner"
 import { agentAllowlist } from "./dispatch-tasks"
 import { repoMapCandidates } from "./live-repo"
 import { listRecentSessions } from "./recent-sessions"
-import { defaultRulesDir, defaultSkillsDir, loadRuleDocuments, loadSkillManifests } from "./skill-loader"
+import { defaultRulesDir, defaultSkillsDir, loadRuleDocuments, loadSkillManifests, parseSkillFrontmatter } from "./skill-loader"
 import { loadStaticBrainRules, resetStaticBrainRulesCacheForTests } from "./skill-prompt"
 import { DynamicSkillRegistry } from "./skill-retrieval"
 import { executeLoadSkill } from "./skill-tools"
@@ -311,6 +311,82 @@ describe("agents-home shared resolver & consumers", () => {
       expect(skills.map((s) => s.id)).toEqual(["custom-only"])
       const rules = loadRuleDocuments(defaultRulesDir(env, home))
       expect(rules.map((r) => r.id)).toEqual(["custom-rule"])
+    })
+  })
+
+  test("(d) scoped rule frontmatter: scalar paths, unquoted * YAML fallback, globs, alwaysApply: false, and trigger modes stay alwaysOn: false", () => {
+    withTempHome((home) => {
+      const rules = join(home, ".agents", "rules")
+      mkdirSync(join(home, ".agents", ".git"), { recursive: true })
+      mkdirSync(rules, { recursive: true })
+
+      // 1) Scalar paths (string, including brace expansion)
+      writeFileSync(
+        join(rules, "scalar-paths.md"),
+        `---\npaths: "src/**/*.{ts,tsx}"\n---\n\n# Scalar Paths\nScoped to TS/TSX.`,
+      )
+      // 2) Unquoted wildcard globs where Bun.YAML.parse throws on leading `*` alias
+      const unquotedRaw = `---\npaths:\n  - **/*.tsx\n  - **/*.jsx\n---\n\n# Unquoted Globs\nReact only.`
+      expect(parseSkillFrontmatter(unquotedRaw).yamlFallback).toBe(true)
+      writeFileSync(join(rules, "unquoted-wildcard.md"), unquotedRaw)
+      // 3) Antigravity `globs` (comma-separated string & unquoted bracket array)
+      writeFileSync(
+        join(rules, "agy-globs-str.md"),
+        `---\nglobs: "**/*.astro, **/*.svelte"\n---\n\n# Astro & Svelte\nWeb components only.`,
+      )
+      writeFileSync(
+        join(rules, "agy-globs-arr.md"),
+        `---\nglobs: [**/*.vue, "styles/**/*.css"]\n---\n\n# Vue & CSS\nScoped array.`,
+      )
+      // 4) `alwaysApply: false` (including fallback with unquoted colon in description)
+      writeFileSync(
+        join(rules, "always-apply-false.md"),
+        `---\ndescription: Manual check: only when requested\nalwaysApply: false\n---\n\n# Not Always Applied\nOpt-in rule.`,
+      )
+      // 5) `trigger: glob | manual | model_decision`
+      writeFileSync(join(rules, "trigger-glob.md"), `---\ntrigger: glob\n---\n\n# Trigger Glob\nScoped by glob trigger.`)
+      writeFileSync(join(rules, "trigger-manual.md"), `---\ntrigger: manual\n---\n\n# Trigger Manual\nManual invocation only.`)
+      writeFileSync(
+        join(rules, "trigger-model.md"),
+        `---\ndescription: Reason: model decides\ntrigger: model_decision\n---\n\n# Trigger Model Decision\nModel-selected only.`,
+      )
+      // 6) Positive controls: `trigger: always_on` (even with empty `globs:`) and `alwaysApply: true`
+      writeFileSync(
+        join(rules, "trigger-always-on.md"),
+        `---\ntrigger: always_on\nglobs:\n---\n\n# Explicit Always On\nInject on every Brain turn.`,
+      )
+
+      const docs = loadRuleDocuments(rules)
+      const byId = Object.fromEntries(docs.map((d) => [d.id, d]))
+
+      expect(byId["scalar-paths"]).toMatchObject({ alwaysOn: false, paths: ["src/**/*.{ts,tsx}"] })
+      expect(byId["unquoted-wildcard"]).toMatchObject({ alwaysOn: false, paths: ["**/*.tsx", "**/*.jsx"] })
+      expect(byId["agy-globs-str"]).toMatchObject({ alwaysOn: false, paths: ["**/*.astro", "**/*.svelte"] })
+      expect(byId["agy-globs-arr"]).toMatchObject({ alwaysOn: false, paths: ["**/*.vue", "styles/**/*.css"] })
+      expect(byId["always-apply-false"]).toMatchObject({ alwaysOn: false, paths: [] })
+      expect(byId["trigger-glob"]).toMatchObject({ alwaysOn: false, paths: [] })
+      expect(byId["trigger-manual"]).toMatchObject({ alwaysOn: false, paths: [] })
+      expect(byId["trigger-model"]).toMatchObject({ alwaysOn: false, paths: [] })
+      expect(byId["trigger-always-on"]).toMatchObject({ alwaysOn: true, paths: [] })
+
+      // Verify loadStaticBrainRules injects ONLY trigger-always-on and none of the scoped rules
+      const brainDir = join(home, "brain")
+      mkdirSync(brainDir, { recursive: true })
+      writeFileSync(join(brainDir, "AGENTS.md"), "# Core Brain")
+      const staticBrain = loadStaticBrainRules(brainDir, rules)
+      expect(staticBrain).toContain("Inject on every Brain turn.")
+      for (const excluded of [
+        "Scoped to TS/TSX.",
+        "React only.",
+        "Web components only.",
+        "Scoped array.",
+        "Opt-in rule.",
+        "Scoped by glob trigger.",
+        "Manual invocation only.",
+        "Model-selected only.",
+      ]) {
+        expect(staticBrain).not.toContain(excluded)
+      }
     })
   })
 })

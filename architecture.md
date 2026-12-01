@@ -60,6 +60,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/command-scrape.ts` | 404 | lib | 16 | state: flows: Map, releasedAt: Map, dirty: Map, let markSeq |
 | `lib/body-investigate.ts` | 402 | lib | 33 |  |
 | `lib/triage-engine.ts` | 402 | lib | 9 | state: EXPIRES: Set · emits: orchestrator_triage |
+| `lib/skill-loader.ts` | 399 | lib | 10 |  |
 | `lib/body-investigator.ts` | 389 | lib | 25 |  |
 | `lib/board-tools.ts` | 388 | lib | 18 |  |
 | `lib/body-investigate-engine.ts` | 384 | lib | 20 | state: PUSH_SEVERITIES: Set · emits: orchestrator, orchestrator_channel, orchestrator_task |
@@ -92,7 +93,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/auto-compact.ts` | 296 | lib | 6 | state: let statsDb · emits: inject_error |
 | `lib/live-repo.ts` | 294 | lib | 27 | state: let probe |
 | `lib/trip-model.ts` | 290 | lib | 24 |  |
-| `lib/skill-loader.ts` | 289 | lib | 9 |  |
 | `lib/ended-sessions.ts` | 287 | lib | 17 |  |
 | `lib/apns.ts` | 285 | lib | 9 | state: let keyPromise, let cachedJwt, sessions: Map |
 | `routes/notes.ts` | 283 | lib | 1 | state: NOTE_IMAGE_MIMES: Set |
@@ -262,6 +262,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/status-answer.ts` | 88 | lib | 3 |  |
 | `lib/trip-geocode.ts` | 87 | lib | 8 |  |
 | `lib/idempotency.ts` | 85 | lib | 4 | state: entries: Map |
+| `lib/body-fix.ts` | 83 | lib | 4 |  |
 | `lib/git-config-lock.ts` | 83 | lib | 3 | state: let libc |
 | `lib/secret-redact.ts` | 82 | lib | 4 | state: let sourceOverride, let cache |
 | `lib/tasks-agent-testdb.test-util.ts` | 82 | lib | 4 |  |
@@ -273,7 +274,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/brain-event-triage.ts` | 75 | lib | 3 |  |
 | `wiring/front-door.ts` | 74 | lib | 1 | emits: orchestrator |
 | `wiring/proposals.ts` | 74 | lib | 5 |  |
-| `lib/body-fix.ts` | 73 | lib | 4 |  |
 | `lib/spawn-seed.ts` | 71 | lib | 8 | state: RETRY: Set |
 | `wiring/body.ts` | 71 | lib | 8 | emits: orchestrator_channel, orchestrator, body_alert |
 | `lib/board-schema.ts` | 70 | lib | 8 |  |
