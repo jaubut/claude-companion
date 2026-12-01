@@ -105,6 +105,20 @@ export interface FleetMap {
 
 export type AdapterName = "bun-server" | "hono-server" | "react-client" | "swiftui" | "nuxt" | "astro" | "shell-hooks" | "featuremap"
 
+// Explicit feature proof override (string) or declarative UI surface entry in archmap.json.
+export interface ProofSurfaceConfig {
+  name?: string
+  route?: string
+  reach?: string | string[]
+  proof: string
+  selector?: string
+  shortcuts?: string[]
+  source?: string[]
+  keywords?: string[]
+}
+
+export type ProofConfig = string | ProofSurfaceConfig
+
 export interface TargetConfig {
   name: string
   adapter: AdapterName
@@ -116,6 +130,7 @@ export interface TargetConfig {
   readers?: string[]     // shell-hooks: repo-relative roots scanned for header reads ("server")
   router?: string        // featuremap: target-relative router file (default: first file calling createBrowserRouter)
   pages?: string         // featuremap: target-relative page dir checked for unrouted pages (default pages)
+  proofs?: Record<string, ProofConfig> // featuremap: route/feature key → Column 3 ("What proves it works") override or surface
 }
 
 // The target's files are a vendored copy of a live directory elsewhere
@@ -148,6 +163,7 @@ export interface RepoConfig {
   refs?: RefConfig[]
   rules?: ImportRule[]
   mirrors?: MirrorRule[]
+  proofs?: Record<string, ProofConfig>
 }
 
 export function emptyModule(path: string, lines: number, kind: string): ModuleInfo {

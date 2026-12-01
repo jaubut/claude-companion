@@ -32,6 +32,13 @@ jobs:
       - name: Lint (anti-slop rules, lint/rules + scripts/lint-repo.ts)
         run: bun --bun run lint
 
+      - name: Client build + startup bundle budget
+        run: |
+          if [ -f client/package.json ]; then
+            (cd client && bun install --frozen-lockfile && bun run build)
+          fi
+          bun run bundle:budget
+
       # The committed architecture map must match the code (--check) and no
       # module may cross an import boundary or grow past the 600-line cap
       # beyond what main already carries (--lint, ratcheted against main).

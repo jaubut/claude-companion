@@ -1,0 +1,22 @@
+id: no-excuse-comments
+valid:
+  - '// Why: iOS treats init as a full host reset and drops pending approvals.'
+  - '// @ts-expect-error Bun WebSocketData typing omits optional upgrade test stub'
+  - 'const label = "temporary token expired"'
+invalid:
+  - '// workaround for stale state'
+  - '// hack: bypass the race condition'
+  - '// temporary fix until API ships'
+  - '// eslint-disable-next-line no-unused-vars'
+  - '// biome-ignore lint/suspicious/noExplicitAny: quick fix'
+  - '// @ts-ignore'
+  - '/* eslint-disable */'
+---
+id: no-excuse-comments-tsx
+valid:
+  - 'export function View() { /* Permanent accessibility guard */ return <div /> }'
+invalid:
+  - 'export function View() { // workaround: force rerender
+      return <div /> }'
+  - 'export function View() { // @ts-ignore
+      return <div /> }'

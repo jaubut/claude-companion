@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { basename, join, relative } from "node:path"
-import type { ArchMap, Endpoint, Target, TargetConfig } from "./types"
+import type { ArchMap, Endpoint, ProofConfig, Target, TargetConfig } from "./types"
 import type { FeatureMap } from "./adapters/featuremap"
 import { resolveRoot } from "./adapters/shared"
 import { pathMatches } from "./render"
@@ -38,6 +38,7 @@ export interface FeatureUi {
   page: string       // repo-relative page file
   reach: string[]    // nav click-paths from FEATUREMAP.md ("App sidebar › Finance › Invoices")
   selector: string   // CDP selector or ""
+  proof: string      // Column 3: what proves this UI route/surface works
 }
 
 export interface FeatureApi {
@@ -52,6 +53,7 @@ export interface FeatureApi {
 export interface FeatureEntry {
   id: string          // "invoice"
   keywords: string[]  // lowercase tokens, singular and as written
+  proof: string       // Column 3: what proves this feature works (override, UI proof, or served API proof)
   ui: FeatureUi[]
   api: FeatureApi[]
   files: string[]     // repo-relative: pages + owned handlers and their import closure (hubs excluded), + handlers of called endpoints
@@ -79,7 +81,7 @@ export function featureKey(name: string): string {
 }
 
 const stem = (p: string) => basename(p).replace(/\.[jt]sx?$/, "")
-const staticSegments = (route: string) => route.split("/").filter((s) => s && !s.startsWith(":") && s !== "*")
+const staticSegments = (route: string) => route.split(/\s*·\s*/).flatMap((r) => r.split("/")).filter((s) => s && !s.startsWith(":") && s !== "*" && /^[\w-]+$/.test(s))
 
 export function routeKey(route: string, page: string): string {
   return featureKey(staticSegments(route)[0] ?? (page ? stem(page) : "home"))
@@ -93,20 +95,40 @@ interface Draft {
   tokens: Set<string>
 }
 
-export function buildFeatureIndex(map: ArchMap, nav: { cfg: TargetConfig; fm: FeatureMap }[], repoRoot: string): FeatureIndex {
+const SERVER_ADAPTERS = new Set(["bun-server", "hono-server"])
+
+function proofTextOf(v: ProofConfig | undefined): string {
+  if (!v) return ""
+  return typeof v === "string" ? v : v.proof
+}
+
+export function buildFeatureIndex(
+  map: ArchMap,
+  nav: { cfg: TargetConfig; fm: FeatureMap }[],
+  repoRoot: string,
+  repoProofs: Record<string, ProofConfig> = {},
+): FeatureIndex {
   const rootOf = (t: { root: string }) => resolveRoot(repoRoot, t.root)
   const repoRel = (t: Target, p: string) => relative(repoRoot, join(rootOf(t), p))
   const owner = new Map<string, { t: Target; path: string }>()   // repo-relative → module
   for (const t of map.targets) for (const m of t.modules) owner.set(repoRel(t, m.path), { t, path: m.path })
+  const mergedProofs: Record<string, ProofConfig> = { ...repoProofs }
+  for (const { cfg } of nav) Object.assign(mergedProofs, cfg.proofs ?? {})
 
   const drafts = new Map<string, Draft>()
   const draft = (id: string): Draft => drafts.get(id) ?? drafts.set(id, { id, ui: [], pages: new Set(), homes: new Set(), tokens: new Set() }).get(id)!
   const prefixId = nav.length > 1
   for (const { cfg, fm } of nav) for (const f of fm.pages) {
-    const d = draft(`${prefixId ? `${cfg.name}:` : ""}${routeKey(f.route, f.page)}`)
-    d.ui.push({ path: f.route, page: f.page, reach: f.reach, selector: f.selector })
-    if (f.page) { d.pages.add(f.page); d.tokens.add(stem(f.page)) }
+    const baseKey = f.id ? featureKey(f.id) : routeKey(f.route, f.page)
+    const d = draft(`${prefixId ? `${cfg.name}:` : ""}${baseKey}`)
+    d.ui.push({ path: f.route, page: f.page, reach: f.reach, selector: f.selector, proof: f.proof })
+    for (const src of f.source) {
+      const o = owner.get(src)
+      if (o && SERVER_ADAPTERS.has(o.t.adapter)) d.homes.add(src)
+    }
+    if (f.page && !SERVER_ADAPTERS.has(owner.get(f.page)?.t.adapter ?? "")) { d.pages.add(f.page); d.tokens.add(stem(f.page)) }
     for (const s of staticSegments(f.route)) d.tokens.add(s)
+    for (const k of f.keywords ?? []) d.tokens.add(k)
   }
 
   interface Ep extends Endpoint { handler: string; callers: string[] }
@@ -185,17 +207,27 @@ export function buildFeatureIndex(map: ArchMap, nav: { cfg: TargetConfig; fm: Fe
   const features: FeatureEntry[] = ordered.map((d, i) => {
     const files = new Set([...uiReach[i]!.files, ...srvReach[i]!.files, ...apis[i]!.map((e) => e.handler)])
     const shared = new Set([...uiReach[i]!.hubs, ...srvReach[i]!.hubs].filter((p) => !files.has(p)))
+    const bareId = d.id.replace(/^[^:]*:/, "")
     const tokens = new Set<string>()
-    for (const raw of [d.id.replace(/^[^:]*:/, ""), ...d.tokens]) for (const tok of raw.toLowerCase().split(/[-_\s]+/)) {
+    for (const raw of [bareId, ...d.tokens]) for (const tok of raw.toLowerCase().split(/[-_\s]+/)) {
       if (tok.length < 2) continue
       tokens.add(tok)
       tokens.add(singular(tok))
     }
+    const overrideKey = Object.keys(mergedProofs).find((k) => k === d.id || k === bareId || featureKey(k) === bareId)
+    const explicitProof = overrideKey ? proofTextOf(mergedProofs[overrideKey]) : ""
+    const uiProof = [...new Set(d.ui.map((u) => u.proof).filter(Boolean))].join(" · ")
+    const apiList = apis[i]!
+    const apiProof = apiList.length
+      ? `Serves ${apiList.slice(0, 3).map((e) => `\`${e.method} ${e.path}${e.prefix ? "…" : ""}\``).join(", ")}${apiList.length > 3 ? ` (+${apiList.length - 3} more)` : ""}`
+      : ""
+    const proof = explicitProof || uiProof || apiProof || "—"
     return {
       id: d.id,
       keywords: [...tokens].sort(),
+      proof,
       ui: d.ui,
-      api: apis[i]!,
+      api: apiList,
       files: [...files].sort(),
       shared: [...shared].sort(),
     }
@@ -224,6 +256,7 @@ export function renderFeatureIndex(idx: FeatureIndex): string {
   for (const f of idx.features) {
     out.push("", `### ${f.id}`, "", `Keywords: ${f.keywords.map((k) => `\`${k}\``).join(" ")}`, "")
     out.push(f.ui.length ? `**UI:** ${f.ui.map((u) => `\`${u.path}\` (${u.page ? `\`${u.page}\`` : "?"})`).join(" · ")}` : "**UI:** — (API only)")
+    out.push("", `**What proves it works:** ${f.proof || "—"}`)
     if (f.api.length) {
       out.push("", "| method | path | handler | via |", "|---|---|---|---|")
       for (const e of f.api) out.push(`| ${e.method} | \`${cell(e.path)}${e.prefix ? "…" : ""}\` | \`${e.handler}\` | ${e.via} |`)

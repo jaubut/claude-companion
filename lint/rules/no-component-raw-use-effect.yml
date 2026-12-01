@@ -1,0 +1,22 @@
+id: no-component-raw-use-effect
+language: Tsx
+severity: error
+message: Raw useEffect in a UI card or page component. Ad-hoc view effects cause render waterfalls, stale closures, and state-sync bugs.
+note: |
+  1. Derived state: compute it directly during render (`const x = useMemo(...)` or plain expression).
+  2. User action side-effects: run them inside the `onClick` / `onSubmit` event handler.
+  3. External store / DOM / WebSocket subscriptions: encapsulate the subscription in a dedicated,
+     tested hook primitive under `client/src/hooks/` and call that hook from the view.
+files:
+  - "client/src/components/a2ui/**/*.tsx"
+  - "client/src/pages/**/*.tsx"
+  - "pages/**/*.tsx"
+ignores:
+  - "**/*.test.tsx"
+  - "**/*.test.ts"
+  - "**/*.test-util.ts"
+  - "client/src/hooks/**"
+rule:
+  any:
+    - pattern: useEffect($$$)
+    - pattern: React.useEffect($$$)

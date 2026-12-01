@@ -1,0 +1,13 @@
+id: hot-path-no-timers
+valid:
+  - 'export function reduceLine(line: string, now: number) { return { line, now } }'
+invalid:
+  - 'export function onChunk() { setTimeout(() => flush(), 10) }'
+  - 'export function onFrame() { setInterval(poll, 1000) }'
+  - 'export function onDelta() { globalThis.setTimeout(flush, 0) }'
+---
+id: hot-path-no-timers-tsx
+valid:
+  - 'export function HotCell({ v }: { v: number }) { return <span>{v}</span> }'
+invalid:
+  - 'export function HotCell() { setTimeout(tick, 16); return <span /> }'

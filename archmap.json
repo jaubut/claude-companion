@@ -7,8 +7,108 @@
       "adapter": "bun-server",
       "root": "server",
       "cap": 600
+    },
+    {
+      "name": "companion",
+      "adapter": "featuremap",
+      "root": "server"
     }
   ],
+  "proofs": {
+    "brain": {
+      "name": "Feed / Brain thread",
+      "route": "/ws · /api/brain/*",
+      "reach": [
+        "iOS Brain & Activity tabs",
+        "GET /ws (init, event, brain, brain_stream)"
+      ],
+      "selector": "threadId:brain",
+      "source": [
+        "server/routes/brain.ts",
+        "server/wiring/brain.ts",
+        "server/lib/feed.ts",
+        "server/ws.ts"
+      ],
+      "keywords": [
+        "feed",
+        "brain",
+        "thread",
+        "stream"
+      ],
+      "proof": "GET /ws emits init + brain snapshot + event feed rows; POST /api/brain/send streams brain_stream deltas and persists orchestrator_turns"
+    },
+    "a2ui": {
+      "name": "Approval / PR / Email A2UI cards",
+      "route": "/api/brain/a2ui/action · /hooks/permission",
+      "reach": [
+        "iOS Brain thread inline A2UI card",
+        "iOS Approvals tab & APNs push tap"
+      ],
+      "selector": "surfaceId:pr-<repo>-<n>|outbound-<id>",
+      "source": [
+        "server/lib/a2ui.ts",
+        "server/lib/a2ui-actions.ts",
+        "server/lib/a2ui-pr-state.ts",
+        "server/routes/hooks.ts",
+        "server/routes/dialogs.ts"
+      ],
+      "keywords": [
+        "a2ui",
+        "approval",
+        "pr",
+        "email",
+        "outbound",
+        "card"
+      ],
+      "proof": "POST /hooks/brain/ui emits a2ui createSurface; POST /api/brain/a2ui/action coalesces actionKey, pins PR headSha (pr.merge/pr.close/pr.deploy) and outbound payloadHash (email.confirm/email.cancel); approve/deny unblocks hook and broadcasts resolved"
+    },
+    "canvas": {
+      "name": "Canvas / Board",
+      "route": "/ws/lanes/:laneId · /api/canvas · /api/board/*",
+      "reach": [
+        "iOS / iPad Canvas tab (companion-sketch://app)",
+        "MCP canvas_* & board_* tools"
+      ],
+      "selector": "laneId|sessionId (/api/board/sync)",
+      "source": [
+        "server/routes/canvas-event-log.ts",
+        "server/routes/canvas.ts",
+        "server/routes/board.ts",
+        "server/lib/board-tools.ts"
+      ],
+      "keywords": [
+        "canvas",
+        "board",
+        "tldraw",
+        "lane"
+      ],
+      "proof": "GET /ws/lanes/:laneId replays WAL canvas_events snapshot + live patches; POST /api/mcp/board (board_read/board_write/board_render) mutates tldraw room and rasterizes PNG"
+    },
+    "worker": {
+      "name": "Sessions / Workers",
+      "route": "/api/status · /api/inject · /api/mcp/workers · /api/pane-mirror",
+      "reach": [
+        "iOS Sessions drawer & Builder progress ring",
+        "Brain bin/worker dispatch & await_task"
+      ],
+      "selector": "session.key|taskId (dispatch/<id>)",
+      "source": [
+        "server/routes/api.ts",
+        "server/routes/worker-mcp.ts",
+        "server/lib/worker-supervisor.ts",
+        "server/lib/sessions.ts"
+      ],
+      "keywords": [
+        "session",
+        "sessions",
+        "worker",
+        "workers",
+        "builder",
+        "inject"
+      ],
+      "proof": "GET /api/status + sessions WS frame list live TTY/herdr/worker sessions; POST /api/mcp/workers (dispatch_task/await_task) runs isolated worktree turn, streams builder_jobs progress, and enqueues worker_receipt_outbox receipt"
+    }
+  },
   "refs": [
     {
       "name": "ios",

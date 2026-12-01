@@ -1,0 +1,7 @@
+{
+  "maxStartupJsGzipKb": 120,
+  "maxStartupCssGzipKb": 30,
+  "maxStartupTotalGzipKb": 140,
+  "maxStartupTotalRawKb": 450,
+  "maxAssetsTotalRawKb": 1200
+}

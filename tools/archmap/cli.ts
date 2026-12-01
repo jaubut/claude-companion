@@ -100,9 +100,9 @@ const map: ArchMap = { generatedAt: new Date().toISOString().slice(0, 10), repo:
 const jsonPath = join(repo, "architecture.json")
 const mdPath = join(repo, "architecture.md")
 const strip = (m: ArchMap) => JSON.stringify({ ...m, generatedAt: "" }, null, 2)
-const featureMaps = featureCfgs.map((t) => scanFeatureMap(t, repo))
+const featureMaps = featureCfgs.map((t) => scanFeatureMap(t, repo, cfg.proofs))
 const featurePath = join(repo, "FEATUREMAP.md")
-const featureIdx = featureMaps.length ? buildFeatureIndex(map, featureCfgs.map((c, i) => ({ cfg: c, fm: featureMaps[i]! })), repo) : null
+const featureIdx = featureMaps.length ? buildFeatureIndex(map, featureCfgs.map((c, i) => ({ cfg: c, fm: featureMaps[i]! })), repo, cfg.proofs) : null
 const featureMd = featureIdx ? `${renderFeatureMap(cfg.repo, featureMaps, map.generatedAt)}\n\n${renderFeatureIndex(featureIdx)}\n` : ""
 const featureJsonPath = join(repo, "featuremap.json")
 const featureJson = featureIdx ? JSON.stringify(featureIdx, null, 2) + "\n" : ""
