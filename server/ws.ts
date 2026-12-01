@@ -17,17 +17,69 @@ import { designStateSnapshotFrame } from "./wiring/design-state"
 import { wireSessions } from "./lib/shell-sessions"
 import { terminalClose, terminalMessage, terminalOpen } from "./wiring/shell-sessions"
 import { mirrorClose, mirrorMessage, mirrorOpen } from "./wiring/pane-mirror"
-import { boardClose, boardMessage, boardOpen } from "./wiring/board"
+import { boardClose, boardMessage, boardOpen, closeBoardSockets } from "./wiring/board"
 import { laneWsClose, laneWsMessage, laneWsOpen } from "./lib/canvas-event-snapshot"
 import { brainEnabled } from "./lib/brain"
 import { latestRows } from "./lib/brain-trace"
 import { brainWiring } from "./wiring/brain"
 
+// Protocol-level RFC 6455 keepalive: NAT / WireGuard (`10.8.0.x` → Caddy →
+// 127.0.0.1:4245) drops silent TCP streams after ~60 s when macOS App Nap or
+// WebKit throttles client-side JS/Swift timers (`code=1006`). Pinging every
+// 25 s keeps intermediate tunnels warm and refreshes Bun's `idleTimeout` via
+// the OS/WebKit C++ network layer's automatic PONG frames.
+export const WS_IDLE_TIMEOUT_S = 60
+export const WS_KEEPALIVE_PING_MS = 25_000
+
+const activeSockets = new Set<ServerWebSocket<WsData>>()
+let keepaliveTimer: ReturnType<typeof setInterval> | null = null
+
+function trackSocketOpen(ws: ServerWebSocket<WsData>): void {
+  activeSockets.add(ws)
+  if (keepaliveTimer) return
+  keepaliveTimer = setInterval(() => {
+    for (const sock of activeSockets) {
+      try { if (sock.readyState === 1) sock.ping() } catch { /* closing */ }
+    }
+  }, WS_KEEPALIVE_PING_MS)
+  keepaliveTimer.unref?.()
+}
+
+function trackSocketClose(ws: ServerWebSocket<WsData>): void {
+  activeSockets.delete(ws)
+  if (activeSockets.size === 0 && keepaliveTimer) {
+    clearInterval(keepaliveTimer)
+    keepaliveTimer = null
+  }
+}
+
+/** Close all active `/ws`, `/api/board/sync`, and lane sockets cleanly (e.g. `1012` Service Restart). */
+export function shutdownWebSockets(code = 1012, reason = "restart"): { clients: number; board: number } {
+  const clientCount = clients.size
+  for (const ws of clients) {
+    try { ws.close(code, reason) } catch { /* ignore */ }
+  }
+  clients.clear()
+  const boardCount = closeBoardSockets(code, reason)
+  for (const ws of activeSockets) {
+    try { ws.close(code, reason) } catch { /* ignore */ }
+  }
+  activeSockets.clear()
+  if (keepaliveTimer) {
+    clearInterval(keepaliveTimer)
+    keepaliveTimer = null
+  }
+  return { clients: clientCount, board: boardCount }
+}
+
 // WebSocket handlers: on open, send the init frame, the host's copy jobs,
 // then replay pending approvals/questions; on message, approve/deny/answer/input/ping; on close,
 // drop the client. Same frames and log lines as before the split.
 export const websocket: WebSocketHandler<WsData> = {
+  idleTimeout: WS_IDLE_TIMEOUT_S,
+  sendPings: true,
   open(ws) {
+    trackSocketOpen(ws)
     if (ws.data.terminal) return terminalOpen(ws)
     if (ws.data.mirror) return mirrorOpen(ws)
     if (ws.data.board) return boardOpen(ws)
@@ -182,6 +234,7 @@ export const websocket: WebSocketHandler<WsData> = {
     }
   },
   close(ws, code) {
+    trackSocketClose(ws)
     if (ws.data.terminal) return terminalClose(ws)
     if (ws.data.mirror) return mirrorClose(ws)
     if (ws.data.board) return boardClose(ws)

@@ -194,7 +194,8 @@ import { startCodexFeedMonitor } from "./server/lib/codex-feed"
 import { startAgyFeedMonitor } from "./server/lib/agy-feed"
 import { getAuthToken, maskToken } from "./server/lib/auth"
 import { companionLog, secureLogFile } from "./server/lib/log"
-import { clients } from "./server/state"
+import { closeBoardRoom } from "./server/lib/board-room"
+import { shutdownWebSockets } from "./server/ws"
 import { startMediaSweeper } from "./server/wiring/media"
 import { startRecordsExpiry } from "./server/lib/records-expiry"
 import { startReceiptQa } from "./server/wiring/receipt-qa"
@@ -308,15 +309,18 @@ if (DISCOVER_INTERVAL_MS > 0) {
 console.log(`${dim}Phone approvals will appear here. Press Ctrl+C to stop.${reset}\n`)
 
 process.on("SIGINT", () => {
+  shutdownWebSockets(1012, "restart")
+  closeBoardRoom()
   server.stop()
   process.exit(0)
 })
 
 process.on("SIGTERM", () => {
-  // 1012 Service Restart (a deploy): clients get a real close frame instead of
-  // a dead link (1006), so they can reconnect without showing a drop.
-  companionLog(`shutdown: closing ${clients.size} client${clients.size === 1 ? "" : "s"} with 1012`)
-  for (const ws of clients) ws.close(1012, "restart")
+  // 1012 Service Restart (a deploy): /ws and /api/board/sync clients get a real
+  // close frame instead of a dead link (1006), so they reconnect cleanly.
+  const closed = shutdownWebSockets(1012, "restart")
+  companionLog(`shutdown: closing ${closed.clients} client${closed.clients === 1 ? "" : "s"} and ${closed.board} board socket${closed.board === 1 ? "" : "s"} with 1012`)
+  closeBoardRoom()
   server.stop()
   process.exit(0)
 })
