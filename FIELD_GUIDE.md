@@ -24,6 +24,11 @@ or fewer (`bun run tools/archmap/cli.ts . --lint` blocks past that), sharp traps
   (and `architecture.refs.json`), then confirm `bun run tools/archmap/cli.ts . --check --lint` passes.
 - CI runs exactly that with `--baseline`. A stale map is a red build; never hand-edit the files.
 
+## Stateful lifecycles & hot paths
+
+- Worker turn (`server/lib/worker-supervisor.ts`) and A2UI PR/Email card (`server/lib/a2ui-actions.ts`) transitions are specified in `docs/statecharts.md`; update the `stateDiagram-v2` when changing states, guards, or self-heal paths.
+- `*.hot.ts` modules (e.g. `server/lib/worker-stream.hot.ts`) forbid sync I/O and timers (`lint/rules/hot-path-*.yml`).
+
 ## Paths that block bin/pr-merge (human merge)
 
 - A PR touching `CLAUDE.md` (any depth), `.claude/*`, `settings*.json`, `hooks/`, `skills/`, `rules/`,

@@ -1,0 +1,36 @@
+id: no-excuse-comments
+language: TypeScript
+severity: error
+message: Inline excuse or linter/type suppression comment. Fix the root cause or document a permanent architectural constraint instead.
+note: |
+  Banned patterns: `// workaround`, `// hack:`, `// temporary`, `// eslint-disable`,
+  `// biome-ignore`, and `@ts-ignore`.
+  Narrow unknown inputs with a runtime guard (e.g. `jsonObject` / type predicate) instead
+  of `@ts-ignore`, and fix the underlying contract instead of leaving a temporary hack.
+files:
+  - "server/**/*.ts"
+  - "client/src/**/*.ts"
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test-util.ts"
+rule:
+  kind: comment
+  regex: "(?i)^//\\s*(workaround\\b|hack\\s*:|temporary\\b|eslint-disable\\b|biome-ignore\\b|@ts-ignore\\b)|^/\\*+\\s*(eslint-disable\\b|biome-ignore\\b|@ts-ignore\\b)"
+---
+id: no-excuse-comments-tsx
+language: Tsx
+severity: error
+message: Inline excuse or linter/type suppression comment. Fix the root cause or document a permanent architectural constraint instead.
+note: |
+  Banned patterns: `// workaround`, `// hack:`, `// temporary`, `// eslint-disable`,
+  `// biome-ignore`, and `@ts-ignore`.
+  Narrow unknown inputs with a runtime guard instead of `@ts-ignore`, and fix the
+  underlying state/type contract instead of leaving a temporary hack.
+files:
+  - "client/src/**/*.tsx"
+ignores:
+  - "**/*.test.tsx"
+  - "**/*.test-util.tsx"
+rule:
+  kind: comment
+  regex: "(?i)^//\\s*(workaround\\b|hack\\s*:|temporary\\b|eslint-disable\\b|biome-ignore\\b|@ts-ignore\\b)|^/\\*+\\s*(eslint-disable\\b|biome-ignore\\b|@ts-ignore\\b)"

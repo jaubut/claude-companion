@@ -1,0 +1,56 @@
+id: hot-path-no-sync-io
+language: TypeScript
+severity: error
+message: Synchronous filesystem or child_process I/O inside a `.hot.ts` module blocks the event loop on every chunk/frame.
+note: |
+  `*.hot.ts` modules run on per-line stream chunks or per-frame WebSocket fan-out.
+  Move disk reads/writes and subprocess spawns (`readFileSync`, `writeFileSync`, `execSync`,
+  `spawnSync`, `Bun.spawnSync`) to cold startup or wiring modules and pass pure data in.
+files:
+  - "**/*.hot.ts"
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test-util.ts"
+rule:
+  any:
+    - pattern: readFileSync($$$)
+    - pattern: $MOD.readFileSync($$$)
+    - pattern: writeFileSync($$$)
+    - pattern: $MOD.writeFileSync($$$)
+    - pattern: appendFileSync($$$)
+    - pattern: $MOD.appendFileSync($$$)
+    - pattern: existsSync($$$)
+    - pattern: $MOD.existsSync($$$)
+    - pattern: statSync($$$)
+    - pattern: $MOD.statSync($$$)
+    - pattern: readdirSync($$$)
+    - pattern: $MOD.readdirSync($$$)
+    - pattern: execSync($$$)
+    - pattern: $MOD.execSync($$$)
+    - pattern: execFileSync($$$)
+    - pattern: $MOD.execFileSync($$$)
+    - pattern: spawnSync($$$)
+    - pattern: $MOD.spawnSync($$$)
+---
+id: hot-path-no-sync-io-tsx
+language: Tsx
+severity: error
+message: Synchronous filesystem or child_process I/O inside a `.hot.tsx` module blocks the thread on every frame.
+note: |
+  `*.hot.tsx` modules run on high-frequency render/frame ticks. Move synchronous I/O
+  out of the hot path into cold initialization or async background loaders.
+files:
+  - "**/*.hot.tsx"
+ignores:
+  - "**/*.test.tsx"
+  - "**/*.test-util.tsx"
+rule:
+  any:
+    - pattern: readFileSync($$$)
+    - pattern: $MOD.readFileSync($$$)
+    - pattern: writeFileSync($$$)
+    - pattern: $MOD.writeFileSync($$$)
+    - pattern: execSync($$$)
+    - pattern: $MOD.execSync($$$)
+    - pattern: spawnSync($$$)
+    - pattern: $MOD.spawnSync($$$)

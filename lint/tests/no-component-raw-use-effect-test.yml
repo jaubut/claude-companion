@@ -1,0 +1,7 @@
+id: no-component-raw-use-effect
+valid:
+  - 'export function PrCard({ pr }: { pr: Pr }) { const open = pr.state === "open"; return <div>{String(open)}</div> }'
+  - 'export function PrCard() { const status = usePrSubscription(); return <div>{status}</div> }'
+invalid:
+  - 'export function PrCard({ id }: { id: string }) { useEffect(() => { fetchPr(id) }, [id]); return <div /> }'
+  - 'export function Page() { React.useEffect(() => { syncTitle() }, []); return <main /> }'

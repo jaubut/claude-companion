@@ -1,0 +1,38 @@
+id: hot-path-no-timers
+language: TypeScript
+severity: error
+message: Timer allocation (`setTimeout` / `setInterval`) inside a `.hot.ts` module churns the timer heap per chunk/frame.
+note: |
+  `*.hot.ts` modules must stay pure, deterministic, and synchronous-transform-only.
+  Move debounce, coalesce, or watchdog timers (`setTimeout`, `setInterval`) to the cold
+  caller/wiring layer so at most one timer exists per session rather than one per event.
+files:
+  - "**/*.hot.ts"
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test-util.ts"
+rule:
+  any:
+    - pattern: setTimeout($$$)
+    - pattern: globalThis.setTimeout($$$)
+    - pattern: setInterval($$$)
+    - pattern: globalThis.setInterval($$$)
+---
+id: hot-path-no-timers-tsx
+language: Tsx
+severity: error
+message: Timer allocation (`setTimeout` / `setInterval`) inside a `.hot.tsx` module churns timers on every render/frame.
+note: |
+  Keep `*.hot.tsx` modules pure and timer-free; lift scheduling timers into a dedicated
+  coordinator hook outside `.hot.tsx`.
+files:
+  - "**/*.hot.tsx"
+ignores:
+  - "**/*.test.tsx"
+  - "**/*.test-util.tsx"
+rule:
+  any:
+    - pattern: setTimeout($$$)
+    - pattern: globalThis.setTimeout($$$)
+    - pattern: setInterval($$$)
+    - pattern: globalThis.setInterval($$$)

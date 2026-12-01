@@ -8039,7 +8039,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 596,
+          "lines": 295,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -8056,16 +8056,6 @@
             "DEFAULT_REAP_GRACE_MS",
             "WorkerTaskStatus",
             "workerAgentStatus",
-            "PlanProgress",
-            "WorkerProgress",
-            "progressOf",
-            "applyProgressEvent",
-            "StreamJsonEvent",
-            "STEP_LABEL_MAX",
-            "clipLabel",
-            "commandLabel",
-            "planProgress",
-            "parseStreamJsonLine",
             "scrubAgentEnv",
             "parseAgentEnv",
             "buildWorkerEnv",
@@ -8087,16 +8077,13 @@
             "WORKER_SANDBOX_HOSTS",
             "buildHeadlessWorkerInvocation"
           ],
-          "state": [
-            "SUBCOMMAND_TOOLS: Set",
-            "NOISE_COMMANDS: Set"
-          ],
+          "state": [],
           "emits": [],
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/secret-redact.ts"
+            "lib/worker-stream.hot.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -8278,6 +8265,37 @@
           "apiCalls": [],
           "imports": [
             "lib/worker-pid.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/worker-stream.hot.ts",
+          "lines": 341,
+          "kind": "lib",
+          "exports": [
+            "PlanProgress",
+            "WorkerProgress",
+            "StreamJsonEvent",
+            "STEP_LABEL_MAX",
+            "clipLabel",
+            "progressOf",
+            "applyProgressEvent",
+            "commandLabel",
+            "planProgress",
+            "parseStreamJsonLine"
+          ],
+          "state": [
+            "SUBCOMMAND_TOOLS: Set",
+            "NOISE_COMMANDS: Set"
+          ],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/secret-redact.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -13466,7 +13484,7 @@
             "lib/jev-route-log.ts",
             "lib/quick-look.ts",
             "lib/worker-blocked.ts",
-            "lib/worker-invocation.ts",
+            "lib/worker-stream.hot.ts",
             "lib/worker-supervisor.ts",
             "wiring/auto-deploy.ts",
             "wiring/brain-pr-close.ts",
@@ -14493,15 +14511,6 @@
           "module": "lib/agy-feed.ts",
           "callers": [
             "lib/brain-stream.ts"
-          ]
-        },
-        "WorkerProgress": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/brain-trace.ts",
-            "lib/builder-jobs.ts",
-            "lib/worker-supervisor.ts",
-            "lib/worker-task.ts"
           ]
         },
         "DispatchTask": {
@@ -18844,6 +18853,66 @@
             "routes/hooks.ts#POST /hooks/stop"
           ]
         },
+        "STEP_LABEL_MAX": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "PlanProgress": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "StreamJsonEvent": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "WorkerProgress": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "applyProgressEvent": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "clipLabel": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "commandLabel": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "parseStreamJsonLine": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "planProgress": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
+        "progressOf": {
+          "module": "lib/worker-stream.hot.ts",
+          "callers": [
+            "lib/worker-invocation.ts"
+          ]
+        },
         "WorkerSupervisor": {
           "module": "lib/worker-supervisor.ts",
           "callers": [
@@ -19040,41 +19109,7 @@
             "lib/worker-turns.ts"
           ]
         },
-        "PlanProgress": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts",
-            "lib/worker-task.ts"
-          ]
-        },
-        "StreamJsonEvent": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts",
-            "wiring/brain-headless.ts"
-          ]
-        },
-        "progressOf": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts",
-            "lib/worker-task.ts"
-          ]
-        },
-        "applyProgressEvent": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts"
-          ]
-        },
         "buildHeadlessGeminiArgs": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts",
-            "wiring/brain-headless.ts"
-          ]
-        },
-        "parseStreamJsonLine": {
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/worker-supervisor.ts",

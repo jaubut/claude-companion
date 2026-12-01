@@ -1,0 +1,10 @@
+id: no-ui-state-sync-timers
+valid:
+  - 'export function Card() { const id = setTimeout(dismiss, 3000); return <div data-id={id} /> }'
+  - 'export function Card() { useLayoutEffect(() => { focusInput() }, []); return <input /> }'
+invalid:
+  - 'export function Card() { setTimeout(() => setOpen(true), 0); return <div /> }'
+  - 'export function Card() { setTimeout(() => syncScroll()); return <div /> }'
+  - 'export function Card() { window.setTimeout(() => setReady(true), 0); return <div /> }'
+  - 'export function Card() { requestAnimationFrame(() => setMeasured(true)); return <div /> }'
+  - 'export function Card() { window.requestAnimationFrame(flush); return <div /> }'

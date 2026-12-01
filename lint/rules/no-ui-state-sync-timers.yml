@@ -1,0 +1,27 @@
+id: no-ui-state-sync-timers
+language: Tsx
+severity: error
+message: Zero-delay setTimeout or raw requestAnimationFrame in a UI component. Deferred state-sync timers mask render/dataflow bugs and cause visual flicker.
+note: |
+  Derive state during render, trigger transitions directly inside the event handler,
+  measure layout synchronously in `useLayoutEffect`, or extract genuine frame/animation
+  scheduling into a dedicated primitive hook under `client/src/hooks/`.
+files:
+  - "client/src/components/**/*.tsx"
+  - "client/src/pages/**/*.tsx"
+ignores:
+  - "**/*.test.tsx"
+  - "**/*.test.ts"
+  - "**/*.test-util.ts"
+  - "client/src/components/ui/**"
+  - "client/src/hooks/**"
+rule:
+  any:
+    - pattern: setTimeout($FN)
+    - pattern: setTimeout($FN, 0)
+    - pattern: window.setTimeout($FN)
+    - pattern: window.setTimeout($FN, 0)
+    - pattern: globalThis.setTimeout($FN)
+    - pattern: globalThis.setTimeout($FN, 0)
+    - pattern: requestAnimationFrame($FN)
+    - pattern: window.requestAnimationFrame($FN)

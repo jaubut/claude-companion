@@ -1,0 +1,15 @@
+id: hot-path-no-sync-io
+valid:
+  - 'export function parseFrame(raw: string) { return raw.trim() }'
+  - 'export async function loadCold(p: string) { return await Bun.file(p).text() }'
+invalid:
+  - 'export function parseChunk(p: string) { return readFileSync(p, "utf-8") }'
+  - 'export function saveChunk(p: string, s: string) { fs.writeFileSync(p, s) }'
+  - 'export function probe(cmd: string) { return execSync(cmd) }'
+  - 'export function run(cmd: string) { return Bun.spawnSync([cmd]) }'
+---
+id: hot-path-no-sync-io-tsx
+valid:
+  - 'export function FrameRow({ text }: { text: string }) { return <span>{text}</span> }'
+invalid:
+  - 'export function FrameRow({ p }: { p: string }) { const s = readFileSync(p, "utf-8"); return <span>{s}</span> }'

@@ -1,25 +1,30 @@
-import { existsSync } from "node:fs"
+import { existsSync, statSync } from "node:fs"
 import { basename, join } from "node:path"
-import type { TargetConfig } from "../types"
-import { walk, read, rel, isTest, resolveRoot, resolveImport } from "./shared"
+import type { ProofConfig, ProofSurfaceConfig, TargetConfig } from "../types"
+import { walk, read, rel, isTest, resolveRoot, resolveImport, normalizeCall } from "./shared"
 import { pathMatches } from "../render"
 
 // featuremap — the user-facing sibling of the code map: how a HUMAN reaches
-// each feature (route, click-path, shortcut) and a selector an agent can wait
-// on over CDP. Nav only; exports, fan-in and contracts stay in architecture.md.
-// Seeds from a react-router `createBrowserRouter([...])` object tree, the page
-// directory, and the shell the layout route renders (sidebar, palette, tabs).
+// each feature (route, click-path, shortcut), what PROVES it works (Column 3:
+// auto-derived from route/component AST or overridden in archmap.json `proofs`),
+// and a selector an agent can wait on over CDP. Nav + proof only; exports,
+// fan-in and contracts stay in architecture.md.
+// Seeds from a react-router `createBrowserRouter([...])` object tree (or
+// declarative `proofs` surfaces in archmap.json for native/WS apps).
 
 export interface Feature {
+  id?: string              // explicit key when declared via archmap.json `proofs`
   name: string
   route: string            // "/notes/:folder"; "" for shell features
   reach: string[]          // "App sidebar › Finance › P&L by person", "⌘K › Tasks"
+  proof: string            // Column 3: what proves it works (auto-derived or archmap.json override)
   shortcuts: string[]      // "⌘K" (⌘ = Cmd on macOS, Ctrl elsewhere)
   selector: string         // `[data-testid="x"]`, `[aria-label="x"]`, or "" (none found)
   sections: string[]       // shell only: group labels inside the component
   source: string[]         // repo-relative files / dirs that own the feature
   page: string             // repo-relative file the route renders; "" for shell features or an unresolved element
   inShell: boolean
+  keywords?: string[]      // optional extra search tokens from archmap.json `proofs`
 }
 
 export interface FeatureMap {
@@ -32,20 +37,36 @@ export interface FeatureMap {
 // A page's selector comes from `pageSelector` only. Its first testid / aria-label
 // anywhere sits on whatever control comes first (often conditional — "Dismiss").
 // Shell components may fall back to `aria`, which there labels the persistent root.
-interface Facts { testid: string; aria: string; shortcuts: string[]; sections: string[]; imports: string[] }
-const NO_FACTS: Facts = { testid: "", aria: "", shortcuts: [], sections: [], imports: [] }
+interface Facts {
+  testid: string
+  testids: string[]
+  aria: string
+  shortcuts: string[]
+  sections: string[]
+  imports: string[]
+  apiCalls: string[]
+  landmarks: string[]
+}
+const NO_FACTS: Facts = { testid: "", testids: [], aria: "", shortcuts: [], sections: [], imports: [], apiCalls: [], landmarks: [] }
 
 const ROUTER_RE = /create(?:Browser|Hash|Memory)Router\(/
 const LAZY_RE = /const\s+(\w+)\s*=\s*lazy\(\s*\(\)\s*=>\s*import\(\s*["']([^"']+)["']\s*\)\s*\)/g
 const DEFAULT_IMPORT_RE = /^import\s+(\w+)\s+from\s+["']([^"']+)["']/gm
 const NAMED_IMPORT_RE = /^import\s+\{([^}]+)\}\s+from\s+["'](\.{1,2}\/[^"']+|@\/[^"']+)["']/gm
 const TESTID_RE = /data-testid=["']([^"']+)["']/
+const ALL_TESTID_RE = /data-testid=["']([^"']+)["']/g
 const PAGE_TESTID_RE = /data-testid=["'](page-[^"']+)["']/
 const ROOT_TESTID_RE = /return\s*\(?\s*<[\w.]+\s(?:[^>]*?\s)?data-testid=["']([^"']+)["']/
 const ARIA_RE = /aria-label=["']([^"']+)["']/
 const HOTKEY_RE = /useHotkey\(\s*["'](\w)["']/g
 const META_KEY_RE = /(?:metaKey|ctrlKey)[^\n]*?\.key\s*===\s*["'](\w)["']/g
 const SECTION_RE = /GroupLabel>([^<{]+)</g
+const FETCH_RE = /\bfetch\(\s*[`"']([^`"'?]+)/g
+const API_LIT_RE = /(\/api\/(?:[A-Za-z0-9_\-./]|\$\{[^}]*\})+)/g
+const LANDMARK_TAG_RE = /<(form|table|dialog)\b/g
+const ROLE_RE = /\brole=["'](dialog|table|grid|tablist|form|alertdialog)["']/g
+const SUBMIT_RE = /\btype=["']submit["']/g
+const GENERIC_TESTID_RE = /^(?:dismiss|close|cancel|back)$/i
 // Nav items: an object literal with a path and a label on one line…
 const ITEM_RE = /\b(?:to|href|path):\s*["'](\/[^"'$]*)["'][^}\n]*?\b(?:label|title):\s*["']([^"']+)["']|\b(?:label|title):\s*["']([^"']+)["'][^}\n]*?\b(?:to|href|path):\s*["'](\/[^"'$]*)["']/
 const ARRAY_RE = /^\s*(?:export\s+)?const\s+(\w+)\s*(?::[^=]+)?=\s*\[/
@@ -53,12 +74,86 @@ const ARRAY_RE = /^\s*(?:export\s+)?const\s+(\w+)\s*(?::[^=]+)?=\s*\[/
 const GO_RE = /\b(?:go|navigate)\(\s*["'](\/[^"'$]*)["']\s*\)|\b(?:to|href)=["'](\/[^"']*)["']/
 const LABEL_RE = /tooltip=["']([^"']+)["']|<span>([^<{]+)<\/span>/
 
-export function scanFeatureMap(cfg: TargetConfig, repoRoot: string): FeatureMap {
+function isSurfaceOverride(v: ProofConfig | undefined): v is ProofSurfaceConfig {
+  return !!v && typeof v === "object" && (v.route !== undefined || v.reach !== undefined || v.name !== undefined)
+}
+
+function resolveOverride(
+  proofs: Record<string, ProofConfig>,
+  candidates: string[],
+  matched: Set<string>,
+): { key: string; cfg: ProofConfig } | null {
+  for (const c of candidates) {
+    if (!c) continue
+    if (Object.hasOwn(proofs, c)) { matched.add(c); return { key: c, cfg: proofs[c]! } }
+    const lower = c.toLowerCase()
+    const hit = Object.keys(proofs).find((k) => k.toLowerCase() === lower)
+    if (hit) { matched.add(hit); return { key: hit, cfg: proofs[hit]! } }
+  }
+  return null
+}
+
+function applyProofOverride(feature: Feature, hit: { key: string; cfg: ProofConfig } | null): Feature {
+  if (!hit) return feature
+  if (typeof hit.cfg === "string") return { ...feature, proof: hit.cfg }
+  const reach = hit.cfg.reach !== undefined ? (Array.isArray(hit.cfg.reach) ? hit.cfg.reach : [hit.cfg.reach]) : feature.reach
+  return {
+    ...feature,
+    id: feature.id ?? hit.key,
+    name: hit.cfg.name ?? feature.name,
+    route: hit.cfg.route ?? feature.route,
+    reach,
+    proof: hit.cfg.proof,
+    shortcuts: hit.cfg.shortcuts ?? feature.shortcuts,
+    selector: hit.cfg.selector ?? feature.selector,
+    source: hit.cfg.source ?? feature.source,
+    ...(hit.cfg.keywords?.length ? { keywords: hit.cfg.keywords } : {}),
+  }
+}
+
+export function deriveProof(selector: string, apiCalls: string[], testids: string[], landmarks: string[]): string {
+  const bits: string[] = []
+  if (selector) bits.push(`${selector} renders`)
+  if (apiCalls.length) bits.push(`fetches ${apiCalls.slice(0, 3).join(", ")}`)
+  const childIds = testids.filter((t) => t !== selector && !GENERIC_TESTID_RE.test(t.replace(/^\[data-testid="|"]$/g, "")))
+  const structural = landmarks.filter((l) => l !== '[type="submit"]')
+  const orderedMarks = [...childIds.slice(0, 2), ...structural.slice(0, 2), ...landmarks.filter((l) => l === '[type="submit"]')]
+  const marks = [...new Set(orderedMarks)].slice(0, 3)
+  if (marks.length) bits.push(`landmarks ${marks.join(", ")}`)
+  return bits.join(" · ")
+}
+
+function surfaceFromOverride(key: string, s: ProofSurfaceConfig): Feature {
+  const reach = Array.isArray(s.reach) ? s.reach : s.reach ? [s.reach] : []
+  const source = s.source ?? []
+  return {
+    id: key,
+    name: s.name ?? humanize(key),
+    route: s.route ?? "",
+    reach,
+    proof: s.proof,
+    shortcuts: s.shortcuts ?? [],
+    selector: s.selector ?? "",
+    sections: [],
+    source,
+    page: source[0] ?? "",
+    inShell: true,
+    ...(s.keywords?.length ? { keywords: s.keywords } : {}),
+  }
+}
+
+export function scanFeatureMap(cfg: TargetConfig, repoRoot: string, repoProofs: Record<string, ProofConfig> = {}): FeatureMap {
   const root = resolveRoot(repoRoot, cfg.root)
   const repoRel = (p: string) => rel(repoRoot, join(root, p))
-  const files = walk(root, [".tsx", ".ts", ".jsx", ".js"], cfg.ignore).filter((f) => !isTest(f) && !f.endsWith(".d.ts"))
+  const proofs: Record<string, ProofConfig> = { ...repoProofs, ...(cfg.proofs ?? {}) }
+  const matched = new Set<string>()
+  const files = existsSync(root) ? walk(root, [".tsx", ".ts", ".jsx", ".js"], cfg.ignore).filter((f) => !isTest(f) && !f.endsWith(".d.ts")) : []
   const routerFile = cfg.router ? join(root, cfg.router) : files.find((f) => ROUTER_RE.test(maskStrings(read(f).text)))
-  if (!routerFile || !existsSync(routerFile)) throw new Error(`archmap: featuremap target ${cfg.name} found no router under ${cfg.root}`)
+  if (!routerFile || !existsSync(routerFile)) {
+    const surfaces = Object.entries(proofs).filter(([, v]) => isSurfaceOverride(v)).map(([k, v]) => surfaceFromOverride(k, v as ProofSurfaceConfig))
+    if (!surfaces.length) throw new Error(`archmap: featuremap target ${cfg.name} found no router under ${cfg.root}`)
+    return { target: cfg.name, shell: [], pages: surfaces, unrouted: [] }
+  }
   const { text } = read(routerFile)
   const componentFile = componentFiles(text, routerFile, root)
   const routes = parseRoutes(text)
@@ -90,19 +185,53 @@ export function scanFeatureMap(cfg: TargetConfig, repoRoot: string): FeatureMap 
     const selector = page ? pageSelector(join(root, page), /^[A-Z]/.test(r.element) ? r.element : "") : ""
     const exact = navItems.filter((n) => n.path === r.path)
     const reach = (exact.length ? exact : navItems.filter((n) => !routes.some((o) => o.path === n.path) && routeMatches(r.path, n.path))).map((n) => n.reach)
-    const owned = f.imports.filter((p) => p.includes("components/") && !isUi(p) && !p.includes("/layout/"))
-      .map((p) => /^(.*components\/[^/]+)\//.exec(p)?.[1] ?? p)
-    return {
-      name: exact[0]?.label ?? humanize(basename(r.element).replace(/\.[jt]sx?$/, "").replace(/Page$/, "")),
-      route: r.path, reach: [...new Set(reach)], shortcuts: f.shortcuts, selector, sections: [],
-      source: [...new Set([page, ...owned].filter(Boolean))].map(repoRel), page: page ? repoRel(page) : "", inShell: r.shells.length > 0,
+    const ownedFiles = f.imports.filter((p) => p.includes("components/") && !isUi(p) && !p.includes("/layout/"))
+    const owned = ownedFiles.map((p) => /^(.*components\/[^/]+)\//.exec(p)?.[1] ?? p)
+    const subFacts = ownedFiles.filter((p) => { const full = join(root, p); return existsSync(full) && statSync(full).isFile() }).map(factsOf)
+    const apiCalls = [...new Set([f, ...subFacts].flatMap((x) => x.apiCalls))]
+    const testids = [...new Set([f, ...subFacts].flatMap((x) => x.testids))]
+    const landmarks = [...new Set([f, ...subFacts].flatMap((x) => x.landmarks))]
+    const name = exact[0]?.label ?? humanize(basename(r.element).replace(/\.[jt]sx?$/, "").replace(/Page$/, ""))
+    const pageStem = page ? basename(page).replace(/\.[jt]sx?$/, "") : ""
+    const firstSeg = r.path.split("/").find((s) => s && !s.startsWith(":") && s !== "*") ?? ""
+    const base: Feature = {
+      name,
+      route: r.path,
+      reach: [...new Set(reach)],
+      proof: deriveProof(selector, apiCalls, testids, landmarks),
+      shortcuts: f.shortcuts,
+      selector,
+      sections: [],
+      source: [...new Set([page, ...owned].filter(Boolean))].map(repoRel),
+      page: page ? repoRel(page) : "",
+      inShell: r.shells.length > 0,
     }
+    return applyProofOverride(base, resolveOverride(proofs, [r.path, firstSeg, name, pageStem], matched))
   })
 
   const shell: Feature[] = shellFiles.map((p) => {
     const f = factsOf(p)
-    return { name: humanize(basename(p).replace(/\.[jt]sx?$/, "")), route: "", reach: [], shortcuts: f.shortcuts, selector: f.testid || f.aria, sections: f.sections, source: [repoRel(p)], page: "", inShell: true }
+    const selector = f.testid || f.aria
+    const stem = basename(p).replace(/\.[jt]sx?$/, "")
+    const name = humanize(stem)
+    const base: Feature = {
+      name,
+      route: "",
+      reach: [],
+      proof: deriveProof(selector, f.apiCalls, f.testids, f.landmarks),
+      shortcuts: f.shortcuts,
+      selector,
+      sections: f.sections,
+      source: [repoRel(p)],
+      page: "",
+      inShell: true,
+    }
+    return applyProofOverride(base, resolveOverride(proofs, [stem, name], matched))
   })
+
+  for (const [key, val] of Object.entries(proofs)) {
+    if (!matched.has(key) && isSurfaceOverride(val)) pages.push(surfaceFromOverride(key, val))
+  }
 
   const routed = new Set(routes.map((r) => fileOf(r.element)))
   const pagesDir = join(root, cfg.pages ?? "pages")
@@ -274,11 +403,19 @@ function readFacts(file: string, root: string): Facts {
   if (!existsSync(file)) return NO_FACTS
   const { text } = read(file)
   const tid = TESTID_RE.exec(text)?.[1]
+  const testids = [...new Set([...text.matchAll(ALL_TESTID_RE)].map((m) => `[data-testid="${m[1]}"]`))]
   const aria = ARIA_RE.exec(text)?.[1]
   const shortcuts = [...new Set([...text.matchAll(HOTKEY_RE), ...text.matchAll(META_KEY_RE)].map((m) => `⌘${m[1]!.toUpperCase()}`))]
   const sections = [...new Set([...text.matchAll(SECTION_RE)].map((m) => m[1]!.trim()).filter(Boolean))]
   const imports = [...componentFiles(text, file, root).values()]
-  return { testid: tid ? `[data-testid="${tid}"]` : "", aria: aria ? `[aria-label="${aria}"]` : "", shortcuts, sections, imports }
+  const apiCalls = [...new Set([...text.matchAll(FETCH_RE), ...text.matchAll(API_LIT_RE)]
+    .map((m) => normalizeCall(m[1]!)).filter((p) => p.startsWith("/") && !p.endsWith("/")))]
+  const landmarks = [...new Set([
+    ...[...text.matchAll(LANDMARK_TAG_RE)].map((m) => `<${m[1]}>`),
+    ...[...text.matchAll(ROLE_RE)].map((m) => `[role="${m[1]}"]`),
+    ...(SUBMIT_RE.test(text) ? ['[type="submit"]'] : []),
+  ])]
+  return { testid: tid ? `[data-testid="${tid}"]` : "", testids, aria: aria ? `[aria-label="${aria}"]` : "", shortcuts, sections, imports, apiCalls, landmarks }
 }
 
 // The routed component's `data-testid="page-*"`, else the testid on its returned
@@ -365,19 +502,22 @@ export function renderFeatureMap(repo: string, maps: FeatureMap[], generatedAt: 
   const out: string[] = [
     `# Feature map — ${repo}`,
     "",
-    `_Generated by archmap (featuremap target) on ${generatedAt}. Nav only — code structure lives in architecture.md._`,
+    `_Generated by archmap (featuremap target) on ${generatedAt}. Nav + proofs — code structure lives in architecture.md._`,
     "",
-    "How to reach a feature from a report: find it below by name, section or route; open `<origin><route>` (fill `:params` with a real value) or follow **Reach** from app launch; wait for **Selector** over CDP; start reading at **Source**. ⌘ = Cmd on macOS, Ctrl elsewhere. A missing selector (—) means the feature's file carries no root `data-testid` yet — add `data-testid=\"page-<name>\"` to a page's root element.",
+    "How to verify a feature from a report: find it below by **Feature / Route**; follow **How to reach** from app launch (or open `<origin><route>`); assert **What proves it works** (API endpoints, WS frames, or interactive landmarks); wait for **Selector** where applicable; start reading at **Source**. ⌘ = Cmd on macOS, Ctrl elsewhere.",
   ]
   for (const m of maps) {
     if (maps.length > 1) out.push("", `## ${m.target}`)
-    out.push("", "### App shell — on every page inside the layout", "",
-      "| Feature | Sections | Shortcut | Selector | Source |", "|---|---|---|---|---|")
-    for (const f of m.shell) out.push(`| ${cell(f.name)} | ${cell(f.sections.join(", ") || "—")} | ${f.shortcuts.join(" ") || "—"} | ${cell(code(f.selector))} | ${f.source.map(code).join(" ")} |`)
-    out.push("", "### Pages", "", "| Feature | Route | Reach | Shortcut | Selector | Source |", "|---|---|---|---|---|---|")
+    if (m.shell.length) {
+      out.push("", "### App shell — on every page inside the layout", "",
+        "| Feature | Sections | What proves it works | Shortcut | Selector | Source |", "|---|---|---|---|---|---|")
+      for (const f of m.shell) out.push(`| ${cell(f.name)} | ${cell(f.sections.join(", ") || "—")} | ${cell(f.proof || "—")} | ${f.shortcuts.join(" ") || "—"} | ${cell(code(f.selector))} | ${f.source.map(code).join(" ") || "—"} |`)
+    }
+    out.push("", "### Pages", "", "| Feature / Route | How to reach | What proves it works | Shortcut | Selector | Source |", "|---|---|---|---|---|---|")
     for (const f of m.pages) {
+      const featureRoute = f.route ? `**${cell(f.name)}** · \`${cell(f.route)}\`` : `**${cell(f.name)}**`
       const reach = f.reach.length ? f.reach.join(" · ") : f.inShell ? "direct URL (no nav entry)" : "direct URL (outside the app shell)"
-      out.push(`| ${cell(f.name)} | \`${f.route}\` | ${cell(reach)} | ${f.shortcuts.join(" ") || "—"} | ${cell(code(f.selector))} | ${f.source.map(code).join(" ")} |`)
+      out.push(`| ${featureRoute} | ${cell(reach)} | ${cell(f.proof || "—")} | ${f.shortcuts.join(" ") || "—"} | ${cell(code(f.selector))} | ${f.source.map(code).join(" ") || "—"} |`)
     }
     if (m.unrouted.length) out.push("", "### Unrouted pages — no route renders these", "", ...m.unrouted.map((p) => `- \`${p}\``))
   }
