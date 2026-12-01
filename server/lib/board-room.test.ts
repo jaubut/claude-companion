@@ -13,12 +13,17 @@ process.env.COMPANION_AUTH_TOKEN ||= "board-test-token-0123456789abcdef"
 
 const { checkBearer, getAuthToken } = await import("./auth")
 const { BOARD_CLIENT_TOO_OLD, boardPresence, boardRecords, boardRoom, closeBoardRoom, importBoard } = await import("./board-room")
-const { boardSchema } = await import("./board-schema")
+const { LIVE_FRAME_TYPE, boardSchema, liveFrameProps } = await import("./board-schema")
 // @internal in 5.6.0's types, exported at runtime (TLSyncClient sends it in `connect`).
-const { getTlsyncProtocolVersion } = await import("@tldraw/sync-core") as unknown as { getTlsyncProtocolVersion(): number }
+const { ClientWebSocketAdapter, TLSyncClient, getTlsyncProtocolVersion } = await import("@tldraw/sync-core") as unknown as {
+  ClientWebSocketAdapter: new (getUri: () => string) => import("@tldraw/sync-core").TLPersistentClientSocket<never, never> & { close(): void }
+  TLSyncClient: typeof import("@tldraw/sync-core").TLSyncClient
+  getTlsyncProtocolVersion(): number
+}
 const { boardRead, boardWrite } = await import("./board-tools")
 const { createBoardRoute } = await import("../routes/board")
-const { boardClose, boardMessage, boardOpen } = await import("../wiring/board")
+const { boardClose, boardMessage, boardOpen, boardSockets, closeBoardSockets, parseBoardConnectMessage } = await import("../wiring/board")
+const { WS_IDLE_TIMEOUT_S, shutdownWebSockets, websocket } = await import("../ws")
 const { connectBoardProbe } = await import("../../scripts/board-probe")
 type WsData = import("../state").WsData
 
@@ -144,42 +149,170 @@ describe("board room realtime (probe ↔ MCP / boardWrite)", () => {
   })
 })
 
-describe("board sync refuses a client on another board schema at connect", () => {
+describe("board sync schema negotiation, key-order, keepalive & 1012 shutdown", () => {
   const ours = () => boardSchema.serialize()
+  const preS1Serialized = () => {
+    const s = ours()
+    delete s.sequences["com.tldraw.shape.ui-block"]
+    delete s.sequences["com.tldraw.shape.auto-layout-frame"]
+    return s
+  }
 
   /** A raw sync connect with `schema` → the first server message type, or the close. */
-  function connect(schema: unknown): Promise<{ type?: string; code?: number; reason?: string }> {
+  function connect(schema: unknown, typeLast = false): Promise<{ type?: string; code?: number; reason?: string }> {
     const ws = new WebSocket(`${base.replace("http", "ws")}/api/board/sync?token=${TOKEN}&sessionId=s${crypto.randomUUID().slice(0, 8)}`)
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("no answer")), 5000)
-      ws.onopen = () => ws.send(JSON.stringify({ type: "connect", connectRequestId: "c1", schema, protocolVersion: getTlsyncProtocolVersion(), lastServerClock: 0 }))
+      ws.onopen = () => {
+        const payload = typeLast
+          ? `  ${JSON.stringify({ connectRequestId: "c1", schema, protocolVersion: getTlsyncProtocolVersion(), lastServerClock: 0, type: "connect" })}`
+          : JSON.stringify({ type: "connect", connectRequestId: "c1", schema, protocolVersion: getTlsyncProtocolVersion(), lastServerClock: 0 })
+        ws.send(payload)
+      }
       ws.onmessage = (e) => { clearTimeout(timer); ws.onclose = null; ws.close(); resolve({ type: (JSON.parse(String(e.data)) as { type: string }).type }) }
       ws.onclose = (e) => { clearTimeout(timer); resolve({ code: e.code, reason: e.reason }) }
     })
   }
 
-  test("equal schema → connected", async () => {
-    expect(await connect(ours())).toEqual({ type: "connect" })
+  test("equal schema → connected (regardless of JSON key order or leading whitespace)", async () => {
+    expect(parseBoardConnectMessage('  {"connectRequestId":"c1","schema":{"schemaVersion":2},"type":"connect"}')?.schema).toEqual({ schemaVersion: 2 })
+    expect(parseBoardConnectMessage('{"type":"push","diff":{}}')).toBeNull()
+    expect(await connect(ours(), false)).toEqual({ type: "connect" })
+    expect(await connect(ours(), true)).toEqual({ type: "connect" })
   })
 
-  test("older (pre-S1: no ui-block / auto-layout-frame sequence, or a lower version) → 4099 « Mettre à jour le Canvas »", async () => {
-    const preS1 = ours()
-    delete preS1.sequences["com.tldraw.shape.ui-block"]
-    delete preS1.sequences["com.tldraw.shape.auto-layout-frame"]
-    expect(await connect(preS1)).toEqual({ code: 4099, reason: BOARD_CLIENT_TOO_OLD })
+  test("pre-S1 client (missing ui-block / auto-layout-frame) syncs, flushes mid-session offline notes on reconnect, and is evicted on first ui-block", async () => {
+    expect(await connect(preS1Serialized(), true)).toEqual({ type: "connect" })
+
+    // Real TLSyncClient on a pre-S1 store: connects, loses /api/board/sync, creates sticky notes +
+    // red arrow while offline (`speculativeChanges`), then reconnects and flushes them to companion.db.
+    const { Store } = await import("@tldraw/store")
+    const { atom } = await import("@tldraw/state")
+    const { createTLSchema, defaultShapeSchemas } = await import("@tldraw/tlschema")
+    const { buildArrowBindings, buildShape } = await import("./board-records")
+    const preS1Schema = createTLSchema({ shapes: { ...defaultShapeSchemas, [LIVE_FRAME_TYPE]: { props: liveFrameProps } } })
+    const store = new Store({
+      schema: preS1Schema as never,
+      props: { defaultName: "", assets: { upload: async () => ({ src: "" }), resolve: () => null, remove: async () => {} }, onMount: () => {} },
+    })
+
+    const sessionId = `pres1_${crypto.randomUUID().slice(0, 8)}`
+    let gateOffline = false
+    const sock = new ClientWebSocketAdapter(() => {
+      if (gateOffline) throw new Error("simulated wireguard offline")
+      return `${base.replace("http", "ws")}/api/board/sync?token=${TOKEN}&sessionId=${sessionId}&storeId=${store.id}`
+    })
+    let syncError: string | null = null
+    const readSyncError = () => syncError
+    let client!: InstanceType<typeof TLSyncClient>
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("pre-S1 initial sync timeout")), 3000)
+      client = new TLSyncClient({
+        store: store as never,
+        socket: sock,
+        presence: atom("p", null),
+        presenceMode: atom("pm", "full" as const),
+        onLoad: () => { clearTimeout(timer); resolve() },
+        onSyncError: (r) => { syncError = r; clearTimeout(timer); reject(new Error(r)) },
+      })
+    })
+
+    // Drop the sync socket and hold it offline while local notes + red arrow are created.
+    gateOffline = true
+    ;(sock as unknown as { _closeSocket(): void })._closeSocket()
+    expect(sock.connectionStatus).toBe("offline")
+
+    const pageId = (store.allRecords() as Array<{ id: string; typeName: string }>).find((r) => r.typeName === "page")!.id
+    const n1 = buildShape({ type: "note", id: "shape:unsynced1", parentId: pageId, index: "a2", x: 50, y: 60, text: "mac-offline-note", by: "mac" })
+    const n2 = buildShape({ type: "note", id: "shape:unsynced2", parentId: pageId, index: "a3", x: 320, y: 60, text: "mac-offline-target", by: "mac" })
+    const arr = buildShape({ type: "arrow", id: "shape:unsyncedArr", parentId: pageId, index: "a4", x: 0, y: 0, color: "red", by: "mac" })
+    const binds = buildArrowBindings(arr.id, n1.id, n2.id)
+    store.put([n1, n2, arr, ...binds] as never[])
+    expect(boardRead({}).shapes.some((s) => s.id === "shape:unsynced1")).toBe(false)
+
+    // Restore connectivity and kick reconnect: speculativeChanges flush straight to Zettlab without wiping.
+    gateOffline = false
+    ;(sock as unknown as { restart(): void }).restart()
+
+    const t0 = performance.now()
+    while (!boardRead({}).shapes.some((s) => s.id === "shape:unsynced1" && s.text === "mac-offline-note")) {
+      if (performance.now() - t0 > 3000) throw new Error("pre-S1 offline note did not flush to server")
+      await Bun.sleep(10)
+    }
+    expect(boardRecords().some((r) => r.id === "shape:unsyncedArr")).toBe(true)
+    expect(syncError).toBeNull()
+
+    // Adding a ui-block live evicts the connected pre-S1 client with 4099 BOARD_CLIENT_TOO_OLD
+    // and refuses new pre-S1 connects until the ui-block is removed.
+    await boardWrite([{ op: "create", type: "ui-block", id: "shape:uib1", props: { slug: "hero-1" } }], "test")
+    const t1 = performance.now()
+    while (readSyncError() === null) {
+      if (performance.now() - t1 > 3000) throw new Error("pre-S1 client was not evicted when ui-block landed")
+      await Bun.sleep(10)
+    }
+    expect(readSyncError()).toBe(BOARD_CLIENT_TOO_OLD)
+    client.close()
+    sock.close()
+
+    expect(await connect(preS1Serialized())).toEqual({ code: 4099, reason: BOARD_CLIENT_TOO_OLD })
+    await boardWrite([{ op: "delete", id: "shape:uib1" }], "test")
+    expect(await connect(preS1Serialized())).toEqual({ type: "connect" })
+  })
+
+  test("lower sequence version or missing core sequence → 4099 « Mettre à jour le Canvas » (even with type last)", async () => {
     const lower = ours()
     lower.sequences["com.tldraw.shape.note"] = lower.sequences["com.tldraw.shape.note"]! - 1
-    expect(await connect(lower)).toEqual({ code: 4099, reason: BOARD_CLIENT_TOO_OLD })
+    expect(await connect(lower, true)).toEqual({ code: 4099, reason: BOARD_CLIENT_TOO_OLD })
+    const missingStore = ours()
+    delete missingStore.sequences["com.tldraw.store"]
+    expect(await connect(missingStore, true)).toEqual({ code: 4099, reason: BOARD_CLIENT_TOO_OLD })
   })
 
-  test("newer → 4099 SERVER_TOO_OLD (the room's own refusal, unchanged)", async () => {
+  test("newer → 4099 SERVER_TOO_OLD (regardless of connect key order)", async () => {
     const bumped = ours()
     bumped.sequences["com.tldraw.shape.ui-block"] = bumped.sequences["com.tldraw.shape.ui-block"]! + 1
-    expect(await connect(bumped)).toEqual({ code: 4099, reason: "SERVER_TOO_OLD" })
+    expect(await connect(bumped, true)).toEqual({ code: 4099, reason: "SERVER_TOO_OLD" })
     // A sequence the server lacks (a newer client with a new shape type), even with another missing.
     const mixed = ours()
     delete mixed.sequences["com.tldraw.shape.ui-block"]
     mixed.sequences["com.example.shape.future"] = 0
-    expect(await connect(mixed)).toEqual({ code: 4099, reason: "SERVER_TOO_OLD" })
+    expect(await connect(mixed, false)).toEqual({ code: 4099, reason: "SERVER_TOO_OLD" })
+  })
+
+  test("keepalive config, infinite TLSocketRoom JS-ping timeout & pre-S1 board_metadata.schema upgrade without clock bump", async () => {
+    expect(websocket.sendPings).toBe(true)
+    expect(websocket.idleTimeout).toBe(WS_IDLE_TIMEOUT_S)
+    const internalRoom = (boardRoom() as unknown as { room: { sessionIdleTimeout: number } }).room
+    expect(Number.isFinite(internalRoom.sessionIdleTimeout)).toBe(false)
+
+    // Simulate legacy companion.db whose board_metadata.schema predates S1 (missing ui-block / auto-layout-frame).
+    const clockBefore = boardRoom().getCurrentDocumentClock()
+    closeBoardRoom()
+    const { Database } = await import("bun:sqlite")
+    const rawDb = new Database(process.env.COMPANION_DB_PATH!)
+    rawDb.query("UPDATE board_metadata SET schema = ?").run(JSON.stringify(preS1Serialized()))
+    rawDb.close()
+
+    const reopened = boardRoom()
+    expect(reopened.getCurrentDocumentClock()).toBe(clockBefore)
+    expect(reopened.getCurrentSnapshot().schema).toEqual(ours())
+  })
+
+  test("graceful shutdown closes active /api/board/sync sockets with 1012 restart", async () => {
+    const ws = new WebSocket(`${base.replace("http", "ws")}/api/board/sync?token=${TOKEN}&sessionId=s${crypto.randomUUID().slice(0, 8)}`)
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("connect timeout")), 3000)
+      ws.onopen = () => ws.send(JSON.stringify({ type: "connect", connectRequestId: "c1", schema: ours(), protocolVersion: getTlsyncProtocolVersion(), lastServerClock: 0 }))
+      ws.onmessage = () => { clearTimeout(t); resolve() }
+      ws.onerror = () => { clearTimeout(t); reject(new Error("ws error")) }
+    })
+    expect(boardSockets.size).toBeGreaterThanOrEqual(1)
+    const closedPromise = new Promise<{ code: number; reason: string }>((resolve) => {
+      ws.onclose = (e) => resolve({ code: e.code, reason: e.reason })
+    })
+    const summary = shutdownWebSockets(1012, "restart")
+    expect(summary.board).toBeGreaterThanOrEqual(1)
+    expect(closeBoardSockets(1012, "restart")).toBe(0)
+    expect(await closedPromise).toEqual({ code: 1012, reason: "restart" })
   })
 })

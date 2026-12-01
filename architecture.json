@@ -1080,17 +1080,20 @@
         },
         {
           "path": "lib/board-room.ts",
-          "lines": 141,
+          "lines": 232,
           "kind": "lib",
           "exports": [
             "BoardRoom",
+            "activeBoardRoom",
             "boardRoom",
             "closeBoardRoom",
             "boardRecords",
             "PresenceRecord",
             "boardPresence",
             "BOARD_CLIENT_TOO_OLD",
+            "missingAdditiveShapeTypes",
             "boardSchemaMismatch",
+            "registerBoardSessionSchema",
             "ImportResult",
             "importBoard"
           ],
@@ -1098,6 +1101,7 @@
             "let room",
             "let db",
             "let importChain",
+            "sessionMissingShapes: Map",
             "DOCUMENT_TYPES: Set"
           ],
           "emits": [],
@@ -9925,14 +9929,19 @@
         },
         {
           "path": "wiring/board.ts",
-          "lines": 39,
+          "lines": 96,
           "kind": "lib",
           "exports": [
+            "boardSockets",
+            "parseBoardConnectMessage",
             "boardOpen",
             "boardMessage",
-            "boardClose"
+            "boardClose",
+            "closeBoardSockets"
           ],
-          "state": [],
+          "state": [
+            "handshakeTimers: Map"
+          ],
           "emits": [],
           "consumes": [],
           "endpoints": [],
@@ -11658,12 +11667,18 @@
         },
         {
           "path": "ws.ts",
-          "lines": 204,
+          "lines": 257,
           "kind": "lib",
           "exports": [
+            "WS_IDLE_TIMEOUT_S",
+            "WS_KEEPALIVE_PING_MS",
+            "shutdownWebSockets",
             "websocket"
           ],
-          "state": [],
+          "state": [
+            "activeSockets: Set",
+            "let keepaliveTimer"
+          ],
           "emits": [
             "init",
             "brain",
@@ -21641,7 +21656,13 @@
             "wiring/worker-mcp.ts"
           ]
         },
-        "boardSchemaMismatch": {
+        "activeBoardRoom": {
+          "module": "lib/board-room.ts",
+          "callers": [
+            "wiring/board.ts"
+          ]
+        },
+        "registerBoardSessionSchema": {
           "module": "lib/board-room.ts",
           "callers": [
             "wiring/board.ts"
@@ -24244,6 +24265,12 @@
           "module": "lib/worker-mcp.ts",
           "callers": [
             "wiring/worker-mcp.ts"
+          ]
+        },
+        "closeBoardSockets": {
+          "module": "wiring/board.ts",
+          "callers": [
+            "ws.ts"
           ]
         },
         "terminalOpen": {

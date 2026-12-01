@@ -114,6 +114,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/github-webhook.ts` | 261 | lib | 10 | state: TRIGGER_ACTIONS: Set, SKIP_LABELS: Set, REDISPATCH_LABELS: Set |
 | `wiring/orchestrator.ts` | 260 | lib | 15 | state: taskListeners: Set, let triageDigest · emits: orchestrator, orchestrator_task, orchestrator_channel |
 | `lib/orphan-question.ts` | 259 | lib | 13 | state: raised: Map |
+| `ws.ts` | 257 | lib | 4 | state: activeSockets: Set, let keepaliveTimer · emits: init, brain, brain_trace, brain_stream, approval, question, resolved, key_saved, inject_error, pong, resolve_failed |
 | `lib/vault-guard.ts` | 256 | lib | 19 | state: peers: WeakMap |
 | `lib/command-offpane-launch.ts` | 255 | lib | 19 | state: versionMemo: Map |
 | `lib/media.ts` | 255 | lib | 10 | state: let mediaBytes, let seededFor, let active, inflight: Map |
@@ -122,6 +123,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/triage-repos.ts` | 248 | lib | 5 | state: let live |
 | `companion-server.ts` | 246 | route-host | 1 | routes: 12 |
 | `lib/trip-service.ts` | 245 | lib | 12 |  |
+| `lib/board-room.ts` | 232 | lib | 13 | state: let room, let db, let importChain, sessionMissingShapes: Map, DOCUMENT_TYPES: Set |
 | `lib/receipt-qa-store.ts` | 231 | lib | 21 | state: let db, listeners: Set |
 | `routes/vault.ts` | 230 | lib | 1 |  |
 | `lib/auto-compact-transcript.ts` | 227 | lib | 16 |  |
@@ -157,7 +159,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/receipt-jev.ts` | 205 | lib | 14 | state: let chartCache |
 | `lib/resolver-store.ts` | 205 | lib | 8 |  |
 | `lib/pty-manager.ts` | 204 | lib | 15 | state: pending: Map, expiryTimers: Map, handlers: Set, expiryHandlers: Set, resolvedHandlers: Set, let defaultExpiryMs |
-| `ws.ts` | 204 | lib | 1 | emits: init, brain, brain_trace, brain_stream, approval, question, resolved, key_saved, inject_error, pong, resolve_failed |
 | `lib/native-tool-executor.ts` | 203 | lib | 13 |  |
 | `routes/triage.ts` | 203 | lib | 2 |  |
 | `wiring/repo-view.ts` | 203 | lib | 7 | state: let live |
@@ -209,7 +210,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/session-titles.ts` | 145 | lib | 10 | state: db: Database |
 | `lib/board-mcp.ts` | 144 | lib | 4 |  |
 | `lib/jev.ts` | 143 | lib | 16 |  |
-| `lib/board-room.ts` | 141 | lib | 10 | state: let room, let db, let importChain, DOCUMENT_TYPES: Set |
 | `lib/dispatch-stage.ts` | 141 | lib | 8 |  |
 | `lib/vault-upstream.ts` | 141 | lib | 11 | state: LOCAL_HTTP: Set, warned: Set, inflight: Set |
 | `lib/receipt-sonnet.ts` | 140 | lib | 11 | state: MONEY_FIELDS: Set |
@@ -250,6 +250,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `routes/tasks-agent.ts` | 100 | lib | 3 |  |
 | `wiring/brain-restore.ts` | 100 | lib | 6 |  |
 | `lib/byq.ts` | 98 | lib | 12 | state: let index, THUMB_HOSTS: Set |
+| `wiring/board.ts` | 96 | lib | 6 | state: handshakeTimers: Map |
 | `lib/hrana-stub.test-util.ts` | 95 | lib | 2 |  |
 | `routes/taste.ts` | 95 | lib | 1 |  |
 | `lib/worker-task.ts` | 94 | lib | 7 |  |
@@ -320,7 +321,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/cli-json.ts` | 40 | lib | 1 |  |
 | `wiring/brain-todo.ts` | 40 | lib | 2 |  |
 | `lib/field-guide.ts` | 39 | lib | 4 |  |
-| `wiring/board.ts` | 39 | lib | 3 |  |
 | `lib/agent-pid.ts` | 38 | lib | 2 |  |
 | `lib/claude-mcp-trust.ts` | 37 | lib | 2 |  |
 | `routes/gauge.ts` | 37 | route-host | 1 | routes: 3 |
