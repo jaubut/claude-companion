@@ -320,4 +320,42 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     expect(tokenDrop).toBeGreaterThanOrEqual(0.6)
     memDb.close()
   })
+
+  test("respects manualOnly (disable-model-invocation: true): skips BM25 auto-inject and availableDirectory, allows explicit /id and load_skill", () => {
+    const autoSkill = SkillManifestSchema.parse({
+      id: "today",
+      name: "today",
+      description: 'Daily briefing and active projects. Triggers on "/today", "morning brief".',
+      triggers: ["/today", "morning brief"],
+      category: "general",
+      alwaysInclude: false,
+      estimatedTokens: 300,
+      content: "# Today\nRun daily brief.",
+    })
+    const manualSkill = SkillManifestSchema.parse({
+      id: "impeccable",
+      name: "impeccable",
+      description: 'Eval-only design polish tool. Triggers on "polish design", "design audit".',
+      triggers: ["/impeccable", "polish design", "design audit"],
+      category: "code",
+      alwaysInclude: false,
+      manualOnly: true,
+      estimatedTokens: 1200,
+      content: "# Impeccable\nEval-only design skill.",
+    })
+    const registry = new DynamicSkillRegistry([autoSkill, manualSkill])
+
+    // Keyword / trigger phrase match must NOT auto-inject manualOnly skill or list it in volatile availableDirectory
+    const onKeyword = registry.selectSkillsForTurn("Run a design audit and polish design on this page")
+    expect(onKeyword.dynamicSkills.map((s) => s.id)).not.toContain("impeccable")
+    expect(onKeyword.availableDirectory.map((d) => d.id)).toEqual(["today"])
+
+    // Explicit /impeccable slash invocation DOES inject it
+    const onSlash = registry.selectSkillsForTurn("Run /impeccable on this screen")
+    expect(onSlash.dynamicSkills.map((s) => s.id)).toContain("impeccable")
+
+    // Stage 2 load_skill still fetches manualOnly skills on demand
+    const loaded = executeLoadSkill(registry, { skillId: "impeccable" })
+    expect(loaded.ok).toBe(true)
+  })
 })
