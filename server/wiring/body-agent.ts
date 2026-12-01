@@ -1,5 +1,5 @@
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { envForHome, resolveAgentsHome } from "../lib/agents-home"
 import { BODY_CHANNEL, BODY_CHANNEL_NAME, type BodyComponentDetail, buildComponentDetail } from "../lib/body"
 import {
   type BodyAgentStore, DEFAULT_BODY_AGENT, OPEN_DISPATCH_STATES, agentFor, agentTitle, buildAgentPrompt, createBodyAgentStore,
@@ -87,8 +87,9 @@ function plan(detail: BodyComponentDetail, owner: BodyHost, instruction: string 
   let repo: boolean
   if (owner === deps.localHost()) {
     const p = deps.paths(c)
+    const home = deps.home()
     repo = !!p.repo
-    cwd = p.repo ?? p.cwd ?? join(deps.home(), ".claude")
+    cwd = p.repo ?? p.cwd ?? resolveAgentsHome(envForHome(home), home)
   } else {
     // The owner's filesystem is not ours: reuse the cwd its fix card recorded, else ~/.claude there.
     const card = inv?.proposalId ? deps.fixCard(inv.proposalId) : null

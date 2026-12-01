@@ -1,12 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname } from "node:path"
+import { type AgentsEnv, resolveLegacyStateReadPath, resolveWritableStatePath } from "./agents-home"
 import type { SupervisedTaskSnapshot } from "./worker-supervisor"
 import { REPO_NAME_RE, TASK_ID_RE, type WorkerTaskStatus } from "./worker-invocation"
 
 // The worker supervisor's state file: one record per task, so a restart can resume or reap them. It holds handoff
 // claims, so it's written 0600; readers still treat it as untrusted (any same-uid process can write it).
 
-export const workerStateFile = (home: string): string => join(home, ".claude", "state", "companion-worker-tasks.json")
+export const workerStateFile = (home: string, env?: AgentsEnv): string =>
+  resolveWritableStatePath("companion-worker-tasks.json", env, home)
 
 /** One worker turn: each `result` event, or the process exit, closes one. Append-only; `result` is never truncated. */
 export interface WorkerTurn { turn: number; startedAt: number; endedAt: number | null; status: WorkerTaskStatus; result: string; prUrl: string | null }
@@ -71,9 +73,10 @@ function saveJson(file: string, data: unknown): void {
 }
 
 function loadJsonArray(file: string): unknown[] {
-  if (!existsSync(file)) return []
+  const resolved = resolveLegacyStateReadPath(file)
+  if (!existsSync(resolved)) return []
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown
+    const parsed = JSON.parse(readFileSync(resolved, "utf8")) as unknown
     return Array.isArray(parsed) ? parsed : []
   } catch { return [] }
 }
@@ -93,7 +96,8 @@ export function loadTaskRecords(file: string): Array<Partial<PersistedTaskRecord
 // Receipt outbox: one entry per finished turn, kept on disk until the brain host acks it (lib/worker-mcp.ts relay), so a
 // restart on either side or a brain outage never drops one.
 
-export const workerReceiptFile = (home: string): string => join(home, ".claude", "state", "companion-worker-receipts.json")
+export const workerReceiptFile = (home: string, env?: AgentsEnv): string =>
+  resolveWritableStatePath("companion-worker-receipts.json", env, home)
 
 export interface WorkerReceipt {
   /** `<taskId>#<turnCount>@<dispatch start>`: unique per finished dispatch turn, stable across restarts. */
@@ -121,6 +125,7 @@ export function isWorkerReceipt(r: unknown): r is WorkerReceipt {
 export function loadReceipts(file: string): WorkerReceipt[] { return loadJsonArray(file).filter(isWorkerReceipt) }
 
 /** The brain host's delivered receipt keys (`<host>|<id>`): an ack lost after delivery never posts it twice. */
-export const deliveredReceiptsFile = (home: string): string => join(home, ".claude", "state", "companion-worker-receipts-delivered.json")
+export const deliveredReceiptsFile = (home: string, env?: AgentsEnv): string =>
+  resolveWritableStatePath("companion-worker-receipts-delivered.json", env, home)
 export function loadDeliveredKeys(file: string): string[] { return loadJsonArray(file).filter((k): k is string => typeof k === "string") }
 export function saveDeliveredKeys(file: string, keys: string[]): void { saveJson(file, keys) }

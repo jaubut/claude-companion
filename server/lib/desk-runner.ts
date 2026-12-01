@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { type AgentsEnv, resolveLegacyStateReadPath, resolveWritableStatePath } from "./agents-home"
 import { buildHeadlessClaudeArgs, buildHeadlessCodexArgs, defaultLoadAgentSecrets, scrubAgentEnv } from "./worker-invocation"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, defaultSpawnWorker } from "./worker-spawn"
 import { defaultGetParentPid, defaultGetPidIdentity, defaultIsPidAlive, defaultKillPid } from "./worker-pid"
@@ -39,8 +40,8 @@ const ROW_KEEP_MS = 24 * 60 * 60 * 1000
 
 export type DeskAgent = "claude" | "codex"
 
-export function deskStateFile(home = homedir()): string {
-  return join(home, ".claude", "state", "companion-desk-turns.json")
+export function deskStateFile(home = homedir(), env?: AgentsEnv): string {
+  return resolveWritableStatePath("companion-desk-turns.json", env, home)
 }
 
 export function deskEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -377,7 +378,7 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     // behind a dead one, bring back the desk rows of the last day.
     restore(): void {
       let state: { turns?: DeskTurnRecord[]; models?: Record<string, string>; rows?: DeskRow[] } = {}
-      try { state = JSON.parse(readFileSync(deps.stateFile, "utf8")) as typeof state } catch { return }
+      try { state = JSON.parse(readFileSync(resolveLegacyStateReadPath(deps.stateFile), "utf8")) as typeof state } catch { return }
       for (const [sid, m] of Object.entries(state.models ?? {})) if (typeof m === "string") models.set(sid, m)
       for (const r of state.rows ?? []) {
         if (deps.now() - r.at > ROW_KEEP_MS) continue

@@ -1,4 +1,5 @@
-import { basename, join } from "node:path"
+import { basename } from "node:path"
+import { envForHome, resolveAgentsHome } from "./agents-home"
 import type { ApnsPayload } from "./apns"
 import { BODY_CHANNEL, type BodyComponentDetail, isHealthIntent } from "./body"
 import { clampChars, collapseIdFor } from "./body-alert"
@@ -267,7 +268,7 @@ export function createReportApplier(deps: ApplyDeps): (r: InvestigationReport, r
   const repoFor = (r: InvestigationReport): string => {
     if (!r.repo || !r.cwd) return "claude-config"
     const name = deps.repoName?.(r.cwd) ?? basename(r.cwd)
-    return name === ".claude" || !REPO_NAME.test(name) ? "claude-config" : name
+    return name === ".claude" || name === ".agents" || !REPO_NAME.test(name) ? "claude-config" : name
   }
   return async (r, rec) => {
     const { created, channel } = deps.ensureChannel()
@@ -279,7 +280,7 @@ export function createReportApplier(deps: ApplyDeps): (r: InvestigationReport, r
       say(reportTurnText(r.componentId, res))
       if (res.recommendedFix) {
         // A Mac fix runs on the Mac: write a host-neutral path; the Mac localizes it (lib/body-fix.ts localizeCwd).
-        const cwd = r.cwd || (r.host !== (deps.localHost?.() ?? localBodyHost()) ? "~/.claude" : join(deps.home, ".claude"))
+        const cwd = r.cwd || (r.host !== (deps.localHost?.() ?? localBodyHost()) ? "~/.claude" : resolveAgentsHome(envForHome(deps.home), deps.home))
         const agent = r.repo ? "builder" : "claude"
         const title = clampChars(`${repoMarker(repoFor(r))}${res.retire ? "Retire" : "Fix"} ${r.componentId}: ${res.recommendedFix.summary}`, 120)
         const reasoning = `Body investigation ${rec.id}: ${res.rootCause} (confidence ${Math.round(res.confidence * 100)}%, ${res.recommendedFix.risk} risk)`

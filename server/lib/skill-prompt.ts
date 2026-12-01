@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { defaultRulesDir, loadRuleDocuments } from "./skill-loader"
 import type { DynamicSkillRegistry } from "./skill-retrieval"
 import { type SkillManifest, type SkillSelectionResult, estimateTokens } from "./skill-types"
 
@@ -23,13 +24,18 @@ function normalizeStaticText(s: string): string {
   return s.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim()
 }
 
+export function resetStaticBrainRulesCacheForTests(): void {
+  cachedBrainRulesByDir.clear()
+}
+
 /**
- * Load and memoize the static Brain behavioral rules (`AGENTS.md` + `CLAUDE.md` + `STATIC_LOAD_SKILL_INSTRUCTIONS`)
- * from `brainDir`. Guaranteed byte-for-byte identical across turns (~5,600 tokens, exceeding Gemini 4's
- * >= 4,096 token implicit context cache minimum).
+ * Load and memoize the static Brain behavioral rules (`AGENTS.md` + `CLAUDE.md` + always-on `~/.agents/rules`
+ * + `STATIC_LOAD_SKILL_INSTRUCTIONS`) from `brainDir`. Guaranteed byte-for-byte identical across turns
+ * (~5,600 tokens, exceeding Gemini 4's >= 4,096 token implicit context cache minimum).
  */
-export function loadStaticBrainRules(brainDir: string): string {
-  const hit = cachedBrainRulesByDir.get(brainDir)
+export function loadStaticBrainRules(brainDir: string, globalRulesDir = defaultRulesDir()): string {
+  const cacheKey = `${brainDir}\0${globalRulesDir}`
+  const hit = cachedBrainRulesByDir.get(cacheKey)
   if (hit !== undefined) return hit
 
   const parts: string[] = []
@@ -41,9 +47,14 @@ export function loadStaticBrainRules(brainDir: string): string {
       if (content) parts.push(content)
     } catch { /* ignore unreadable file */ }
   }
+  for (const rule of loadRuleDocuments(globalRulesDir)) {
+    if (!rule.alwaysOn) continue
+    const text = normalizeStaticText(rule.body || rule.content)
+    if (text) parts.push(text)
+  }
   parts.push(STATIC_LOAD_SKILL_INSTRUCTIONS)
   const combined = parts.join("\n\n---\n\n")
-  cachedBrainRulesByDir.set(brainDir, combined)
+  cachedBrainRulesByDir.set(cacheKey, combined)
   return combined
 }
 

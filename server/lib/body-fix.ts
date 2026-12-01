@@ -58,9 +58,25 @@ export function createBodyFixStore(db: Database): BodyFixStore {
 export function localizeCwd(cwd: string, home: string = process.env.HOME || homedir(), exists: (p: string) => boolean = existsSync): string {
   const c = cwd.trim()
   if (c === "~") return home
-  if (c.startsWith("~/")) return join(home, c.slice(2))
-  if (exists(c)) return c
-  const m = c.match(/^\/(?:home|Users)\/[^/]+(\/.*)?$/)
-  return m ? home + (m[1] ?? "") : c
+  let out = c
+  if (c.startsWith("~/")) out = join(home, c.slice(2))
+  else if (!exists(c)) {
+    const m = c.match(/^\/(?:home|Users)\/[^/]+(\/.*)?$/)
+    out = m ? home + (m[1] ?? "") : c
+  }
+  const claudeRoot = join(home, ".claude")
+  const agentsRoot = join(home, ".agents")
+  const cutoverActive = exists(join(agentsRoot, ".git")) || exists(join(agentsRoot, "tools"))
+  if (cutoverActive) {
+    if (out === claudeRoot) return agentsRoot
+    if (out.startsWith(`${claudeRoot}/`)) {
+      const rel = out.slice(claudeRoot.length + 1)
+      const isCliRuntime = rel === "projects" || rel.startsWith("projects/") || rel === "sessions" || rel.startsWith("sessions/")
+      if (!isCliRuntime && (exists(join(agentsRoot, rel)) || !exists(out))) {
+        return join(agentsRoot, rel)
+      }
+    }
+  }
+  return out
 }
 

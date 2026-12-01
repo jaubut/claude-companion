@@ -1,11 +1,10 @@
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { resolveToolPath } from "../lib/agents-home"
 import { db } from "../lib/orchestrator-db"
 import { type OutboundPayload, type OutboundSender, type OutboundStore, createOutboundStore, parseMessageId } from "../lib/outbound"
 
 // Outbound approval, live instance (docs/orchestrator-triage-api.md#source-outbound):
 // the companion.db store, the producer behind POST /api/orchestrator/outbound and
-// the real sender, which shells to ~/.claude/tools/gmail.py (raw-MIME send for
+// the real sender, which shells to ~/.agents/tools/gmail.py (raw-MIME send for
 // personal + hello@; never the claude.ai connector, it wraps links).
 
 export const SEND_TIMEOUT_MS = 90_000
@@ -16,7 +15,7 @@ export function outboundStore(): OutboundStore {
   return live
 }
 
-const gmailPy = (): string => process.env.COMPANION_GMAIL_PY || join(homedir(), ".claude", "tools", "gmail.py")
+const gmailPy = (): string => process.env.COMPANION_GMAIL_PY || resolveToolPath("gmail.py")
 
 /**
  * gmail.py argv for one payload; the body goes on stdin (no size/quoting limits, never in `ps`,

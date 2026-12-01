@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import { resolveToolPath } from "./agents-home"
 import { addDays } from "./my-tasks"
 
 // Tasks agent (PRJ-CT4M WP5) — the deterministic proposal rules, pure:
@@ -124,7 +123,7 @@ export function isVague(text: string): boolean {
 export interface AssignRule { pattern: string; re: RegExp; agent: string }
 
 export function pmAssignPath(env: Record<string, string | undefined> = process.env): string {
-  return env.COMPANION_PM_ASSIGN || join(homedir(), ".claude", "tools", "pm-assign.py")
+  return env.COMPANION_PM_ASSIGN || resolveToolPath("pm-assign.py", env)
 }
 
 /** The ROUTES list of pm-assign.py → JS regexes (case-insensitive, first match wins). Unparseable entries are skipped. */
