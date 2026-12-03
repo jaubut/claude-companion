@@ -1,5 +1,11 @@
 import { existsSync } from "node:fs"
-import { resolveStatePath } from "../lib/agents-home"
+import {
+  CLAUDE_REVIEW_NORMAL_FLAG,
+  CLAUDE_REVIEW_PAUSED_FLAG,
+  KIMI_REVIEW_NORMAL_FLAG,
+  KIMI_REVIEW_PAUSED_FLAG,
+  resolveStatePath,
+} from "../lib/agents-home"
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
 import { companionLog } from "../lib/log"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
@@ -30,11 +36,11 @@ export { retiredPark } from "./brain-pr-park"
 //   not_approved (409):
 //     - low tier (allowlisted low files): 0 reviews required (any CHANGES still blocks)
 //     - normal tier (non-client): Gemini (or historical Codex) VERDICT: APPROVE
-//       stamped with the current head sha (or Claude instead when
-//       ~/.claude/state/claude-review-normal exists and reviews aren't paused)
-//     - high tier, unmarked PRs, and client-origin PRs: BOTH Claude AND Gemini
+//       stamped with the current head sha (or primary Auto-review / Kimi instead when
+//       claude-review-normal exists and neither kimi-review-paused nor claude-review-paused is set)
+//     - high tier, unmarked PRs, and client-origin PRs: BOTH primary (Auto-review / Kimi) AND Gemini
 //       (or Codex) VERDICT: APPROVE stamped with the current head sha
-//     - any VERDICT: CHANGES from Claude/Gemini/Codex on the head or GitHub
+//     - any VERDICT: CHANGES from Auto-review/Kimi/Gemini/Codex on the head or GitHub
 //       CHANGES_REQUESTED always blocks merge
 //   base read again (409 base_moved / gate_unavailable): the gate's reads are behind all of the above
 //   caller still there (409 client_gone): nobody would hear the answer, so nothing merges
@@ -45,12 +51,15 @@ export { retiredPark } from "./brain-pr-park"
 export const PR_MERGE_ACTION = "brain:pr-merge"
 const REASON_MAX = 300
 
-const CLAUDE_HEADING = /^\s*🤖 \*\*Auto-review\*\*/u
+const AUTO_REVIEW_HEADING = /^\s*🤖 \*\*Auto-review\*\*/u
 // Pinned, from the first character: a quote (`>`) or code indent never counts as the heading.
+const KIMI_HEADING = /^🌙️? \*\*Kimi review\*\* \(kimi\b/u
 const GEMINI_HEADING = /^♊️? \*\*Gemini review\*\* \(agy\b/u
 // TODO(gemini-cutover): drop once no open PR is waiting on a Codex review; until then a Codex
 // verdict on the current head stands in for the second reviewer.
 const CODEX_HEADING = /^\s*🧠 \*\*Codex review\*\*/u
+const isPrimaryReviewHeading = (body: string): boolean =>
+  AUTO_REVIEW_HEADING.test(body) || KIMI_HEADING.test(body)
 /** Files the marker's low tier may cover here: a comment is writable by any agent, so the server checks. Narrower than the shepherd's rule: agent instructions (.md) need a review. */
 const LOW_FILE = /^docs\/.+\.md$|^README\.md$|\.test\.ts$|^architecture\.(json|md)$/
 const LOW_FILE_LIMIT = 100
@@ -72,6 +81,8 @@ interface PrMergeDeps {
   event(text: string): void
   gate: MergeGateFn
   pausedFlag?: string
+  kimiPausedFlag?: string
+  kimiNormalFlag?: string
   claudeNormalFlag?: string
   humanApproved?(pr: number, repo: string): boolean
 }
@@ -198,24 +209,30 @@ function notGreen(v: PrView): string[] {
 }
 
 /** Why the review cascade has not approved this head (empty = approved). */
-function notApproved(v: PrView, claudeNormal = false, clientOrigin = false): string[] {
+function notApproved(v: PrView, claudeNormal = false, clientOrigin = false, kimiPaused = false): string[] {
   const out: string[] = []
   const login = v.author?.login
   if (!login || !v.headRefOid) return ["no PR author or head sha"]
   const head = v.comments.filter((c) => c.author?.login === login && String(c.body ?? "").includes(reviewedSha(v.headRefOid))).map((c) => String(c.body))
-  const claude = head.filter((b) => CLAUDE_HEADING.test(b))
+  const primary = head.filter(isPrimaryReviewHeading)
   const second = head.filter((b) => GEMINI_HEADING.test(b) || CODEX_HEADING.test(b))
-  if ([...claude, ...second].some((b) => /VERDICT:\s*CHANGES/i.test(b))) out.push("CHANGES on this head")
+  if ([...primary, ...second].some((b) => /VERDICT:\s*CHANGES/i.test(b))) out.push("CHANGES on this head")
   if (v.reviewDecision === "CHANGES_REQUESTED") out.push("GitHub review CHANGES_REQUESTED")
   // The shepherd's newest tier marker (claude-config PR 230); no marker counts as high.
   const tier = v.comments.filter((c) => c.author?.login === login).map((c) => /<!-- review-tier: (\w+) -->/.exec(String(c.body))?.[1]).filter(Boolean).at(-1)
   if (tier === "low" && v.files.length > 0 && v.files.length < LOW_FILE_LIMIT && v.files.every((f) => LOW_FILE.test(String(f.path)))) return out
-  // Normal non-client PRs require Gemini (or historical Codex) APPROVE by default; ~/.claude/state/claude-review-normal
-  // opts back into Claude-only normal-tier review (unless paused). High, unmarked, and client-origin PRs require both.
-  const normalClaudeOnly = claudeNormal && tier === "normal" && !clientOrigin
+  // Normal non-client PRs require Gemini (or historical Codex) APPROVE by default; claude-review-normal
+  // opts back into primary-only normal-tier review (unless paused). High, unmarked, and client-origin PRs require both.
+  const normalPrimaryOnly = claudeNormal && tier === "normal" && !clientOrigin
   const normalGeminiOnly = !claudeNormal && tier === "normal" && !clientOrigin
-  if (!normalGeminiOnly && !claude.some((b) => /VERDICT:\s*APPROVE/i.test(b))) out.push("no Claude APPROVE on this head")
-  if (!normalClaudeOnly && !second.some((b) => /VERDICT:\s*APPROVE/i.test(b))) out.push("no Gemini (or Codex) APPROVE on this head")
+  if (!normalGeminiOnly && !primary.some((b) => /VERDICT:\s*APPROVE/i.test(b))) {
+    out.push(
+      kimiPaused
+        ? `no Auto-review / Kimi APPROVE on this head (${KIMI_REVIEW_PAUSED_FLAG})`
+        : "no Auto-review / Kimi APPROVE on this head",
+    )
+  }
+  if (!normalPrimaryOnly && !second.some((b) => /VERDICT:\s*APPROVE/i.test(b))) out.push("no Gemini (or Codex) APPROVE on this head")
   return out
 }
 
@@ -276,9 +293,12 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   const red = notGreen(v)
   if (red.length) return fail(409, "not_green", { reasons: red })
   if (!humanApproved) {
-    const claudePaused = existsSync(fullDeps.pausedFlag ?? resolveStatePath("claude-review-paused"))
-    const claudeNormal = !claudePaused && existsSync(fullDeps.claudeNormalFlag ?? resolveStatePath("claude-review-normal"))
-    const unapproved = notApproved(v, claudeNormal, park.clientOrigin)
+    const kimiPaused = existsSync(fullDeps.kimiPausedFlag ?? resolveStatePath(KIMI_REVIEW_PAUSED_FLAG))
+    const claudePaused = existsSync(fullDeps.pausedFlag ?? resolveStatePath(CLAUDE_REVIEW_PAUSED_FLAG))
+    const kimiNormal = !kimiPaused && existsSync(fullDeps.kimiNormalFlag ?? resolveStatePath(KIMI_REVIEW_NORMAL_FLAG))
+    const claudeNormal =
+      kimiNormal || (!kimiPaused && !claudePaused && existsSync(fullDeps.claudeNormalFlag ?? resolveStatePath(CLAUDE_REVIEW_NORMAL_FLAG)))
+    const unapproved = notApproved(v, claudeNormal, park.clientOrigin, kimiPaused)
     if (unapproved.length) return fail(409, "not_approved", { reasons: unapproved, head: v.headRefOid })
   }
   // The head has --match-head-commit behind it. The base has only this read, so no answer means no merge.

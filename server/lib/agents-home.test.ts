@@ -7,9 +7,13 @@ process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-agents-hom
 
 import { computeReviewState } from "./a2ui-pr-state"
 import {
+  CLAUDE_REVIEW_NORMAL_FLAG,
+  CLAUDE_REVIEW_PAUSED_FLAG,
+  KIMI_REVIEW_PAUSED_FLAG,
   agentProfilesDir,
   configRepoCheckoutDir,
   formatHomePath,
+  hasStateFlag,
   resolveAgentsHome,
   resolveLegacyStateReadPath,
   resolveStatePath,
@@ -116,8 +120,14 @@ describe("agents-home shared resolver & consumers", () => {
         join(agents, "tools", "repo-map.ts"),
         join(agents, "tools", "dispatch-run.ts"),
       ])
-      expect(resolveStatePath("claude-review-normal", env, home)).toBe(join(agents, "state", "claude-review-normal"))
-      expect(resolveStatePath("claude-review-paused", env, home)).toBe(join(agents, "state", "claude-review-paused"))
+      expect(resolveStatePath(CLAUDE_REVIEW_NORMAL_FLAG, env, home)).toBe(join(agents, "state", "claude-review-normal"))
+      expect(resolveStatePath(CLAUDE_REVIEW_PAUSED_FLAG, env, home)).toBe(join(agents, "state", "claude-review-paused"))
+      expect(resolveStatePath(KIMI_REVIEW_PAUSED_FLAG, env, home)).toBe(join(agents, "state", "kimi-review-paused"))
+      expect(hasStateFlag(CLAUDE_REVIEW_NORMAL_FLAG, env, home)).toBe(true)
+      expect(hasStateFlag(KIMI_REVIEW_PAUSED_FLAG, env, home)).toBe(false)
+      writeFileSync(join(agents, "state", "kimi-review-paused"), "")
+      expect(hasStateFlag(KIMI_REVIEW_PAUSED_FLAG, env, home)).toBe(true)
+      rmSync(join(agents, "state", "kimi-review-paused"))
       expect(workerStateFile(home, env)).toBe(join(agents, "state", "companion-worker-tasks.json"))
       expect(workerReceiptFile(home, env)).toBe(join(agents, "state", "companion-worker-receipts.json"))
       expect(deliveredReceiptsFile(home, env)).toBe(join(agents, "state", "companion-worker-receipts-delivered.json"))
@@ -210,6 +220,7 @@ describe("agents-home shared resolver & consumers", () => {
       writeFileSync(join(claude, "rules", "legacy-rule.md"), `# Legacy Rule\nStay strict.`)
       writeFileSync(join(claude, "tools", "gmail.py"), "# legacy gmail\n")
       writeFileSync(join(claude, "state", "claude-review-paused"), "")
+      writeFileSync(join(claude, "state", "kimi-review-paused"), "")
 
       const env = { HOME: home }
       // Root, config checkout, tools, rules, and state fall back to ~/.claude while cutover hasn't run
@@ -221,11 +232,15 @@ describe("agents-home shared resolver & consumers", () => {
       expect(formatHomePath(claude, home)).toBe("~/.claude")
       expect(resolveToolPath("gmail.py", env, home)).toBe(join(claude, "tools", "gmail.py"))
       expect(resolveStatePath("claude-review-paused", env, home)).toBe(join(claude, "state", "claude-review-paused"))
+      expect(resolveStatePath("kimi-review-paused", env, home)).toBe(join(claude, "state", "kimi-review-paused"))
+      expect(hasStateFlag("kimi-review-paused", env, home)).toBe(true)
 
       // ~/.agents/state takes precedence over ~/.claude/state if both exist
       mkdirSync(join(agents, "state"), { recursive: true })
       writeFileSync(join(agents, "state", "claude-review-paused"), "agents")
+      writeFileSync(join(agents, "state", "kimi-review-paused"), "agents")
       expect(resolveStatePath("claude-review-paused", env, home)).toBe(join(agents, "state", "claude-review-paused"))
+      expect(resolveStatePath("kimi-review-paused", env, home)).toBe(join(agents, "state", "kimi-review-paused"))
 
       // Skills already resolve from ~/.agents/skills (following symlinks) and backfill un-symlinked ~/.claude skills
       expect(skillsDir(env, home)).toBe(join(agents, "skills"))
@@ -294,6 +309,7 @@ describe("agents-home shared resolver & consumers", () => {
       mkdirSync(join(claude, "tools"), { recursive: true })
       writeFileSync(join(claude, "skills", "legacy-only", "SKILL.md"), `---\nname: legacy-only\ndescription: Legacy.\n---\n\n# Legacy`)
       writeFileSync(join(claude, "state", "claude-review-paused"), "legacy")
+      writeFileSync(join(claude, "state", "kimi-review-paused"), "legacy")
       writeFileSync(join(claude, "tools", "gmail.py"), "# legacy\n")
 
       const env = { HOME: home, AGENTS_HOME: `  ${custom}  ` }
@@ -305,6 +321,8 @@ describe("agents-home shared resolver & consumers", () => {
       expect(stateDir(env, home)).toBe(join(custom, "state"))
       expect(agentProfilesDir(env, home)).toBe(join(custom, "agents"))
       expect(resolveStatePath("claude-review-paused", env, home)).toBe(join(custom, "state", "claude-review-paused"))
+      expect(resolveStatePath("kimi-review-paused", env, home)).toBe(join(custom, "state", "kimi-review-paused"))
+      expect(hasStateFlag("kimi-review-paused", env, home)).toBe(false)
       expect(resolveToolPath("gmail.py", env, home)).toBe(join(custom, "tools", "gmail.py"))
 
       const skills = loadSkillManifests(defaultSkillsDir(env, home))
