@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
@@ -24,7 +24,13 @@ const OLD = "0000000000000000000000000000000000000000"
 const BOT = "jaubut"
 const TASK = `INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES ('abcd1234-0000', 'jeremie', '${URL}');`
 
-const HEADING = { claude: "🤖 **Auto-review** (sonnet)", gemini: "♊ **Gemini review** (agy gemini-3-pro)", codex: "🧠 **Codex review** (sonnet)" }
+const HEADING = {
+  claude: "🤖 **Auto-review** (sonnet)",
+  autoKimi: "🤖 **Auto-review** (kimi k2.5, pr-agent)",
+  kimi: "🌙 **Kimi review** (kimi k2.5, pr-agent)",
+  gemini: "♊ **Gemini review** (agy gemini-3-pro)",
+  codex: "🧠 **Codex review** (sonnet)",
+}
 const review = (who: keyof typeof HEADING, verdict: "APPROVE" | "CHANGES", sha = SHA, login = BOT) => ({
   author: { login },
   body: `${HEADING[who]}\n\nLooks fine.\n\nVERDICT: ${verdict} <!-- reviewed-sha: ${sha} -->`,
@@ -73,6 +79,8 @@ function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: b
     deps: {
       gh, exec, event: (t: string) => events.push(t), gate,
       pausedFlag: join(flagDir, "claude-review-paused"),
+      kimiPausedFlag: join(flagDir, "kimi-review-paused"),
+      kimiNormalFlag: join(flagDir, "kimi-review-normal"),
       claudeNormalFlag: join(flagDir, "claude-review-normal"),
     },
   }
@@ -159,13 +167,20 @@ describe("bin/pr-merge gate: refusals", () => {
     const dir = mkdtempSync(join(tmpdir(), "cc-prmerge-flag-"))
     const normalFlag = join(dir, "claude-review-normal")
     const pausedFlag = join(dir, "claude-review-paused")
+    const kimiPausedFlag = join(dir, "kimi-review-paused")
     const absent = join(dir, "never-created")
     writeFileSync(normalFlag, "")
     writeFileSync(pausedFlag, "")
+    writeFileSync(kimiPausedFlag, "")
     const CLIENT_TASK = `INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES ('abcd1234-0000', 'client', '${URL}');`
-    const run = async (pr: Record<string, unknown>, opts: { paused?: string; normal?: string } = {}, seed = TASK) => {
+    const run = async (pr: Record<string, unknown>, opts: { paused?: string; kimiPaused?: string; normal?: string } = {}, seed = TASK) => {
       const w = world(pr, seed)
-      const out = await mergeAgentPr(input, { ...w.deps, pausedFlag: opts.paused ?? absent, claudeNormalFlag: opts.normal ?? absent })
+      const out = await mergeAgentPr(input, {
+        ...w.deps,
+        pausedFlag: opts.paused ?? absent,
+        kimiPausedFlag: opts.kimiPaused ?? absent,
+        claudeNormalFlag: opts.normal ?? absent,
+      })
       return { out, merged: merges(w.calls).length }
     }
     const geminiOnly = (...extra: unknown[]) => green({ comments: [tier("normal"), review("gemini", "APPROVE"), ...extra] })
@@ -219,6 +234,100 @@ describe("bin/pr-merge gate: refusals", () => {
     test("low marker on code still needs both regardless of flags", async () => {
       notApproved(await run(green({ files: [{ path: "server/lib/a.ts" }], comments: [tier("low"), review("gemini", "APPROVE")] })))
       notApproved(await run(green({ files: [{ path: "server/lib/a.ts" }], comments: [tier("low"), review("claude", "APPROVE")] }), { normal: normalFlag }))
+    })
+
+    test("Kimi primary review (🤖 Auto-review (kimi ...) and 🌙 Kimi review (kimi ...)) + Gemini merges even when legacy claude-review-paused exists on disk", async () => {
+      const tempHome = mkdtempSync(join(tmpdir(), "cc-prmerge-kimi-home-"))
+      const prevHome = process.env.HOME
+      const prevAgentsHome = process.env.AGENTS_HOME
+      try {
+        mkdirSync(join(tempHome, ".agents", ".git"), { recursive: true })
+        mkdirSync(join(tempHome, ".agents", "state"), { recursive: true })
+        mkdirSync(join(tempHome, ".claude", "state"), { recursive: true })
+        writeFileSync(join(tempHome, ".agents", "state", "claude-review-paused"), "")
+        writeFileSync(join(tempHome, ".claude", "state", "claude-review-paused"), "")
+        process.env.HOME = tempHome
+        delete process.env.AGENTS_HOME
+
+        for (const primary of ["claude", "autoKimi", "kimi"] as const) {
+          const bothComments = [review(primary, "APPROVE"), review("gemini", "APPROVE")]
+          // Default resolveStatePath path (legacy claude-review-paused on disk, no explicit flag overrides)
+          const wHost = world(green({ comments: bothComments }))
+          const hostDeps = { gh: wHost.deps.gh, exec: wHost.deps.exec, event: wHost.deps.event, gate: wHost.deps.gate }
+          expect((await mergeAgentPr(input, hostDeps)).status).toBe(200)
+
+          // Explicit pausedFlag + normalFlag + client-origin combinations
+          expect((await run(green({ comments: bothComments }), { paused: pausedFlag })).out.status).toBe(200)
+          expect((await run(green({ comments: bothComments }), { paused: pausedFlag, normal: normalFlag })).out.status).toBe(200)
+          expect((await run(green({ comments: [tier("normal"), ...bothComments] }), { paused: pausedFlag, normal: normalFlag }, CLIENT_TASK)).out.status).toBe(200)
+        }
+
+        // kimi-review-normal is NOT blocked by legacy claude-review-paused on disk, only by kimi-review-paused
+        writeFileSync(join(tempHome, ".agents", "state", "kimi-review-normal"), "")
+        const wKimiNormal = world(green({ comments: [tier("normal"), review("kimi", "APPROVE")] }))
+        expect((await mergeAgentPr(input, { gh: wKimiNormal.deps.gh, exec: wKimiNormal.deps.exec, event: wKimiNormal.deps.event, gate: wKimiNormal.deps.gate })).status).toBe(200)
+        rmSync(join(tempHome, ".agents", "state", "kimi-review-normal"))
+
+        // Unpaused claude-review-normal also accepts 🌙 Kimi review and 🤖 Auto-review (kimi ...) on normal tier
+        expect((await run(green({ comments: [tier("normal"), review("kimi", "APPROVE")] }), { normal: normalFlag })).out.status).toBe(200)
+        expect((await run(green({ comments: [tier("normal"), review("autoKimi", "APPROVE")] }), { normal: normalFlag })).out.status).toBe(200)
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME
+        else process.env.HOME = prevHome
+        if (prevAgentsHome === undefined) delete process.env.AGENTS_HOME
+        else process.env.AGENTS_HOME = prevAgentsHome
+        rmSync(tempHome, { recursive: true, force: true })
+      }
+    })
+
+    test("kimi-review-paused is resolved via resolveStatePath, overrides claude-review-normal, and surfaces in merge-gate diagnostics", async () => {
+      const tempHome = mkdtempSync(join(tmpdir(), "cc-prmerge-kimipaused-"))
+      const prevHome = process.env.HOME
+      const prevAgentsHome = process.env.AGENTS_HOME
+      try {
+        mkdirSync(join(tempHome, ".agents", ".git"), { recursive: true })
+        mkdirSync(join(tempHome, ".agents", "state"), { recursive: true })
+        process.env.HOME = tempHome
+        delete process.env.AGENTS_HOME
+
+        // Legacy claude-review-paused alone does NOT report kimi-review-paused in diagnostics
+        writeFileSync(join(tempHome, ".agents", "state", "claude-review-paused"), "")
+        const wLegacy = world(green({ comments: [review("gemini", "APPROVE")] }))
+        const legacyOut = await mergeAgentPr(input, { gh: wLegacy.deps.gh, exec: wLegacy.deps.exec, event: wLegacy.deps.event, gate: wLegacy.deps.gate })
+        expect([legacyOut.status, legacyOut.body.error]).toEqual([409, "not_approved"])
+        expect((legacyOut.body.reasons as string[]).join(" ")).not.toContain("kimi-review-paused")
+
+        // When kimi-review-paused exists on disk, missing primary review reports kimi-review-paused in reasons
+        const kimiPausedPath = join(tempHome, ".agents", "state", "kimi-review-paused")
+        writeFileSync(kimiPausedPath, "")
+        const wKimiPaused = world(green({ comments: [review("gemini", "APPROVE")] }))
+        const pausedOut = await mergeAgentPr(input, { gh: wKimiPaused.deps.gh, exec: wKimiPaused.deps.exec, event: wKimiPaused.deps.event, gate: wKimiPaused.deps.gate })
+        expect([pausedOut.status, pausedOut.body.error]).toEqual([409, "not_approved"])
+        expect((pausedOut.body.reasons as string[]).some((r) => r.includes("kimi-review-paused"))).toBe(true)
+
+        // kimi-review-paused also overrides claude-review-normal on normal tier (Gemini-only merges, Kimi-only refuses)
+        writeFileSync(join(tempHome, ".agents", "state", "claude-review-normal"), "")
+        const wNormalGem = world(geminiOnly())
+        expect((await mergeAgentPr(input, { gh: wNormalGem.deps.gh, exec: wNormalGem.deps.exec, event: wNormalGem.deps.event, gate: wNormalGem.deps.gate })).status).toBe(200)
+        const wNormalKimi = world(green({ comments: [tier("normal"), review("kimi", "APPROVE")] }))
+        const normalKimiOut = await mergeAgentPr(input, { gh: wNormalKimi.deps.gh, exec: wNormalKimi.deps.exec, event: wNormalKimi.deps.event, gate: wNormalKimi.deps.gate })
+        expect([normalKimiOut.status, normalKimiOut.body.error]).toEqual([409, "not_approved"])
+
+        // Even if kimi-review-paused exists, an already-stamped Kimi + Gemini APPROVE on the current head still merges
+        const wBoth = world(green({ comments: [review("kimi", "APPROVE"), review("gemini", "APPROVE")] }))
+        expect((await mergeAgentPr(input, { gh: wBoth.deps.gh, exec: wBoth.deps.exec, event: wBoth.deps.event, gate: wBoth.deps.gate })).status).toBe(200)
+
+        // Explicit kimiPausedFlag injection also surfaces kimi-review-paused in diagnostics
+        const injected = await run(green({ comments: [review("gemini", "APPROVE")] }), { kimiPaused: kimiPausedFlag })
+        notApproved(injected)
+        expect((injected.out.body.reasons as string[]).some((r) => r.includes("kimi-review-paused"))).toBe(true)
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME
+        else process.env.HOME = prevHome
+        if (prevAgentsHome === undefined) delete process.env.AGENTS_HOME
+        else process.env.AGENTS_HOME = prevAgentsHome
+        rmSync(tempHome, { recursive: true, force: true })
+      }
     })
   })
 
@@ -312,6 +421,18 @@ describe("bin/pr-merge gate: refusals", () => {
     ["a quoted heading mid-comment", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `note: 🧠 **Codex review** VERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }] }],
     ["GitHub CHANGES_REQUESTED", { reviewDecision: "CHANGES_REQUESTED" }],
     ["Codex skipped (Claude APPROVE only, a skip note from Codex)", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `🧠 **Codex review** skipped: quota\n<!-- reviewed-sha: ${SHA} -->` }] }],
+    ["Kimi only (missing Gemini)", { comments: [review("kimi", "APPROVE")] }],
+    ["Kimi CHANGES on low tier", { files: docsOnly, comments: [tier("low"), review("kimi", "CHANGES")] }],
+    ["Kimi CHANGES beside Gemini APPROVE on normal tier", { comments: [tier("normal"), review("gemini", "APPROVE"), review("kimi", "CHANGES")] }],
+    ["Kimi CHANGES beside Kimi + Gemini APPROVEs", { comments: [review("kimi", "APPROVE"), review("gemini", "APPROVE"), review("kimi", "CHANGES")] }],
+    ["a quoted Kimi heading mid-comment", { comments: [{ author: { login: BOT }, body: `note: 🌙 **Kimi review** (kimi) VERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
+    ["a blockquoted Kimi heading", { comments: [{ author: { login: BOT }, body: `> 🌙 **Kimi review** (kimi k2.5)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
+    ["a code-indented Kimi heading", { comments: [{ author: { login: BOT }, body: `    🌙 **Kimi review** (kimi k2.5)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
+    ["a non-word-boundary Kimi engine tag", { comments: [{ author: { login: BOT }, body: `🌙 **Kimi review** (kimono)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
+    ["a Kimi heading missing (kimi tag", { comments: [{ author: { login: BOT }, body: `🌙 **Kimi review**\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
+    ["Kimi approval of an older head", { comments: [review("kimi", "APPROVE", OLD), review("gemini", "APPROVE")] }],
+    ["unstamped Kimi APPROVE", { comments: [{ author: { login: BOT }, body: "🌙 **Kimi review** (kimi)\nVERDICT: APPROVE" }, review("gemini", "APPROVE")] }],
+    ["Kimi approval posted by someone else", { comments: [review("kimi", "APPROVE", SHA, "mallory"), review("gemini", "APPROVE")] }],
   ]
   // TODO(gemini-cutover): drop with CODEX_HEADING in brain-pr-merge.ts.
   test("transition: Claude + a Codex APPROVE on the head still merges", async () => {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01",
+  "generatedAt": "2026-12-03",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -220,7 +220,7 @@
         },
         {
           "path": "lib/a2ui-pr-state.ts",
-          "lines": 156,
+          "lines": 170,
           "kind": "lib",
           "exports": [
             "GhCheck",
@@ -443,7 +443,7 @@
         },
         {
           "path": "lib/agents-home.ts",
-          "lines": 151,
+          "lines": 161,
           "kind": "lib",
           "exports": [
             "AgentsEnv",
@@ -456,7 +456,12 @@
             "stateDir",
             "agentProfilesDir",
             "resolveToolPath",
+            "KIMI_REVIEW_PAUSED_FLAG",
+            "KIMI_REVIEW_NORMAL_FLAG",
+            "CLAUDE_REVIEW_PAUSED_FLAG",
+            "CLAUDE_REVIEW_NORMAL_FLAG",
             "resolveStatePath",
+            "hasStateFlag",
             "resolveWritableStatePath",
             "resolveLegacyStateReadPath",
             "formatHomePath"
@@ -10258,7 +10263,7 @@
         },
         {
           "path": "wiring/brain-pr-merge.ts",
-          "lines": 320,
+          "lines": 340,
           "kind": "lib",
           "exports": [
             "PR_MERGE_ACTION",
@@ -12935,6 +12940,34 @@
           "callers": [
             "lib/a2ui-macros.ts",
             "lib/a2ui.ts"
+          ]
+        },
+        "CLAUDE_REVIEW_NORMAL_FLAG": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/a2ui-pr-state.ts",
+            "wiring/brain-pr-merge.ts"
+          ]
+        },
+        "CLAUDE_REVIEW_PAUSED_FLAG": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/a2ui-pr-state.ts",
+            "wiring/brain-pr-merge.ts"
+          ]
+        },
+        "KIMI_REVIEW_NORMAL_FLAG": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/a2ui-pr-state.ts",
+            "wiring/brain-pr-merge.ts"
+          ]
+        },
+        "KIMI_REVIEW_PAUSED_FLAG": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/a2ui-pr-state.ts",
+            "wiring/brain-pr-merge.ts"
           ]
         },
         "resolveStatePath": {

@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -394,6 +394,116 @@ describe("PrGateCard hydration & computeReviewState tier rules", () => {
       const ccs = (closedSurface.messages[0] as { createSurface: { components: Array<{ id: string; label?: string; disabled?: boolean }> } }).createSurface
       expect(ccs.components.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Merge PR", disabled: true })
       expect(ccs.components.find((c) => c.id === "close_btn")).toMatchObject({ label: "Closed", disabled: true })
+    }
+  })
+
+  test("accepts 🤖 Auto-review (kimi ...) and ^🌙 Kimi review (kimi\\b headings and reports approved even when legacy claude-review-paused exists on disk", async () => {
+    const sha = "cafebabe7654321"
+    const tempHome = mkdtempSync(join(tmpdir(), "cc-a2ui-kimi-home-"))
+    const prevHome = process.env.HOME
+    const prevAgentsHome = process.env.AGENTS_HOME
+    try {
+      mkdirSync(join(tempHome, ".agents", ".git"), { recursive: true })
+      mkdirSync(join(tempHome, ".agents", "state"), { recursive: true })
+      mkdirSync(join(tempHome, ".claude", "state"), { recursive: true })
+      writeFileSync(join(tempHome, ".agents", "state", "claude-review-paused"), "")
+      writeFileSync(join(tempHome, ".claude", "state", "claude-review-paused"), "")
+      process.env.HOME = tempHome
+      delete process.env.AGENTS_HOME
+
+      const autoKimiApprove = {
+        author: { login: "jaubut" },
+        body: `🤖 **Auto-review** (kimi k2.5, pr-agent)\n<!-- reviewed-sha: ${sha} -->\nVERDICT: APPROVE`,
+      }
+      const kimiApprove = {
+        author: { login: "jaubut" },
+        body: `🌙 **Kimi review** (kimi k2.5, pr-agent) <!-- reviewed-sha: ${sha} -->\n\nVERDICT: APPROVE`,
+      }
+      const kimiChanges = {
+        author: { login: "jaubut" },
+        body: `🌙 **Kimi review** (kimi)\n<!-- reviewed-sha: ${sha} -->\nVERDICT: CHANGES`,
+      }
+      const geminiApprove = {
+        author: { login: "jaubut" },
+        body: `♊ **Gemini review** (agy gemini-4-carbon-high, pr-agent) <!-- reviewed-sha: ${sha} -->\n\nVERDICT: APPROVE`,
+      }
+      const normalMarker = { author: { login: "jaubut" }, body: "<!-- review-tier: normal -->" }
+      const lowMarker = { author: { login: "jaubut" }, body: "<!-- review-tier: low -->" }
+
+      // Primary + Gemini APPROVE reports approved even with legacy claude-review-paused on disk
+      expect(computeReviewState([autoKimiApprove, geminiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("approved")
+      expect(computeReviewState([kimiApprove, geminiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("approved")
+      expect(computeReviewState([normalMarker, kimiApprove, geminiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }], { clientOrigin: true })).toBe("approved")
+
+      // Hydrated PR Gate card also reports reviewState: "approved" with 🌙 Kimi review + Gemini while claude-review-paused is on disk
+      const hydrated = await hydratePrGateData(
+        { repo: "jaubut/claude-companion", pr: 499 },
+        async () => ({
+          code: 0,
+          stderr: "",
+          stdout: JSON.stringify({
+            state: "OPEN",
+            isDraft: false,
+            headRefName: "dispatch/0a5c0a47",
+            headRefOid: sha,
+            baseRefName: "main",
+            mergeable: "MERGEABLE",
+            mergeStateStatus: "CLEAN",
+            reviewDecision: "",
+            url: "https://github.com/jaubut/claude-companion/pull/499",
+            title: "feat: swap Auto-review to Kimi CLI",
+            author: { login: "jaubut" },
+            labels: [],
+            statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "test" }],
+            comments: [kimiApprove, geminiApprove],
+            files: [{ path: "server/lib/a2ui-pr-state.ts" }],
+          }),
+        }),
+      )
+      expect(hydrated.ok).toBe(true)
+      if (hydrated.ok) expect(hydrated.pr.reviewState).toBe("approved")
+
+      // Kimi VERDICT: CHANGES vetoes low, normal, and high tiers
+      expect(computeReviewState([lowMarker, kimiChanges], sha, "", "jaubut", [{ path: "docs/plan.md" }])).toBe("changes_requested")
+      expect(computeReviewState([normalMarker, geminiApprove, kimiChanges], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("changes_requested")
+      expect(computeReviewState([kimiApprove, geminiApprove, kimiChanges], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("changes_requested")
+
+      // Quoted, indented, non-word-boundary, unstamped, stale-sha, or foreign-author Kimi headings stay pending
+      for (const forged of [
+        { author: { login: "jaubut" }, body: `> 🌙 **Kimi review** (kimi)\n<!-- reviewed-sha: ${sha} -->\nVERDICT: APPROVE` },
+        { author: { login: "jaubut" }, body: `    🌙 **Kimi review** (kimi)\n<!-- reviewed-sha: ${sha} -->\nVERDICT: APPROVE` },
+        { author: { login: "jaubut" }, body: `note: 🌙 **Kimi review** (kimi) <!-- reviewed-sha: ${sha} -->\nVERDICT: APPROVE` },
+        { author: { login: "jaubut" }, body: `🌙 **Kimi review** (kimono)\n<!-- reviewed-sha: ${sha} -->\nVERDICT: APPROVE` },
+        { author: { login: "jaubut" }, body: `🌙 **Kimi review**\n<!-- reviewed-sha: ${sha} -->\nVERDICT: APPROVE` },
+        { author: { login: "jaubut" }, body: "🌙 **Kimi review** (kimi)\nVERDICT: APPROVE" },
+        { author: { login: "jaubut" }, body: "🌙 **Kimi review** (kimi)\n<!-- reviewed-sha: 0000000 -->\nVERDICT: APPROVE" },
+        { author: { login: "impostor" }, body: kimiApprove.body },
+      ]) {
+        expect(computeReviewState([forged, geminiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("pending")
+      }
+
+      // kimi-review-normal is honored even when legacy claude-review-paused exists on disk
+      writeFileSync(join(tempHome, ".agents", "state", "kimi-review-normal"), "")
+      expect(computeReviewState([normalMarker, kimiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("approved")
+      rmSync(join(tempHome, ".agents", "state", "kimi-review-normal"), { force: true })
+
+      // claudeNormal opt-back accepts 🌙 Kimi review on normal tier unless kimi-review-paused is set
+      rmSync(join(tempHome, ".agents", "state", "claude-review-paused"), { force: true })
+      rmSync(join(tempHome, ".claude", "state", "claude-review-paused"), { force: true })
+      writeFileSync(join(tempHome, ".agents", "state", "claude-review-normal"), "")
+      expect(computeReviewState([normalMarker, kimiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("approved")
+
+      // kimi-review-paused overrides claude-review-normal on normal tier, while Kimi + Gemini APPROVE still approves
+      writeFileSync(join(tempHome, ".agents", "state", "kimi-review-paused"), "")
+      expect(computeReviewState([normalMarker, kimiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("pending")
+      expect(computeReviewState([normalMarker, geminiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("approved")
+      expect(computeReviewState([kimiApprove, geminiApprove], sha, "", "jaubut", [{ path: "server/a.ts" }])).toBe("approved")
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME
+      else process.env.HOME = prevHome
+      if (prevAgentsHome === undefined) delete process.env.AGENTS_HOME
+      else process.env.AGENTS_HOME = prevAgentsHome
+      rmSync(tempHome, { recursive: true, force: true })
     }
   })
 })
