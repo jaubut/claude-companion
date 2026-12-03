@@ -20,7 +20,7 @@ claude_pid() {
     [ -z "$pid" ] || [ "$pid" -le 1 ] && break
     comm=$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ' || true)
     case "$comm" in
-      *claude*) echo "$pid"; return 0 ;;
+      *claude*|*codex*|*gemini*|*agy*) echo "$pid"; return 0 ;;
     esac
     pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)
   done

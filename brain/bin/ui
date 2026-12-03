@@ -7,7 +7,7 @@
 #   bin/ui custom --json <a2ui-v1-json> [--text "<summary>"]
 #
 # Auth is the caller's identity: loopback only, X-Companion-Task-Id: brain and
-# the pid of the calling claude/codex/gemini process (walked up the parent chain).
+# the pid of the calling claude/codex/gemini/agy process (walked up the parent chain).
 set -euo pipefail
 
 SUB="${1:-}"
@@ -81,7 +81,7 @@ claude_pid() {
     [ -z "$pid" ] || [ "$pid" -le 1 ] && break
     comm=$(ps -o comm= -p "$pid" 2>/dev/null | tr -d ' ' || true)
     case "$comm" in
-      *claude*|*codex*|*gemini*) echo "$pid"; return 0 ;;
+      *claude*|*codex*|*gemini*|*agy*) echo "$pid"; return 0 ;;
     esac
     pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)
   done
