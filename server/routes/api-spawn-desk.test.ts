@@ -6,9 +6,9 @@ import type { SpawnWorkerOpts } from "../lib/worker-spawn"
 import { listSessions } from "../lib/sessions"
 
 // POST /api/spawn-session with COMPANION_DESK_HEADLESS=1: a claude spawn is a
-// desk row (no terminal, no herdr), its seed the first headless turn with
-// --session-id; `seed:"pending"` stays for iOS build 59. Resume of an unknown
-// ended key stays 410. Spawn is faked: no claude runs.
+// desk row (no terminal), its seed the first headless turn with
+// --session-id; `seed:"pending"` stays for iOS build 59. Spawn is faked: no
+// claude runs.
 
 const dir = mkdtempSync(join(tmpdir(), "spawn-desk-"))
 let handleApiRoute: (req: Request, url: URL) => Promise<Response | null>
@@ -66,8 +66,4 @@ test("spawn claude without a seed → idle desk row, nothing runs; bad cwd → 4
   expect(listSessions().find((s) => s.key === r.body.key)?.agentStatus).toBe("idle")
   expect(spawned).toHaveLength(1)
   expect((await post("/api/spawn-session", { cwd: "relative/path", agent: "claude" })).status).toBe(400)
-})
-
-test("resume: an ended key the server does not hold → 410 target_gone", async () => {
-  expect(await post("/api/sessions/resume", { key: "ended:51794d7b-cf0f-4f63-9eaf-7b06cab5047e" })).toEqual({ status: 410, body: { ok: false, error: "target_gone" } })
 })

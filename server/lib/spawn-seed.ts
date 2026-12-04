@@ -1,11 +1,8 @@
-// The optional `seed` of POST /api/spawn-session: a first prompt typed into
-// the fresh session once it is up (Brain ▸ Queue ▸ "Open in a new session"
-// on a blocked card: the task's title, blocker and evidence). Untrusted
+// The optional `seed` of POST /api/spawn-session: a first prompt for the
+// fresh session (Brain ▸ Queue ▸ "Open in a new session" on a blocked card:
+// the task's title, blocker and evidence). Untrusted
 // text: capped and checked at the route, flattened to one control-free line
-// (no newline can submit early, no escape sequence reaches the pane), and
-// delivered only through the inject guards to a REGISTERED agent session —
-// never to a pane that is at a shell. herdr spawns only: the pane id is how
-// the registered session is found.
+// (no newline can submit early, no escape sequence reaches the pane).
 
 import { oneLine } from "./canvas"
 import { type RepoEntry, githubName, hostCan, isDir } from "./live-repo"
@@ -34,37 +31,4 @@ export function checkoutForRepo(repo: string, entries: RepoEntry[], can: (e: Rep
   if (!want) return null
   const hit = entries.find((e) => (githubName(e)?.toLowerCase() === want || e.name?.toLowerCase() === want) && dir(e.path) && can(e))
   return hit?.path ?? null
-}
-
-export interface SeedDeps {
-  /** The registered session in that herdr pane, if any yet. */
-  find: (pane: string) => { key: string } | undefined
-  /** The guarded inject (deliverInject): status + body.error. */
-  inject: (text: string, key: string) => Promise<{ ok: boolean; error?: string }>
-  sleep: (ms: number) => Promise<void>
-  now: () => number
-}
-
-// Refusals that mean "not ready yet" (still starting, a start dialog): wait.
-const RETRY = new Set(["target_gone", "target_idle", "pane_not_ready", "dialog_open", "busy_flow", "pane_too_narrow"])
-
-export const SEED_WAIT_MS = 120_000
-const SEED_EVERY_MS = 2_000
-
-/** Waits for the session, then types the seed once. "sent" | "timeout" | the refusal that ended it. */
-export async function deliverSeed(pane: string, seed: string, deps: SeedDeps, waitMs = SEED_WAIT_MS): Promise<string> {
-  const until = deps.now() + waitMs
-  let last = "timeout"
-  while (deps.now() < until) {
-    const s = deps.find(pane)
-    if (s) {
-      const r = await deps.inject(seed, s.key)
-      if (r.ok) return "sent"
-      last = r.error ?? "unknown"
-      // not_submitted / send failures: typed or half-typed — never type it twice.
-      if (!RETRY.has(last)) return last
-    }
-    await deps.sleep(SEED_EVERY_MS)
-  }
-  return last === "timeout" ? last : `timeout (${last})`
 }

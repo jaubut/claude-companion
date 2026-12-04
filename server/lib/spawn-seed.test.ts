@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { SEED_LABEL, SEED_MAX, checkoutForRepo, deliverSeed, parseSeed } from "./spawn-seed"
+import { SEED_LABEL, SEED_MAX, checkoutForRepo, parseSeed } from "./spawn-seed"
 import type { RepoEntry } from "./live-repo"
 
 describe("parseSeed", () => {
@@ -53,46 +53,3 @@ describe("checkoutForRepo", () => {
   })
 })
 
-describe("deliverSeed", () => {
-  function clock() {
-    let t = 0
-    return { now: () => t, sleep: async (ms: number) => { t += ms } }
-  }
-
-  test("waits for the session in that pane, then types once", async () => {
-    const c = clock()
-    const typed: [string, string][] = []
-    const out = await deliverSeed("p1", "seed", {
-      ...c,
-      find: (p) => (c.now() >= 6_000 && p === "p1" ? { key: "k1" } : undefined),
-      inject: async (t, k) => { typed.push([t, k]); return { ok: true } },
-    })
-    expect(out).toBe("sent")
-    expect(typed).toEqual([["seed", "k1"]])
-  })
-
-  test("not ready yet (start dialog, pane not at its prompt) → retried", async () => {
-    const c = clock()
-    const answers = [{ ok: false, error: "dialog_open" }, { ok: false, error: "pane_not_ready" }, { ok: true }]
-    let calls = 0
-    const out = await deliverSeed("p1", "seed", { ...c, find: () => ({ key: "k" }), inject: async () => answers[calls++]! })
-    expect(out).toBe("sent")
-    expect(calls).toBe(3)
-  })
-
-  test("typed but not submitted → stops, never types it twice", async () => {
-    const c = clock()
-    let calls = 0
-    const out = await deliverSeed("p1", "seed", { ...c, find: () => ({ key: "k" }), inject: async () => { calls++; return { ok: false, error: "not_submitted" } } })
-    expect(out).toBe("not_submitted")
-    expect(calls).toBe(1)
-  })
-
-  test("the session never shows up → timeout, nothing typed", async () => {
-    const c = clock()
-    let calls = 0
-    const out = await deliverSeed("p1", "seed", { ...c, find: () => undefined, inject: async () => { calls++; return { ok: true } } })
-    expect(out).toBe("timeout")
-    expect(calls).toBe(0)
-  })
-})

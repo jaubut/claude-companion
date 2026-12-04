@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { agySummariesDbPath, agyThreadVisible, readRecentAgyConversations } from "./agy-feed"
-import { createEndedStore } from "./ended-sessions"
 import { type ArchivePolicy, archiveReason, archiveStaleSessions } from "./session-archive"
 import { type Session, getSessionByKey, markHeadlessSession, recordSession, removeSessionByKey } from "./sessions"
 import { workerAgentStatus } from "./worker-invocation"
@@ -69,28 +68,17 @@ test("worker status follows its task: only running reads as working", () => {
 })
 
 describe("archiveStaleSessions", () => {
-  test("an ended (interactive) row keeps its day; past it, it leaves", async () => {
-    const ended = createEndedStore({ herdr: { call: async () => ({ pane: { terminal_id: "t" } }) } as never, now: () => NOW - 2 * H })
-    await ended.note({ sessionId: "33333333-3333-3333-3333-333333333333", sidConfirmed: true, agent: "claude", title: "", label: "", cwd: "/w", herdrPane: "w1:p1" }, () => [])
-    expect(ended.list()).toHaveLength(1)
-    archiveStaleSessions(neverDone, POLICY, NOW, ended)
-    expect(ended.list()).toHaveLength(1)
-    archiveStaleSessions(neverDone, POLICY, NOW + 23 * H, ended)
-    expect(ended.list()).toHaveLength(0)
-  })
-
   test("archived rows stay out on a provisional re-record; new activity or a hook brings them back", () => {
     const meta = { cwd: "/tmp/archive-test", agent: "gemini" as const, sessionId: "arch-1", herdrPane: "headless:agy:arch-1", firstSeenAt: NOW - 48 * H, lastActiveAt: NOW - 30 * H }
     const s = recordSession(meta, { provisional: true })!
     keys.push(s.key)
-    const ended = createEndedStore()
-    expect(archiveStaleSessions(neverDone, POLICY, NOW, ended)).toBeGreaterThanOrEqual(1)
+    expect(archiveStaleSessions(neverDone, POLICY, NOW)).toBeGreaterThanOrEqual(1)
     expect(getSessionByKey(s.key)).toBeNull()
 
     expect(recordSession(meta, { provisional: true })).toBeNull() // the discovery tick
     expect(getSessionByKey(s.key)).toBeNull()
     expect(recordSession({ ...meta, lastActiveAt: NOW }, { provisional: true })).not.toBeNull() // agy wrote a new turn
-    archiveStaleSessions(neverDone, { idleMs: 0, doneMs: H }, NOW + 25 * H, ended)
+    archiveStaleSessions(neverDone, { idleMs: 0, doneMs: H }, NOW + 25 * H)
     expect(getSessionByKey(s.key)).toBeNull()
     expect(recordSession({ ...meta }, {})).not.toBeNull() // a hook
   })

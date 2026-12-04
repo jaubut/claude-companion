@@ -42,7 +42,6 @@ import { websocket } from "./ws"
 import { disableAutoSelectFamily } from "./lib/apns"
 import { waitForFirstDiscovery } from "./lib/discover"
 import { getShellSession } from "./lib/shell-sessions"
-import { startEndedSweep } from "./lib/ended-sessions"
 import { listSessions, resolveSession } from "./lib/sessions"
 import { MAX_ATTACHES_PER_KEY, TERMINAL_PATH, parseTerminalSize, shellNetworkRefusal } from "./lib/terminal-bridge"
 import { attachCount } from "./wiring/shell-sessions"
@@ -85,7 +84,6 @@ export function createCompanionServer(port: number) {
   // Before any outbound node:net / http2 connect (APNs, broker): Bun's
   // happy-eyeballs path is a known process crash — see lib/apns.ts.
   disableAutoSelectFamily()
-  startEndedSweep(listSessions)
   replayWorkerPrLinks()
   startDesignStateWatcher()
   // brain-v2: the supervised brain agent runs on the host that opts in (Zettlab).
