@@ -213,7 +213,7 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
-### Change Plan — pr-watch-sweep (2026-12-04)
+### Change Plan — pr-watch-sweep (2026-12-04) — ✅ shipped #404 (79a217f), zettlab deployed 2026-12-04; pr-watch flow live (first self-fired poke 200)
 **Request:** brain-as-flow slice 2 (`~/.agents/flows/brain-flow/DESIGN.md` strangle order): move the stuck-events/green-PR **poll schedule** to the weft `pr-watch` flow; companion keeps the logic, state (cursor/cooldowns/seen), card building and re-verification.
 **Done-when:** no `setInterval` drives stuck-events in the server; `POST /hooks/brain/stuck-sweep` (loopback + `FLOW_INGRESS_KEY` bearer) runs exactly one `tick()`; the `pr-watch` flow pokes it every 60 s; the green-PR 3-min gate stays inside `tick()`; restart replays nothing (cursor still in `brain_kv`).
 **Contracts touched:** NEW endpoint `POST /hooks/brain/stuck-sweep` (additive; sole consumer: the pr-watch flow). Removed export `startStuckEvents` (sole consumer: `companion-server.ts:93`). `createStuckEvents` return loses `start()` (no test uses it — all 17 call `tick()`). No frame/wire changes; `turso_unreachable` untouched.
