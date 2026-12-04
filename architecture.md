@@ -55,6 +55,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/desk-runner.ts` | 417 | lib | 16 | state: let secretsOnce · emits: inject_error |
 | `routes/orchestrator.ts` | 417 | route-host | 3 | routes: 11 |
 | `lib/dispatch-poller.ts` | 413 | lib | 11 | state: ANNOUNCE: Set, PUSH: Set · emits: orchestrator_task, orchestrator_channel, orchestrator_queue, orchestrator |
+| `lib/ops-triage.ts` | 411 | lib | 24 | state: let agyCircuitFailures, let agyCircuitOpenUntil |
 | `routes/capture.ts` | 411 | lib | 7 |  |
 | `lib/command-scrape.ts` | 404 | lib | 16 | state: flows: Map, releasedAt: Map, dirty: Map, let markSeq |
 | `lib/body-investigate.ts` | 402 | lib | 33 |  |
@@ -68,7 +69,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/orchestrator-chat.ts` | 375 | lib | 29 | state: appendedListeners: Set |
 | `lib/worker-stream.hot.ts` | 370 | lib | 10 | state: SUBCOMMAND_TOOLS: Set, NOISE_COMMANDS: Set |
 | `lib/herdr.ts` | 368 | lib | 34 | state: let clientMod, spawnedAgents: Map |
-| `lib/ops-triage.ts` | 365 | lib | 20 |  |
 | `lib/gauge.ts` | 362 | lib | 19 |  |
 | `lib/codex-feed.ts` | 355 | lib | 1 | state: offsets: Map, lineCounts: Map, callsByThread: Map, let timer |
 | `lib/board-url-resolve.ts` | 351 | lib | 14 |  |

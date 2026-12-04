@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import { OPS_TRIAGE_AGY_SETTINGS, parseTriageVerdict, triageOpsEvents } from "./ops-triage"
+import { beforeEach, describe, expect, test } from "bun:test"
+import { OPS_TRIAGE_AGY_SETTINGS, heuristicTriage, parseTriageVerdict, resetOpsTriageCircuit, triageOpsEvents } from "./ops-triage"
 
 describe("parseTriageVerdict", () => {
   test("parses strict JSON and strips markdown code fences", () => {
@@ -26,8 +26,22 @@ describe("parseTriageVerdict", () => {
   })
 })
 
+describe("heuristicTriage", () => {
+  test("escalates on any action pattern, ignores only all-routine batches, escalates when unsure", () => {
+    expect(heuristicTriage([{ id: "e1", text: "PR ready [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] repo — https://github.com/x/y/pull/1" }]).action).toBe("escalate")
+    expect(heuristicTriage([{ id: "e1", text: "worker blocked: merge conflict" }]).action).toBe("escalate")
+    expect(heuristicTriage([{ id: "e1", text: "informational: poll recovered" }]).action).toBe("ignore")
+    expect(heuristicTriage([{ id: "e1", text: "routine ack" }, { id: "e2", text: "heartbeat status ok" }]).action).toBe("ignore")
+    expect(heuristicTriage([{ id: "e1", text: "something entirely unclassifiable happened" }]).action).toBe("escalate")
+    // urgent wins over routine inside one batch
+    expect(heuristicTriage([{ id: "e1", text: "routine ack" }, { id: "e2", text: "stuck r#1 needs inspection" }]).action).toBe("escalate")
+  })
+})
+
 describe("triageOpsEvents", () => {
-  test("defaults to agy subscription CLI (gemini-3.8-flash-low) with zero API keys", async () => {
+  beforeEach(() => resetOpsTriageCircuit())
+
+  test("defaults to agy subscription CLI (gemini-4-carbon-low) with zero API keys and no --effort flag", async () => {
     let seenArgs: string[] = []
     const res = await triageOpsEvents(
       [{ id: "e1", text: "PR ready [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] tls-dashboard-v2 — https://github.com/jaubut/tls-dashboard-v2/pull/455" }],
@@ -39,11 +53,12 @@ describe("triageOpsEvents", () => {
         },
       },
     )
-    expect(seenArgs).toContain("gemini-3.8-flash-low")
+    expect(seenArgs).toContain("gemini-4-carbon-low")
     expect(seenArgs).toContain("--mode")
     expect(seenArgs).toContain("plan")
-    expect(seenArgs).toContain("--effort")
-    expect(seenArgs).toContain("low")
+    // agy rejects --effort for effort-tiered names and retired the gemini-3.x flash family
+    // (the 2026-12-01 outage): the flag is never passed.
+    expect(seenArgs).not.toContain("--effort")
     expect(seenArgs).toContain("--disable-slash-commands")
     expect(seenArgs).toContain("--settings")
     expect(seenArgs).toContain(OPS_TRIAGE_AGY_SETTINGS)
@@ -53,17 +68,72 @@ describe("triageOpsEvents", () => {
       action: "ignore",
       verdict: "ignore",
       provider: "agy",
-      model: "gemini-3.8-flash-low",
+      model: "gemini-4-carbon-low",
       reason: "clean PR waiting on CI",
     })
   })
 
-  test("agy provider fails open to escalate on timeout or non-zero exit", async () => {
-    const res = await triageOpsEvents(
-      [{ id: "e1", text: "stuck r#1" }],
-      { mode: "live", runAgy: async () => ({ ok: false, error: "agy_timeout" }) },
+  test("an explicit model override is honored and still gets no --effort flag", async () => {
+    let seenArgs: string[] = []
+    await triageOpsEvents(
+      [{ id: "e1", text: "PR ready [x]" }],
+      {
+        mode: "live",
+        model: "gemini-4-neon-low",
+        runAgy: async (_cmd, args) => { seenArgs = args; return { ok: true, text: '{"action":"ignore","reason":"ok"}' } },
+      },
     )
-    expect(res).toMatchObject({ action: "escalate", provider: "agy", error: "agy_timeout" })
+    expect(seenArgs).toContain("gemini-4-neon-low")
+    expect(seenArgs).not.toContain("--effort")
+  })
+
+  test("agy failure falls back to the HTTP provider when a key exists", async () => {
+    const mockFetch = (async () => Response.json({
+      choices: [{ message: { content: '{"action":"ignore","reason":"openrouter says routine"}' } }],
+    })) as unknown as typeof fetch
+    const res = await triageOpsEvents(
+      [{ id: "e1", text: "routine ack" }],
+      {
+        mode: "live",
+        runAgy: async () => ({ ok: false, error: "agy_exit_1: Individual quota reached" }),
+        geminiKey: null,
+        openrouterKey: "or-test",
+        fetch: mockFetch,
+      },
+    )
+    expect(res).toMatchObject({ action: "ignore", verdict: "ignore", provider: "openrouter", reason: "openrouter says routine" })
+  })
+
+  test("total provider outage lands on the heuristic: urgent escalates, routine ignores", async () => {
+    const noKeys = { geminiKey: null, openrouterKey: null } as const
+    const down = async () => ({ ok: false as const, error: "agy_timeout" })
+    const urgent = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, ...noKeys })
+    expect(urgent).toMatchObject({ action: "escalate", verdict: "escalate", provider: "heuristic" })
+    expect(urgent.error).toContain("agy:agy_timeout")
+    const routine = await triageOpsEvents([{ id: "e1", text: "informational: poll recovered" }], { mode: "live", runAgy: down, ...noKeys })
+    expect(routine).toMatchObject({ action: "ignore", verdict: "ignore", provider: "heuristic" })
+  })
+
+  test("circuit breaker opens after 3 consecutive agy errors, skips agy, then half-open probes after cooldown", async () => {
+    let agyCalls = 0
+    const down = async () => { agyCalls++; return { ok: false as const, error: "agy_exit_1: quota" } }
+    const noKeys = { geminiKey: null, openrouterKey: null } as const
+    let nowMs = 1_000_000
+    const now = () => nowMs
+    for (let i = 0; i < 3; i++) {
+      await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, now, ...noKeys })
+    }
+    expect(agyCalls).toBe(3)
+    const open = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, now, ...noKeys })
+    expect(agyCalls).toBe(3) // circuit open: agy never invoked
+    expect(open.error).toContain("agy:circuit_open")
+    expect(open.provider).toBe("heuristic")
+    nowMs += 16 * 60_000 // past the 15 min cooldown
+    await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, now, ...noKeys })
+    expect(agyCalls).toBe(4) // half-open probe went through
+    const up = async () => { agyCalls++; return { ok: true as const, text: '{"action":"ignore","reason":"back"}' } }
+    const recovered = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: up, now, ...noKeys })
+    expect(recovered).toMatchObject({ action: "ignore", provider: "agy" })
   })
 
   test("shadow mode records ignore verdict while still escalating to Brain", async () => {
@@ -75,7 +145,7 @@ describe("triageOpsEvents", () => {
     expect(res.action).toBe("escalate")
   })
 
-  test("optional http provider uses GEMINI_API_KEY or OPENROUTER_API_KEY and fails open on error", async () => {
+  test("optional http provider uses GEMINI_API_KEY or OPENROUTER_API_KEY and lands on the heuristic on error", async () => {
     let seenUrl = ""
     const mockFetch = (async (url: string | URL) => {
       seenUrl = String(url)
@@ -94,7 +164,7 @@ describe("triageOpsEvents", () => {
     const noKey = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], {
       mode: "live", provider: "http", geminiKey: null, openrouterKey: null,
     })
-    expect(noKey).toMatchObject({ action: "escalate", provider: "none", error: "no_api_key" })
+    expect(noKey).toMatchObject({ action: "escalate", provider: "heuristic", error: "http:no_api_key" })
   })
 
   test("off mode skips execution completely", async () => {
