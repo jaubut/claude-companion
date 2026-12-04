@@ -13,7 +13,7 @@ import { type GhPr, agentTaskTitle, prStatus, repoPrs } from "../lib/repo-view"
 // Repo view — GET /api/orchestrator/repos/<repo> + POST …/agent. Same harness
 // as body-agent.test.ts: real Companion sqlite (isolated COMPANION_DB_PATH),
 // "notes DB" = in-memory bun:sqlite behind the QueryFn / ExecFn seams, a fake gh.
-// The tap files ONE builder task through fileProposal (byHand, herdr runner).
+// The tap files ONE builder task through fileProposal (byHand).
 
 process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-repo-view-")), "test.db")
 
@@ -227,7 +227,7 @@ describe("GET /api/orchestrator/repos/<repo>", () => {
 // ── POST …/agent ─────────────────────────────────────────────────────────────
 
 describe("POST /api/orchestrator/repos/<repo>/agent", () => {
-  test("files ONE queued builder task: origin jeremie, [repo:] title, herdr runner, blocked PRs in the brief", async () => {
+  test("files ONE queued builder task: origin jeremie, [repo:] title, blocked PRs in the brief", async () => {
     ghPrs = [ghPr(1), ghPr(2, { title: "Fix feed", statusCheckRollup: failing }), ghPr(3, { title: "Notes", mergeable: "CONFLICTING" })]
     const r = await call("POST", "claude-companion-ios", "/agent")
     expect(r.status).toBe(200)
@@ -240,7 +240,7 @@ describe("POST /api/orchestrator/repos/<repo>/agent", () => {
       id: r.body.agent.taskId, text: "[repo:claude-companion-ios] Resolve blocked PRs in claude-companion-ios",
       assignee: "agent:builder", dispatch_status: "queued", origin: "jeremie", note_id: "projects/ios", done: 0,
     })
-    expect(t.description).toContain("\ndispatch-runner: herdr")
+    expect(t.description).not.toContain("\ndispatch-runner:")
     expect(t.description).toContain("#2 Fix feed — Checks failing")
     expect(t.description).toContain("#3 Notes — Merge conflict")
     expect(t.description).not.toContain("#1 ")

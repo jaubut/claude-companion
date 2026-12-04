@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# brain-workers & live session messaging (POST /hooks/brain/sessions).
+# Live session messaging (POST /hooks/brain/sessions).
 #
-#   bin/sessions list                          → {ok, sessions:[...], mode, liveSessions:[{key, sessionId, taskId, label, title, cwd, agent, waiting}]}
+#   bin/sessions list                          → {ok, liveSessions:[{key, sessionId, taskId, label, title, cwd, agent, waiting}]}
 #   bin/sessions send <target> "<message>"     → deliver a message from the brain to a live session (by taskId e.g. lead-<repo>, key, sessionId, or label)
 #   bin/sessions tell-brain "<message>"        → relay a message from a lead-<repo> session into the brain thread
-#   bin/sessions close <workspaceId>           → close one of YOUR finished workers (the server re-checks: 404 not_owned, 409 running / observe_only / self)
 #
 # Auth: loopback, X-Companion-Task-Id (brain or lead-<repo>), and the pid of the caller's claude process.
 set -euo pipefail
@@ -18,10 +17,7 @@ case "$OP" in
   tell-brain)
     [ -n "$ARG1" ] || { echo "sessions: usage: bin/sessions tell-brain \"<message>\"" >&2; exit 2; }
     BODY=$(MSG="$ARG1" python3 -c 'import json, os; print(json.dumps({"op": "tell-brain", "message": os.environ["MSG"]}))') ;;
-  close)
-    case "$ARG1" in ''|-*|*[!A-Za-z0-9_.-]*) echo "sessions: usage: bin/sessions close <workspaceId>" >&2; exit 2 ;; esac
-    BODY="{\"op\":\"close\",\"workspaceId\":\"$ARG1\"}" ;;
-  *) echo "sessions: usage: bin/sessions list | send <target> \"<message>\" | tell-brain \"<message>\" | close <workspaceId>" >&2; exit 2 ;;
+  *) echo "sessions: usage: bin/sessions list | send <target> \"<message>\" | tell-brain \"<message>\"" >&2; exit 2 ;;
 esac
 
 claude_pid() {

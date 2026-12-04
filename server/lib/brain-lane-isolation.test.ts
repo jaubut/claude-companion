@@ -38,7 +38,7 @@ afterEach(() => {
 
 function makeBrainSession(over: Partial<Session> = {}): Session {
   return {
-    key: "herdr:p_lane_a",
+    key: "headless:brain",
     agent: "claude",
     label: "brain",
     title: "",
@@ -51,7 +51,7 @@ function makeBrainSession(over: Partial<Session> = {}): Session {
     tty: "",
     iTermSessionId: "",
     tmuxPane: "",
-    herdrPane: "p_lane_a",
+    herdrPane: "headless:brain",
     taskId: "brain",
     waitingSince: 0,
     waitingKind: "",
@@ -194,8 +194,8 @@ describe("Phase 3: Lane A / Lane B Isolation under synthetic ops-triage load", (
     wiring = wiringMod.createBrainWiring({
       now: () => Date.now(),
       alive: async () => true,
-      agentPane: async () => "p_lane_a",
-      spawn: async () => ({ ok: true, herdrPane: "p_lane_a", sessionName: "brain" }),
+      agentPane: async () => "headless:brain",
+      spawn: async () => ({ ok: true, herdrPane: "headless:brain", sessionName: "brain" }),
       stopAgent: async () => {},
       sessions: () => [activeSession],
       sessionByKey: (k) => (k === activeSession.key ? activeSession : null),
@@ -237,7 +237,7 @@ describe("Phase 3: Lane A / Lane B Isolation under synthetic ops-triage load", (
     })
 
     // Boot and adopt Lane A session
-    wiring.setSpawnedPaneForTests("p_lane_a")
+    wiring.setSpawnedPaneForTests("headless:brain")
     wiring.onSessionStart(activeSession)
     await Bun.sleep(5)
     await wiring.onStop("sid-lane-a", "")

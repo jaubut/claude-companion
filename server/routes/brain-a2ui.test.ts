@@ -23,7 +23,7 @@ let chat: typeof import("../lib/orchestrator-chat")
 let sqlite: typeof import("../lib/orchestrator-db")["db"]
 
 const BRAIN_SESSION = {
-  key: "herdr:p_brain",
+  key: "headless:brain",
   agent: "claude",
   label: "brain",
   title: "",
@@ -36,7 +36,7 @@ const BRAIN_SESSION = {
   tty: "",
   iTermSessionId: "",
   tmuxPane: "",
-  herdrPane: "p_brain",
+  herdrPane: "headless:brain",
   taskId: "brain",
   waitingSince: 0,
   waitingKind: "",

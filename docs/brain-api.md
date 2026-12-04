@@ -33,14 +33,13 @@ TraceRow {
   id: string            // "turn:<turnId>" | "repo:<turnId>:<project>" | "agent:<proposalId>" | "pr:<proposalId>"
                         // | "appr:<approvalId>" | "q:<questionId>" | "voice:<turnId>" | "lead:<name>:<turnId>" (P2)
                         // | "step:<toolUseId>" (one brain tool call, under its turn)
-                        // | "worker:<proposalId>" (the reaper closed that task's herdr workspace, under its agent row)
                         // | "headless:<jobId>" (a bin/worker turn's live progress card, kind agent, top level)
   parentId: string|null // turn → repo → agent → pr; approvals/questions under the asking worker's agent row, else "needs-you"
   turnId: string|null
-  kind: "turn"|"repo"|"agent"|"pr"|"approval"|"question"|"voice"|"lead"|"step"|"worker"
+  kind: "turn"|"repo"|"agent"|"pr"|"approval"|"question"|"voice"|"lead"|"step"
   status: "pending"|"running"|"done"|"error"
   title: string, detail: string|null
-  ref: {taskId?, prUrl?, approvalId?, questionId?, host?, sessionKey?, audioId?, step?, workspaceId?}   // step: the activity kind of a step row (its icon); workspaceId: a worker row's closed herdr workspace
+  ref: {taskId?, prUrl?, approvalId?, questionId?, host?, sessionKey?, audioId?, step?}   // step: the activity kind of a step row (its icon)
   startedAt: number, endedAt: number|null, seq: number
 }
 ```
@@ -51,7 +50,6 @@ TraceRow {
 - `"needs-you"` is a virtual parent (no row): render its children under a "Needs you" group.
 - Unknown `kind` / `status` values must be tolerated (`trace.unknown-kind.json`).
 - `headless:<jobId>` (jobId = task id, `<taskId>:t<n>` from turn 2): one row per headless worker turn, `kind:"agent"`, `ref:{taskId, host, progress}` (`progress` = `{done, total, label, source: "todos"|"plan"|"none", startedAt, elapsedMs}`, contracts/README.md § builder-jobs). Title `<family> · <model> — <title>`; while `running`, detail = `<step>[ (<done>/<total>)] · <elapsed>` + newline + the latest summary, rewritten in place at most every 1 s and only when step, plan or summary changed. It ends `done` / `error` with the PR ready / completed / blocked receipt text as detail (an interrupt ends it `error`). These rows are trace frames only and never wake the brain; the receipt turn still does.
-- `worker` (`trace.worker.json`): one plain "Closed worker" row, status `done`, written when the brain-workers reaper closes a brain task's herdr workspace. Shipped builds map it to `.other`.
 
 ### `orchestrator` turn `card`
 
@@ -80,8 +78,7 @@ turn.card? = {kind:"dispatch"|"voice"|"worker_blocked", source:"app", taskId?, a
 | POST | `/api/capture/voice/start` | `{mime, brainTurnId?}` (`^[\w:-]{1,64}$`) | unchanged. A valid id archives the take: inbox row `result_id = brain:<turnId>`, turn card `audioId`. Best effort — never fails the start. Omit the key when there is no turn. |
 | POST | `/api/capture/voice/:id/validate`, `/discard` | | 409 `brain_take` on a `brain:*` row |
 | POST | `/hooks/brain/propose` | `{title, prompt, noteId, agent?, reasoning, sourceTurnId, handoff?, repo?}` | see below |
-| GET | `/api/brain/workers` | | `{ok, mode, sessions, foreign}`: the reaper's dry run (below). `foreign` counts every other workspace and never names one. |
-| POST | `/hooks/brain/sessions` | `{op:"list"}` · `{op:"close", workspaceId}` | see below. Same auth as propose (brain/bin/sessions). |
+| POST | `/hooks/brain/sessions` | `{op:"list"}` · `{op:"send", target, message}` · `{op:"tell-brain", message}` | see below. Same auth as propose (brain/bin/sessions). |
 | POST | `/hooks/brain/thread` | `{q, limit?}` (q ≤ 200 chars, limit 1–50, default 20) | `{ok, turns: [{id, role, at, text}]}`: brain-thread turns containing q, newest first, text ≤ 1,000 chars. Same auth as propose (brain/bin/thread). |
 | POST | `/hooks/brain/pr-close` | `{repo, pr, reason}` (repo `owner/name`, reason ≤ 300) | see below. Same auth as propose (brain/bin/pr-close). |
 | POST | `/hooks/brain/pr-merge` | `{repo, pr, reason}` (repo `owner/name`, reason ≤ 300) | see below. Same auth as propose (brain/bin/pr-merge). |
@@ -107,40 +104,21 @@ Auth — all of: TCP peer loopback with no forwarded hop (`clientOrigin(...).tra
 - `handoff: true` files a row and queues nothing, without a proposal: `{ok, taskId, origin, replay, claim?}`. `origin` is what the row stored (`jeremie` or `unknown`, always `unknown` without an origin column); `replay:true` = this turn, note, prompt and repo were already filed. With a valid bare `repo` (lowercased; part of the id) and a row stored `jeremie`, `claim` is the handoff claim (`hc1.<kid>.<turnId>.<HMAC-SHA256 over task id, repo, turn>`, keys in `~/.claude-companion/handoff-claim.keys`, 0600, never in env; `lib/handoff-claim.ts`). `dispatch_task` needs it (`claim` argument, `bin/worker dispatch --claim`) before the worker's PR may link to the row; the bind, the PR link and the startup replay all verify it, and a worker dispatched without it reads origin unknown. A bad or missing repo files the row without a claim, never a refusal. Every dispatch must pass the claim, fix rounds included: the supervisor never inherits a stored claim (anyone holding the task id could dispatch), and a dispatch without it runs unbound. A task already bound refuses any dispatch without its exact claim (`409 claim_required`, nothing changed), except Jeremie's own phone inject into the worker session, which resumes with the stored claim server-side. A supplied claim is always verified itself; a refused one answers `claim: "claim_refused:<reason>"` and never falls back to the stored claim.
 - **The brain hands off** (Jeremie, 2026-10-29; replaced voice = consent): every proposal is approved at once (files `queued`, origin jeremie): `{ok, proposalId, dispatchTaskId, status:"queued"}`. No proposal turn, no Approve card, no `filed […]` turn in the brain thread: the agent row ("dispatched") is the receipt. If filing fails the proposal stays `proposed` (a card he can tap): `{ok, proposalId, status:"proposed", error}`.
 
-### Brain sessions (`/hooks/brain/sessions`, `GET /api/brain/workers`)
+### Brain sessions (`/hooks/brain/sessions`)
 
-The brain-workers reaper (`wiring/brain-workers.ts`, policy `lib/brain-workers.ts`) closes only herdr workspaces the brain owns. Ownership is the env on the pane's shell, read from `pane process-info` → `shell_pid`:
+`{op:"list"}` → `{ok, liveSessions:[{key, sessionId, taskId, label, title, cwd, agent, waiting}]}`: every session the server tracks.
 
-- **brain**: label `brain` + `COMPANION_TASK_ID=brain`. Closed when it is not the live `brain` agent's workspace or a brain session's pane, has one pane and the shell is in front. Swept in `stopAgent` and right before every brain spawn; never by the periodic sweep.
-- **worker**: label `dispatch-<id8>` + `DISPATCH_TASK_ID=<id>` (matching) + a Companion proposal for that id in the brain thread. Closed when the live notes DB phase is `pr`/`completed`/`done`/`failed`/`cancelled`, notes DB `updated_at` is ≥ 2 min old, it has one pane, and herdr read it settled (agent `done`/`idle`, or no agent and the shell in front) on 2 consecutive sweeps (every 30 s). Anything unknown (env unreadable, notes DB not polled yet, task not found) keeps.
+`{op:"send", target, message}` delivers `[from brain] <message>` to the live session named by taskId, key, sessionId or label (404 `session_not_found`). `{op:"tell-brain", message}` relays a lead's message into the brain thread (loopback lead-`<repo>` or brain callers).
 
-`workspace get` is re-read (one pane, same label) right before every `workspace close`.
-
-`COMPANION_BRAIN_REAP`: `observe` (default) runs everything except `workspace close` and logs `would close <ws> (<label>): <reason>` once per workspace; `on` closes; `off` sweeps nothing.
-
-`{op:"list"}` → `{ok, mode, sessions:[{workspaceId, kind:"brain"|"worker", taskId?, proposalId?, phase?, agentStatus, verdict:"close"|"keep", reason}]}`: brain-owned workspaces only.
-
-`{op:"close", workspaceId}` uses the sweep's verdict, minus the time grace (one settled read is enough):
-
-| answer | when |
-|---|---|
-| 200 `{ok, closed}` | closed (`gone:true` when it was already gone) |
-| 404 `not_owned` | not a brain-owned workspace |
-| 409 `running` (+`phase`) | the task is not terminal |
-| 409 `self` | the live brain's own workspace |
-| 409 `observe_only` (+`verdict`, `reason`) | the reaper is not `on` |
-| 409 `kept` (+`reason`) | any other keep (split, settling, unreadable) |
-| 409 `changed` / `in_flight` | the workspace changed before the close / another close is running |
-
-### Stuck PRs
+### Stuck PRs### Stuck PRs
 
 `wiring/brain-stuck-events.ts` polls `pr:brain-event` rows with a `stuck_key` every minute and posts each new one to the brain thread. The rows come from the PR shepherd in claude-config, one per PR per stuck state. Accepted kinds: `stuck-parked`, `stuck-no-review`, `stuck-main-red`, `stuck-main-cancelled`, `loop-round-3`, `loop-repeat`, `loop-budget`, and `loop-stop`. Rows do not require `head_sha`. The cursor is `brain_kv`'s `stuck-events-cursor`. Its first run posts one summary and replays nothing. Only checked fields are posted, and the reason is one quoted line of data capped at 200 characters.
 
 ### Repo leads (`/hooks/brain/lead`)
 
-Any bare jaubut repo name (`leadSlug` in `lib/brain.ts`) with a checkout on this host (its `~/leads/<repo>` clone or a REPO_MAP checkout, `leadCheckout` in `wiring/brain-lead.ts`) has a lead; anything else answers 404 `no_lead_for_repo`. A lead is one persistent `lead-<repo>` herdr workspace with one pane (auto mode, cwd its own clone `~/leads/<repo>`, so the sandbox keeps its Bash out of the live checkout and `brain/`, no plan-mode tools: nobody can approve ExitPlanMode; no file-editing tools, by `--disallowedTools` and by `.claude/settings.local.json` in that clone, which survives a herdr restore and which the sandbox keeps a lead's Bash from writing; the same file turns off unsandboxed Bash and makes the clone's whole `.claude` and `.git` read-only, and denies every user-level `excludedCommands` entry, read at spawn), following `brain/LEAD.md`. The server makes a fresh shallow clone at each spawn, never running git in a tree a lead could write, and a clone it can't make or trust refuses the spawn. The clone is only replaced once the old lead is gone: a lead that can't be cleared answers `down` and keeps its tree. `bin/lead` also replaces a running lead whose clone settings aren't exactly what the server wrote (one from before clones, or one that lost or changed them), if the workspace is the lead's alone; that answers `started`, so the brain resends what is open. The server holds no queue: `wiring/brain-lead.ts` only finds or starts it. Work, merge requests and escalations are plain relay messages. A lead has no merge or close rights: the brain runs `bin/pr-merge` and `bin/pr-close`, on dispatch branches only. It starts no builders either: it asks the brain with `builder <repo>: <task-id>`, and the brain runs `handoff-builder.sh`. The script runs unsandboxed on values a lead supplies, so `brain/CLAUDE.md` § Repo leads has the brain refuse anything but the sender's own repo, a plain id and its own builders, and defines the limit of 3 unparked PRs per repo (new tasks only; a builder with no PR yet counts). All of that is the brain's judgement: no code enforces it. A lead's turn end sets no waiting badge and sends no push.
+Any bare jaubut repo name (`leadSlug` in `lib/brain.ts`) with a checkout on this host (its `~/leads/<repo>` clone or a REPO_MAP checkout, `leadCheckout` in `wiring/brain-lead.ts`) has a lead; anything else answers 404 `no_lead_for_repo`. A lead is one persistent `lead-<repo>` tmux session with one pane (auto mode, cwd its own clone `~/leads/<repo>`, so the sandbox keeps its Bash out of the live checkout and `brain/`, no plan-mode tools: nobody can approve ExitPlanMode; no file-editing tools, by `--disallowedTools` and by `.claude/settings.local.json` in that clone, which survives a resume and which the sandbox keeps a lead's Bash from writing; the same file turns off unsandboxed Bash and makes the clone's whole `.claude` and `.git` read-only, and denies every user-level `excludedCommands` entry, read at spawn), following `brain/LEAD.md`. The server makes a fresh shallow clone at each spawn, never running git in a tree a lead could write, and a clone it can't make or trust refuses the spawn. The clone is only replaced once the old lead is gone: a lead that can't be cleared answers `down` and keeps its tree. `bin/lead` also replaces a running lead whose clone settings aren't exactly what the server wrote (one from before clones, or one that lost or changed them), if the workspace is the lead's alone; that answers `started`, so the brain resends what is open. The server holds no queue: `wiring/brain-lead.ts` only finds or starts it. Work, merge requests and escalations are plain relay messages. A lead has no merge or close rights: the brain runs `bin/pr-merge` and `bin/pr-close`, on dispatch branches only. It starts no builders either: it asks the brain with `builder <repo>: <task-id>`, and the brain runs `handoff-builder.sh`. The script runs unsandboxed on values a lead supplies, so `brain/CLAUDE.md` § Repo leads has the brain refuse anything but the sender's own repo, a plain id and its own builders, and defines the limit of 3 unparked PRs per repo (new tasks only; a builder with no PR yet counts). All of that is the brain's judgement: no code enforces it. A lead's turn end sets no waiting badge and sends no push.
 
-`bin/lead <repo>` starts a fresh lead when the old one is not running (`alive()`, since herdr can keep a dead agent's record, also after a restore). On `name_taken` the leftover is cleared only when its workspace is the lead's alone (labelled `lead-<repo>`, one pane, the agent's) and the pane's shell is back in front. Anything else, or an unreadable answer, is left alone and answers 502.
+`bin/lead <repo>` starts a fresh lead when the old one is not running (its tmux session is gone) or its clone settings are not exactly what the server wrote; a live lead is killed and respawned in a fresh clone. Anything unreadable is left alone and answers 502.
 
 ### Dead agent PRs (`/hooks/brain/pr-close`)
 
@@ -274,7 +252,7 @@ The brain is a **normal Claude Code session**: its tool limits are `brain/CLAUDE
 
 - PreToolUse: the brain takes the normal path like any session (SUPER, then auto-judge → phone; Jeremie, 2026-10-29). Its hooks also refresh the supervisor's busy deadline (UserPromptSubmit too).
 - Stop: the reply becomes an `orchestrator` turn in the brain thread (adopted session only); no waiting badge, no push, no global auto-compact (`compactTargetFor` excludes brain and `lead-*`).
-- SessionStart: the supervisor adopts the session only when it sits in the pane it spawned (herdr's `brain` agent pane after a Companion restart), never replacing a live adopted session, and never while paused.
+- SessionStart: the supervisor adopts the session only when it sits at the address it spawned (`headless:brain` after a Companion restart), never replacing a live adopted session, and never while paused.
 
 ## Supervisor rules
 

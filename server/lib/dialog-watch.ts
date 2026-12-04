@@ -25,7 +25,7 @@ export interface SessionStatus {
 export interface DialogWatchDeps {
   now?(): number
   sessions(): Session[]
-  // The session's screen, plain text: its tmux pane, else its herdr pane.
+  // The session's screen, plain text, off its tmux pane.
   capture(s: Session): Promise<string | null>
   sessionStatus(pid: string): Promise<SessionStatus | null>
   hasPendingQuestion(s: Session): boolean

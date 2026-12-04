@@ -11,7 +11,7 @@
 //
 // Always tmux: the phone's terminal view attaches the pane with
 // `tmux attach-session` under a PTY (lib/terminal-bridge.ts). (The pre-#268
-// design, restored when the herdr layer was retired.)
+// design, restored with the substrate retirement.)
 //
 // Shells never enter the sessions Map: inject, triage, canvas status and the
 // waiting rollup only ever see agents. They are appended to the session list

@@ -47,7 +47,7 @@ export interface ModelChoice {
 export type ModelScope = "session" | "default"
 
 export type ModelRefusalCode =
-  | "no_pane"        // neither a tmux nor a herdr pane, so nothing can be driven
+  | "no_pane"        // no tmux pane, so nothing can be driven
   | "busy"           // mid-turn: opening a picker would interrupt the user
   | "other_dialog"   // some other dialog is up; don't stack on it
   | "not_a_picker"   // the pane has something open that isn't the model picker

@@ -98,7 +98,7 @@ export function agentProfilesDir(env: AgentsEnv = process.env, home: string = de
 }
 
 /**
- * Resolve a tool file (`gmail.py`, `herdr-client.ts`, `pm-assign.py`, `tls-secrets.py`, etc.):
+ * Resolve a tool file (`gmail.py`, `pm-assign.py`, `tls-secrets.py`, etc.):
  * checks `~/.agents/tools/<relPath>` first, then `~/.claude/tools/<relPath>` fallback unless `AGENTS_HOME` pins one root.
  */
 export function resolveToolPath(relPath: string, env: AgentsEnv = process.env, home: string = defaultHome(env)): string {

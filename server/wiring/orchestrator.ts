@@ -95,13 +95,9 @@ function proposalTitle(t: OrchTask): string {
   return (t.title?.trim() || t.prompt.split("\n").find((l) => l.trim()) || t.prompt).trim().slice(0, 120)
 }
 
-// `runner: "herdr"` adds dispatch-run's per-task runner line: the agent runs
-// as an interactive claude in a herdr pane (listed in Companion, steerable)
-// instead of headless `claude -p`. herdr down → dispatch-run falls back.
-function proposalDescription(t: OrchTask, channelName: string, runner?: "herdr"): string {
+function proposalDescription(t: OrchTask, channelName: string): string {
   const why = t.reasoning?.trim() ? `\nWhy: ${t.reasoning.trim()}` : ""
-  const run = runner ? `\ndispatch-runner: ${runner}` : ""
-  return `${t.prompt}\n\n— Filed from Companion #${channelName} (proposal ${t.taskId})${why}${run}`
+  return `${t.prompt}\n\n— Filed from Companion #${channelName} (proposal ${t.taskId})${why}`
 }
 
 /**
@@ -112,7 +108,7 @@ function proposalDescription(t: OrchTask, channelName: string, runner?: "herdr")
  * A notes DB failure leaves the proposal proposed (and retryable): 503.
  */
 export async function fileProposal(
-  taskId: string, opts: { agent?: string | null; noteId?: string | null; byHand?: boolean; requiresHost?: RequiresHost | null; runner?: "herdr" } = {},
+  taskId: string, opts: { agent?: string | null; noteId?: string | null; byHand?: boolean; requiresHost?: RequiresHost | null } = {},
   dispatch: DispatchWiring = dispatchWiring,
 ): Promise<FileOutcome> {
   const task = getTask(taskId)
@@ -132,7 +128,7 @@ export async function fileProposal(
   try {
     if (!(await getNote(dispatch.query, noteId))) return { ok: false, status: 404, error: "no such note" }
     queued = (await fileTask(await writeCtx(dispatch, task.threadId), {
-      id, noteId, agent, title: proposalTitle(task), description: proposalDescription(task, channel?.name ?? task.threadId, opts.runner),
+      id, noteId, agent, title: proposalTitle(task), description: proposalDescription(task, channel?.name ?? task.threadId),
       // Not Jeremie's tap (#Body, Opus rescope): no trusted origin, so the queue guard holds it for a human stamp.
       ...(opts.byHand ? { origin: "jeremie" as const } : {}),
       requiresHost: opts.requiresHost ?? null,

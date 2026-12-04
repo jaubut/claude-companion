@@ -8,7 +8,7 @@
 
 /** The brain's thread id (orchestrator_turns.thread_id) and channel id. */
 export const BRAIN_THREAD = "brain"
-/** Its herdr agent name, Remote Control name and COMPANION_TASK_ID. */
+/** Its agent name, Remote Control name and COMPANION_TASK_ID. */
 export const BRAIN_AGENT = "brain"
 /**
  * Brain proposals being filed right now (bin/propose → approveProposal). They are `proposed` for the

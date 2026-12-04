@@ -6,7 +6,7 @@ import { type WorkerReceipt, isWorkerReceipt } from "./worker-task-store"
 // Exposes JSON-RPC 2.0 MCP tools (`dispatch_task`, `await_task`,
 // `interrupt_task`, `list_tasks`) over Companion's HTTP plane so the Brain
 // and Repo Leads can orchestrate headless stream-json builders locally or
-// across peer hosts (Zettlab <-> MacBook) without `herdr`/`tmux` scraping.
+// across peer hosts (Zettlab <-> MacBook) without `tmux` scraping.
 
 export const WORKER_MCP_TOOLS = [
   {

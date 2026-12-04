@@ -2,7 +2,7 @@ import type { ApnsPayload } from "./apns"
 import type { Turn, TurnCard } from "./orchestrator-chat"
 import { redactSecrets } from "./secret-redact"
 
-// A herdr dispatch worker stuck on an interactive dialog (permission prompt,
+// A dispatch worker stuck on an interactive dialog (permission prompt,
 // question). The runner (claude-config tools/dispatch-runner.ts) posts it after
 // 30 s; it becomes a brain-thread card with the dialog's options + one push.
 // The phone answers once (first answer wins, Idempotency-Key replays); the
@@ -13,7 +13,7 @@ import { redactSecrets } from "./secret-redact"
 // dialog: it is untrusted pane text.
 // Contract: docs/worker-blocked-api.md.
 
-/** Only herdr dispatch workers: never cc-*, builder-*, tko-* or anything else. */
+/** Only dispatch workers: never cc-*, builder-*, tko-* or anything else. */
 export const WORKER_RE = /^dispatch-[0-9a-f]{8}$/
 /** Never offered: standing grants ("switch to auto mode", "don't ask again", "always allow", etc.) would lift later prompts too. */
 const STANDING_GRANT_RE = /auto[\s-]*mode|switch to auto|(don['’]?t|do not) ask again|never ask|always allow|allow all|allow for\b|accept all|for this session|for the rest of|remember this|trust this|permanently/i

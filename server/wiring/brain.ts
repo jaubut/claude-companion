@@ -542,7 +542,7 @@ export function createBrainWiring(deps: BrainDeps) {
 
 export type BrainWiring = ReturnType<typeof createBrainWiring>
 
-// ── Real Headless Brain Deps (BKM-Q24R: stream-json supervisor, zero herdr/tmux) ──
+// ── Real Headless Brain Deps (BKM-Q24R: stream-json supervisor, zero pane substrate) ──
 
 const PAUSED_FLAG = join(homedir(), ".claude-companion", ".brain-paused")
 
