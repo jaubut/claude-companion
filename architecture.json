@@ -11,7 +11,7 @@
       "modules": [
         {
           "path": "companion-server.ts",
-          "lines": 246,
+          "lines": 247,
           "kind": "route-host",
           "exports": [
             "createCompanionServer"
@@ -134,6 +134,7 @@
             "wiring/pane-mirror.ts",
             "lib/tmux-pane.ts",
             "routes/brain.ts",
+            "routes/brain-sweeps.ts",
             "routes/worker-blocked.ts",
             "wiring/brain.ts",
             "lib/brain.ts",
@@ -8857,8 +8858,33 @@
           "externals": []
         },
         {
+          "path": "routes/brain-sweeps.ts",
+          "lines": 49,
+          "kind": "lib",
+          "exports": [
+            "SweepRouteDeps",
+            "createSweepRoute",
+            "sweepRoute"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/brain.ts",
+            "lib/ops-triage.ts",
+            "lib/vault-guard.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/brain-stuck-events.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "routes/brain.ts",
-          "lines": 587,
+          "lines": 559,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -8882,7 +8908,6 @@
             "lib/link-media.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
-            "lib/ops-triage.ts",
             "lib/outbound.ts",
             "lib/sessions.ts",
             "lib/triage-pr.ts",
@@ -8891,7 +8916,6 @@
             "lib/worker-invocation.ts",
             "lib/worker-mcp.ts",
             "wiring/brain.ts",
-            "wiring/brain-stuck-events.ts",
             "wiring/brain-handoff.ts",
             "wiring/brain-propose.ts",
             "wiring/brain-todo.ts",
@@ -9914,13 +9938,12 @@
         },
         {
           "path": "wiring/auto-deploy.ts",
-          "lines": 268,
+          "lines": 267,
           "kind": "lib",
           "exports": [
             "DEPLOY_REPOS",
             "DeployRepo",
             "DEPLOY_ACTION",
-            "POLL_MS",
             "QUIET_MS",
             "SYNC_GRACE_MS",
             "DeployDeps",
@@ -11972,6 +11995,7 @@
             "companion-server.ts",
             "companion-server.ts#* /ws",
             "routes/board.ts",
+            "routes/brain-sweeps.ts",
             "routes/brain.ts",
             "routes/capture.ts",
             "routes/worker-mcp.ts#* /api/mcp/workers",
@@ -12242,6 +12266,12 @@
         },
         "handleBodyRoute": {
           "module": "routes/body.ts",
+          "callers": [
+            "companion-server.ts#* /ws"
+          ]
+        },
+        "sweepRoute": {
+          "module": "routes/brain-sweeps.ts",
           "callers": [
             "companion-server.ts#* /ws"
           ]
@@ -12617,6 +12647,7 @@
           "module": "wiring/auto-deploy.ts",
           "callers": [
             "lib/a2ui-actions.ts",
+            "routes/brain-sweeps.ts",
             "routes/brain.ts"
           ]
         },
@@ -16704,6 +16735,7 @@
             "lib/pane-mirror.ts",
             "lib/request-gate.ts",
             "lib/terminal-bridge.ts",
+            "routes/brain-sweeps.ts",
             "routes/brain.ts",
             "routes/builder-jobs.ts#POST /hooks/builder-progress",
             "routes/copy-jobs.ts#POST /hooks/copy-progress",
@@ -16720,6 +16752,7 @@
             "lib/pane-mirror.ts",
             "lib/request-gate.ts",
             "lib/terminal-bridge.ts",
+            "routes/brain-sweeps.ts",
             "routes/brain.ts",
             "routes/records.ts",
             "routes/vault.ts",
@@ -19999,6 +20032,18 @@
             "routes/body.ts#POST /api/body/investigate"
           ]
         },
+        "resolveVaultKey": {
+          "module": "lib/ops-triage.ts",
+          "callers": [
+            "routes/brain-sweeps.ts"
+          ]
+        },
+        "runStuckSweep": {
+          "module": "wiring/brain-stuck-events.ts",
+          "callers": [
+            "routes/brain-sweeps.ts"
+          ]
+        },
         "BrainWiring": {
           "module": "wiring/brain.ts",
           "callers": [
@@ -20081,18 +20126,6 @@
           "callers": [
             "routes/brain.ts",
             "routes/worker-mcp.ts"
-          ]
-        },
-        "resolveVaultKey": {
-          "module": "lib/ops-triage.ts",
-          "callers": [
-            "routes/brain.ts"
-          ]
-        },
-        "runStuckSweep": {
-          "module": "wiring/brain-stuck-events.ts",
-          "callers": [
-            "routes/brain.ts"
           ]
         },
         "executeAtomicBrainDispatch": {

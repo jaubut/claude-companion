@@ -36,7 +36,6 @@ import { orchEmit } from "./orchestrator"
 export const DEPLOY_REPOS = ["claude-companion", "claude-config"] as const
 export type DeployRepo = (typeof DEPLOY_REPOS)[number]
 export const DEPLOY_ACTION = "deploy"
-export const POLL_MS = 60_000
 export const QUIET_MS = 120_000
 /** claude-config-sync gets this long to land the head before the event says it is held. */
 export const SYNC_GRACE_MS = 10 * 60_000
@@ -262,6 +261,6 @@ export function startAutoDeploy(): void {
   const deps = realDeps()
   live = createAutoDeploy(deps)
   void confirmBoot(deps)
-  const loop = live
-  setInterval(() => { void loop.tick() }, POLL_MS).unref?.()
+  // No interval here: the weft pr-watch flow pokes POST /hooks/brain/deploy-sweep
+  // once a minute (brain-as-flow slice 3). tick() keeps the debounce state.
 }

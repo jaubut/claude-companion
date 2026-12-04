@@ -50,6 +50,7 @@ import { PANE_MIRROR_PATH, paneMirrorUpgrade } from "./lib/pane-mirror"
 import { mirrorViewerCount } from "./wiring/pane-mirror"
 import { ensureUtf8Locale } from "./lib/tmux-pane"
 import { brainRoute } from "./routes/brain"
+import { sweepRoute } from "./routes/brain-sweeps"
 import { handleWorkerBlockedRoute } from "./routes/worker-blocked"
 import { brainWiring, setBrainDeliver } from "./wiring/brain"
 import { brainEnabled } from "./lib/brain"
@@ -219,7 +220,7 @@ export function createCompanionServer(port: number) {
       // Route chain — hooks, phone API, orchestrator, dialog mirror. Each
       // returns null for paths it doesn't own; the plain `/` page is last.
       try {
-        for (const route of [handleWorkerBlockedRoute, handleGithubWebhookRoute, handleHookRoute, brainRoute, handleWorkerMcpRoute, handleBoardRoute, handleCanvasEventLogRoute, handleApiRoute, handleTriageRoute, handleOrchestratorRoute, handleDialogRoute, handleModelRoute, handleCommandRoute, handleAttachRoute, handleMediaRoute, handleFilesRoute, handleGoalsRoute, handleBodyRoute, handleVaultRoute, handleRecordsRoute, handleCaptureRoute, handleTripsRoute, handleAutoCompactRoute, handleGaugeRoute, handleCopyJobsRoute, handleBuilderJobsRoute, handleTasksAgentRoute, handleMyTasksRoute, handleTasteRoute, handleNotesRoute, handleDesignStateRoute, handleCanvasRoute]) {
+        for (const route of [handleWorkerBlockedRoute, handleGithubWebhookRoute, handleHookRoute, sweepRoute, brainRoute, handleWorkerMcpRoute, handleBoardRoute, handleCanvasEventLogRoute, handleApiRoute, handleTriageRoute, handleOrchestratorRoute, handleDialogRoute, handleModelRoute, handleCommandRoute, handleAttachRoute, handleMediaRoute, handleFilesRoute, handleGoalsRoute, handleBodyRoute, handleVaultRoute, handleRecordsRoute, handleCaptureRoute, handleTripsRoute, handleAutoCompactRoute, handleGaugeRoute, handleCopyJobsRoute, handleBuilderJobsRoute, handleTasksAgentRoute, handleMyTasksRoute, handleTasteRoute, handleNotesRoute, handleDesignStateRoute, handleCanvasRoute]) {
           const handled = await route(req, url)
           if (handled) return handled
         }

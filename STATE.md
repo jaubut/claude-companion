@@ -213,6 +213,13 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
+### Change Plan — deploy-sweep (2026-12-04)
+**Request:** brain-as-flow slice 3 (`~/.agents/flows/brain-flow/DESIGN.md`): move the auto-deploy **poll schedule** to the weft `pr-watch` flow; companion keeps the deploy logic, debounce state, ledger rows and the restart itself. Side effect: the restarter no longer lives inside the process it restarts' schedule.
+**Done-when:** no `setInterval` drives auto-deploy; `POST /hooks/brain/deploy-sweep` (loopback + `FLOW_INGRESS_KEY`) runs one `createAutoDeploy.tick()` (both repos, debounce state intact); `startAutoDeploy` still creates the live instance + `confirmBoot`; the pr-watch flow pokes it every 60 s (offset from the stuck poke).
+**Contracts touched:** NEW endpoint `POST /hooks/brain/deploy-sweep` (additive; sole consumer: pr-watch flow). `startAutoDeploy` loses the interval (sole caller `companion-server.ts:93`, unchanged — live instance + confirmBoot still start). No wire changes.
+**Files:** `server/wiring/auto-deploy.ts` (drop interval + `POLL_MS`, keep everything else), `server/routes/brain.ts` (route + `runDeploySweep` dep, mirrors `deps.deploy ?? autoDeploy()?.deployNow`), `server/routes/brain.test.ts` (route tests), `docs/brain-api.md` (row), `STATE.md` (this plan).
+**Verify:** targeted tests (auto-deploy, routes/brain); tsc/lint/archmap; live: flow poke → 200 + a deploy ledger row on the next merged PR; a poke during a restart may drop the connection — expected, next poke confirms via `confirmBoot`.
+
 ### Change Plan — pr-watch-sweep (2026-12-04) — ✅ shipped #404 (79a217f), zettlab deployed 2026-12-04; pr-watch flow live (first self-fired poke 200)
 **Request:** brain-as-flow slice 2 (`~/.agents/flows/brain-flow/DESIGN.md` strangle order): move the stuck-events/green-PR **poll schedule** to the weft `pr-watch` flow; companion keeps the logic, state (cursor/cooldowns/seen), card building and re-verification.
 **Done-when:** no `setInterval` drives stuck-events in the server; `POST /hooks/brain/stuck-sweep` (loopback + `FLOW_INGRESS_KEY` bearer) runs exactly one `tick()`; the `pr-watch` flow pokes it every 60 s; the green-PR 3-min gate stays inside `tick()`; restart replays nothing (cursor still in `brain_kv`).
