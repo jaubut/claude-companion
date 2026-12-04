@@ -143,8 +143,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/brain-trace.ts` | 215 | lib | 14 | state: TERMINAL: Set |
 | `lib/subscriptions.ts` | 214 | lib | 8 | state: let cache |
 | `routes/goals.ts` | 214 | route-host | 12 | route: GET /api/goals |
+| `wiring/worker-mcp.ts` | 214 | lib | 10 | state: lastTursoSync: Map, let relayStarted, let relaying, let relayAgain |
 | `wiring/dialogs.ts` | 213 | lib | 8 | emits: dialog, dialog_closed · listens: dialogWatcher.start |
-| `wiring/worker-mcp.ts` | 213 | lib | 8 | state: lastTursoSync: Map, let relayStarted, let relaying, let relayAgain |
 | `lib/board-page-capture.ts` | 211 | lib | 7 |  |
 | `lib/key-gate.ts` | 211 | lib | 9 |  |
 | `lib/tasks-agent-load.ts` | 211 | lib | 16 |  |
@@ -271,6 +271,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/tasks-agent-testdb.test-util.ts` | 82 | lib | 4 |  |
 | `lib/board-assets.ts` | 80 | lib | 9 |  |
 | `lib/rehydrate.ts` | 79 | lib | 1 |  |
+| `routes/brain-sweeps.ts` | 79 | lib | 6 |  |
 | `wiring/waiting.ts` | 78 | lib | 4 | emits: waiting_input |
 | `lib/tmux-inject.ts` | 77 | lib | 5 |  |
 | `lib/suggest-cleanup.ts` | 76 | lib | 4 |  |
@@ -311,7 +312,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/worker-turns.ts` | 51 | lib | 5 |  |
 | `lib/dispatch-mirror.ts` | 49 | lib | 5 |  |
 | `lib/worker-turn-watch.ts` | 49 | lib | 3 |  |
-| `routes/brain-sweeps.ts` | 49 | lib | 3 |  |
 | `lib/log.ts` | 48 | lib | 5 |  |
 | `wiring/brain-pr-park.ts` | 48 | lib | 3 |  |
 | `wiring/receipt-qa.ts` | 48 | lib | 4 | emits: receipt_qa |
@@ -343,8 +343,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `routes/builder-jobs.ts` | 28 | route-host | 1 | routes: 2 |
 | `wiring/design-state.ts` | 27 | lib | 6 |  |
 | `lib/worker-hook-gate.ts` | 25 | lib | 2 | state: let envReader |
+| `wiring/worker-blocked.ts` | 25 | lib | 2 |  |
 | `lib/session-removal-log.ts` | 24 | lib | 2 | state: let removedSinceDrain |
-| `wiring/worker-blocked.ts` | 24 | lib | 1 | listens: setInterval |
 | `wiring/copy-jobs.ts` | 20 | lib | 1 | emits: copy_jobs |
 | `lib/turso-test-preload.test-util.ts` | 16 | lib | 0 |  |
 | `wiring/builder-jobs.ts` | 16 | lib | 1 | emits: builder_jobs |

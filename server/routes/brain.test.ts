@@ -974,3 +974,46 @@ describe("POST /hooks/brain/deploy-sweep", () => {
     expect(spy.calls).toBe(1)
   })
 })
+
+describe("POST /hooks/brain/janitor-sweep + createJanitor gates", () => {
+  const FLOW = { authorization: "Bearer flow-test-key" }
+
+  test("cadence gates: first poke runs every loop, then each at its own rate", () => {
+    let t = 1_000_000
+    const calls: Record<string, number> = { receipt: 0, blocked: 0, worktree: 0 }
+    const janitor = sweeps.createJanitor({
+      receipt: () => { calls.receipt!++ },
+      blocked: () => { calls.blocked!++ },
+      worktree: () => { calls.worktree!++ },
+      now: () => t,
+    })
+    expect(janitor()).toEqual(["receipt", "blocked", "worktree"])
+    t += 10_000
+    expect(janitor()).toEqual(["receipt"])
+    t += 50_000 // 60s since start
+    expect(janitor()).toEqual(["receipt", "blocked"])
+    t += 240_000 // 300s since start
+    expect(janitor()).toEqual(["receipt", "blocked", "worktree"])
+    expect(calls).toEqual({ receipt: 4, blocked: 3, worktree: 2 })
+  })
+
+  test("route: right bearer runs the janitor and returns the ran loops; wrong bearer → 403", async () => {
+    const ran: string[] = []
+    const h = sweeps.createSweepRoute({
+      enabled: () => true,
+      flowKey: "flow-test-key",
+      runJanitor: () => { ran.push("receipt"); return ["receipt"] },
+    })
+    const poke = async (headers: Record<string, string>) => {
+      const req = new Request("http://localhost:4245/hooks/brain/janitor-sweep", { method: "POST", headers: { "content-type": "application/json", ...headers } })
+      recordPeer(req, "127.0.0.1")
+      const res = await h(req, new URL(req.url))
+      return { status: res!.status, json: await res!.json() as { ok?: boolean; ran?: string[] } }
+    }
+    expect((await poke({})).status).toBe(403)
+    const ok = await poke(FLOW)
+    expect(ok.status).toBe(200)
+    expect(ok.json).toEqual({ ok: true, ran: ["receipt"] })
+    expect(ran).toEqual(["receipt"])
+  })
+})

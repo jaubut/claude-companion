@@ -77,10 +77,7 @@ export async function syncWorkerTaskToTurso(
   }
 }
 
-/** Receipt relay pass interval (brain host): how fast a peer's (Mac) receipt lands; a local turn end kicks a pass at once. */
-const RECEIPT_POLL_MS = 10_000
 /** Finished tasks' worktrees close once their PR is merged or closed (supervisor.sweepWorktrees). */
-const WORKTREE_SWEEP_MS = 5 * 60_000
 const DELIVERED_MAX = 1_000
 let relayStarted = false
 let relaying = false
@@ -129,15 +126,18 @@ export const workerSupervisor = createWorkerSupervisor({
   onReceipt: () => kickReceiptRelay(),
 })
 
-/** Boot (cli.ts): drop finished workers' sessions every few seconds, and close their worktrees once done with. */
+/** One worktree sweep pass (the pr-watch flow pokes it via /hooks/brain/janitor-sweep). */
+export function runWorktreeSweep(): void {
+  void workerSupervisor.sweepWorktrees()
+    .then((ids) => { if (ids.length) companionLog(`[worker] worktree closed: ${ids.join(", ")}`) })
+    .catch((err: unknown) => companionLog(`[worker] worktree sweep: ${(err as Error)?.message ?? String(err)}`))
+}
+
+/** Boot (cli.ts): drop finished workers' sessions every few seconds; the worktree sweep is poked by the pr-watch flow. */
 export function startWorkerSessionPrune(): void {
   startGoneSessionPrune((id) => workerSupervisor.getTask(id)?.status === "running")
   if (process.env.NODE_ENV === "test") return
-  const sweep = () => void workerSupervisor.sweepWorktrees()
-    .then((ids) => { if (ids.length) companionLog(`[worker] worktree closed: ${ids.join(", ")}`) })
-    .catch((err: unknown) => companionLog(`[worker] worktree sweep: ${(err as Error)?.message ?? String(err)}`))
-  sweep()
-  setInterval(sweep, WORKTREE_SWEEP_MS).unref?.()
+  runWorktreeSweep()
 }
 
 /** Boot (cli.ts): idle and done sessions leave the drawer (lib/session-archive.ts); a worker card is done once its task stops running. */
@@ -185,8 +185,9 @@ const delivered = (() => {
   }
 })()
 
-/** One relay pass now (or right after the running one). Brain host only, after startWorkerReceiptRelay. */
-function kickReceiptRelay(): void {
+/** One relay pass now (or right after the running one). Brain host only, after startWorkerReceiptRelay.
+ *  The pr-watch flow pokes it via /hooks/brain/janitor-sweep; a local turn end kicks a pass at once. */
+export function kickReceiptRelay(): void {
   if (!relayStarted) return
   if (relaying) { relayAgain = true; return }
   relaying = true
@@ -198,12 +199,12 @@ function kickReceiptRelay(): void {
 }
 
 /** Boot (cli.ts), brain host: post every host's worker receipts into the brain thread until each is acked. Started after the
- *  first session discovery, so a receipt the outbox replays at boot finds its live repo lead instead of falling to the thread. */
+ *  first session discovery, so a receipt the outbox replays at boot finds its live repo lead instead of falling to the thread.
+ *  The 10 s relay poll is the pr-watch flow's janitor poke; a local turn end kicks a pass at once. */
 export function startWorkerReceiptRelay(): void {
   if (relayStarted || !brainEnabled() || process.env.NODE_ENV === "test") return
   relayStarted = true
   kickReceiptRelay()
-  setInterval(kickReceiptRelay, RECEIPT_POLL_MS).unref?.()
 }
 
 export const workerMcp = createWorkerMcpHandler({

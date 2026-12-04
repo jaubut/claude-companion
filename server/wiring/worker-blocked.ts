@@ -20,4 +20,5 @@ export const workerBlocked = createWorkerBlocked({
   }),
 })
 
-setInterval(() => workerBlocked.sweep(), 60_000).unref()
+/** One blocked-worker sweep (the pr-watch flow pokes it via /hooks/brain/janitor-sweep). */
+export const runBlockedSweep = (): void => workerBlocked.sweep()
