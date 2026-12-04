@@ -4532,7 +4532,7 @@
         },
         {
           "path": "lib/ops-triage.ts",
-          "lines": 365,
+          "lines": 411,
           "kind": "lib",
           "exports": [
             "OPS_TRIAGE_TIMEOUT_MS",
@@ -4543,6 +4543,10 @@
             "GEMINI_API_BASE",
             "OPENROUTER_ENDPOINT",
             "OPS_TRIAGE_AGY_SETTINGS",
+            "OPS_TRIAGE_CIRCUIT_THRESHOLD",
+            "OPS_TRIAGE_CIRCUIT_COOLDOWN_MS",
+            "resetOpsTriageCircuit",
+            "heuristicTriage",
             "OpsTriageMode",
             "OpsTriageAction",
             "OpsTriageProvider",
@@ -4556,7 +4560,10 @@
             "defaultRunAgy",
             "triageOpsEvents"
           ],
-          "state": [],
+          "state": [
+            "let agyCircuitFailures",
+            "let agyCircuitOpenUntil"
+          ],
           "emits": [],
           "consumes": [],
           "endpoints": [],
