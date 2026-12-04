@@ -213,6 +213,13 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
+### Change Plan — pr-watch-sweep (2026-12-04)
+**Request:** brain-as-flow slice 2 (`~/.agents/flows/brain-flow/DESIGN.md` strangle order): move the stuck-events/green-PR **poll schedule** to the weft `pr-watch` flow; companion keeps the logic, state (cursor/cooldowns/seen), card building and re-verification.
+**Done-when:** no `setInterval` drives stuck-events in the server; `POST /hooks/brain/stuck-sweep` (loopback + `FLOW_INGRESS_KEY` bearer) runs exactly one `tick()`; the `pr-watch` flow pokes it every 60 s; the green-PR 3-min gate stays inside `tick()`; restart replays nothing (cursor still in `brain_kv`).
+**Contracts touched:** NEW endpoint `POST /hooks/brain/stuck-sweep` (additive; sole consumer: the pr-watch flow). Removed export `startStuckEvents` (sole consumer: `companion-server.ts:93`). `createStuckEvents` return loses `start()` (no test uses it — all 17 call `tick()`). No frame/wire changes; `turso_unreachable` untouched.
+**Files:** `server/wiring/brain-stuck-events.ts` (drop timer/`start`/`POLL_MS`, export `runStuckSweep`), `server/companion-server.ts` (drop the start call + import), `server/routes/brain.ts` (route + flow-bearer guard reusing `resolveVaultKey`), `server/routes/brain.test.ts` (route tests: 403 no/wrong key, 200 runs tick), `docs/brain-api.md` (route doc), `STATE.md` (this plan).
+**Verify:** targeted `bun test server/wiring/brain-stuck-events.test.ts server/routes/brain.test.ts`; tsc/lint/archmap; live: `weft run --fire` on pr-watch → companion log shows a tick; curl without key → 403.
+
 ### Change Plan — pr-gates-ledger (2026-12-04) — ✅ shipped #399 (5ede310), zettlab deployed 2026-12-04; drift CLEAN
 **Request:** "pr-shepherd and the brain should live at the same place" → boundary (approved): weft owns workflows, the companion owns the agent runtime. Slice 1: the four brain PR gates (pr-merge, pr-close, pr-update-branch, pr-resolve-conflicts) stop deriving merge/review policy from PR comment stamps ("Auto-review"/"Kimi review" headings, `reviewed-sha`, `review-tier`) and flag files (`kimi/claude-review-paused/normal`), and read review/approval/stop state from the pr-flow ledger (Turso `agent_activity`) as the one machine source of truth. Stamps become human-only output; gate HTTP responses to `bin/*` stay shape-compatible (additive only).
 **Reconciled** with the five contract analysts' findings (provenance in **Analyst findings** at the end).
