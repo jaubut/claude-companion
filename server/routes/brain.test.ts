@@ -909,3 +909,37 @@ describe("POST /hooks/brain/dispatch & atomic <20ms local handoff + async tls-sq
     })
   })
 })
+
+describe("POST /hooks/brain/stuck-sweep", () => {
+  const FLOW = { authorization: "Bearer flow-test-key" }
+  const mk = (spy: { calls: number }, flowKey: string | null = "flow-test-key") => route.createBrainRoute({
+    wiring: harnessWiring,
+    sessions: () => sessions,
+    enabled: () => true,
+    flowKey,
+    runSweep: async () => { spy.calls++ },
+  })
+  const poke = async (h: ReturnType<typeof route.createBrainRoute>, headers: Record<string, string> = FLOW, peer = "127.0.0.1") => {
+    const req = new Request("http://localhost:4245/hooks/brain/stuck-sweep", { method: "POST", headers: { "content-type": "application/json", ...headers } })
+    recordPeer(req, peer)
+    const res = await h(req, new URL(req.url))
+    return res!.status
+  }
+
+  test("missing/wrong bearer → 403, non-loopback → 403, unset key → 503 — and no sweep runs", async () => {
+    const spy = { calls: 0 }
+    const h = mk(spy)
+    expect(await poke(h, {})).toBe(403)
+    expect(await poke(h, { authorization: "Bearer nope" })).toBe(403)
+    expect(await poke(h, FLOW, "100.64.0.9")).toBe(403)
+    expect(await poke(mk(spy, null), FLOW)).toBe(503)
+    expect(spy.calls).toBe(0)
+  })
+
+  test("the right bearer runs exactly one sweep → 200", async () => {
+    const spy = { calls: 0 }
+    const h = mk(spy)
+    expect(await poke(h)).toBe(200)
+    expect(spy.calls).toBe(1)
+  })
+})

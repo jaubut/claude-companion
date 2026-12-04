@@ -19,6 +19,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/brain.ts` | 598 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
 | `lib/a2ui-macros.ts` | 593 | lib | 14 |  |
 | `lib/worker-supervisor.ts` | 588 | lib | 5 |  |
+| `routes/brain.ts` | 587 | lib | 3 |  |
 | `lib/activity.ts` | 586 | lib | 17 | state: activityListeners: Set, sessionKeyOf: WeakMap, let lastSessions, let pruneTimer, let pollTimer, progress: WeakMap, agentStatusByKey: Map |
 | `lib/canvas-event-log.ts` | 578 | lib | 19 | state: let defaultStore |
 | `routes/hooks.ts` | 573 | route-host | 1 | emits: user_prompt · routes: 9 |
@@ -27,16 +28,15 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/keyboard-inject.ts` | 568 | lib | 4 | state: let injectQueue |
 | `lib/a2ui-actions.ts` | 566 | lib | 1 | state: inFlightActions: Map |
 | `wiring/brain-headless.ts` | 564 | lib | 8 |  |
-| `routes/brain.ts` | 559 | lib | 3 |  |
 | `lib/dispatch-tasks.ts` | 555 | lib | 55 |  |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
 | `lib/tasks-agent.ts` | 546 | lib | 39 |  |
 | `lib/resolver.ts` | 534 | lib | 46 | state: CLOSABLE: Set, REJECTABLE: Set, HELD_WHY: Set |
 | `lib/gemini4-orchestrator-client.ts` | 531 | lib | 10 |  |
 | `lib/link-media.ts` | 526 | lib | 22 | state: inflight: Map |
-| `wiring/brain-stuck-events.ts` | 515 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `lib/triage.ts` | 514 | lib | 47 | state: DESTRUCTIVE: Set |
 | `lib/spawn-session.ts` | 513 | lib | 26 | state: RETIRED_APPS: Set |
+| `wiring/brain-stuck-events.ts` | 511 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `routes/api.ts` | 507 | route-host | 1 | state: HISTORY_KINDS: Set, HISTORY_FILTERS: Set · emits: super_auto, resolved · routes: 26 |
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |
 | `lib/brain-stream.ts` | 501 | lib | 19 |  |

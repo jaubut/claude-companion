@@ -23,8 +23,11 @@ import { orchEmit } from "./orchestrator"
 // row to the brain thread. The cursor lives in brain_kv, so a restart replays nothing.
 // A row's text comes from fix agents and PR paths: only checked fields are posted,
 // and the reason is one quoted, bounded line of data.
+//
+// Schedule: the weft `pr-watch` flow pokes `runStuckSweep` once a minute via
+// POST /hooks/brain/stuck-sweep (brain-as-flow slice 2); the green-PR pass stays
+// gated to GREEN_POLL_MS inside tick().
 
-const POLL_MS = 60_000
 export const GREEN_POLL_MS = 3 * 60_000
 const CURSOR_KEY = "stuck-events-cursor"
 const SEEN_KEY = "stuck-events-seen"
@@ -153,7 +156,6 @@ export function stuckLine(m: Record<string, unknown>): string | null {
 }
 
 export function createStuckEvents(deps: StuckEventsDeps) {
-  let timer: ReturnType<typeof setInterval> | null = null
   let ticking = false
   const nowFn = deps.now ?? Date.now
   const cooldownMs = deps.cooldownMs ?? COOLDOWN_MS
@@ -408,12 +410,6 @@ export function createStuckEvents(deps: StuckEventsDeps) {
 
   return {
     tick,
-    start(): void {
-      if (timer) return
-      void tick()
-      timer = setInterval(() => void tick(), POLL_MS)
-      timer.unref?.()
-    },
   }
 }
 
@@ -511,4 +507,4 @@ const stuckEvents = createStuckEvents({
   onStuckRow: (m) => emitStuckPrGateCard(m, { log: companionLog }),
 })
 
-export const startStuckEvents = (): void => stuckEvents.start()
+export const runStuckSweep = (): Promise<void> => stuckEvents.tick()

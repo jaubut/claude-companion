@@ -52,7 +52,6 @@ import { ensureUtf8Locale } from "./lib/tmux-pane"
 import { brainRoute } from "./routes/brain"
 import { handleWorkerBlockedRoute } from "./routes/worker-blocked"
 import { brainWiring, setBrainDeliver } from "./wiring/brain"
-import { startStuckEvents } from "./wiring/brain-stuck-events"
 import { brainEnabled } from "./lib/brain"
 import { startAutoDeploy } from "./wiring/auto-deploy"
 import { replayWorkerPrLinks } from "./wiring/worker-mcp"
@@ -90,7 +89,8 @@ export function createCompanionServer(port: number) {
   startDesignStateWatcher()
   // brain-v2: the supervised brain agent runs on the host that opts in (Zettlab).
   // and with it the auto-deployer (wiring/auto-deploy.ts: claude-companion + claude-config follow origin/main).
-  if (brainEnabled()) { brainWiring.start(); startAutoDeploy(); startStuckEvents() }
+  // The stuck-events sweep is poked by the weft pr-watch flow via /hooks/brain/stuck-sweep.
+  if (brainEnabled()) { brainWiring.start(); startAutoDeploy() }
   watchTailscaleName()
   const server = Bun.serve<WsData>({
     port,
