@@ -213,7 +213,7 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
-### Change Plan — pr-gates-ledger (2026-12-04)
+### Change Plan — pr-gates-ledger (2026-12-04) — ✅ shipped #399 (5ede310), zettlab deployed 2026-12-04; drift CLEAN
 **Request:** "pr-shepherd and the brain should live at the same place" → boundary (approved): weft owns workflows, the companion owns the agent runtime. Slice 1: the four brain PR gates (pr-merge, pr-close, pr-update-branch, pr-resolve-conflicts) stop deriving merge/review policy from PR comment stamps ("Auto-review"/"Kimi review" headings, `reviewed-sha`, `review-tier`) and flag files (`kimi/claude-review-paused/normal`), and read review/approval/stop state from the pr-flow ledger (Turso `agent_activity`) as the one machine source of truth. Stamps become human-only output; gate HTTP responses to `bin/*` stay shape-compatible (additive only).
 **Reconciled** with the five contract analysts' findings (provenance in **Analyst findings** at the end).
 **Amended 2026-12-04** (Jeremie: GO with two amendments): **A** — the low-file loosening is VETOED: the gate requires a ledger approval for EVERY tier, the file list never exempts; **B** — stop referencing Turso as the DB (GCP tls-sqld only now): zero new turso-named identifiers, the `turso_unreachable` wire code stays pinned (iOS evidence in Fan-in), the full de-Turso rename is filed as its own /change (Out of scope).
