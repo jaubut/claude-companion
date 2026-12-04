@@ -9,7 +9,7 @@ import { redactSecrets } from "./secret-redact"
 import {
   ALLOWED_FAMILIES, ALLOWED_MODES, DEFAULT_GEMINI_WORKER_MODEL, DEFAULT_REAP_GRACE_MS, REPO_NAME_RE, SAFE_IDENTIFIER_RE, TASK_ID_RE, WORKER_FOOTER, WORKER_SHIP_RULE, WORKER_TURN_RULE,
   type PlanProgress, type StreamJsonEvent, type WorkerFamily, type WorkerProgress, type WorkerTaskStatus,
-  applyProgressEvent, buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs, progressOf,
+  applyProgressEvent, buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs, buildHeadlessKimiArgs, progressOf,
   buildHeadlessWorkerInvocation, buildWorkerEnv, defaultLoadAgentSecrets, modelFitsFamily, normalizeAgyCliModelFlag, parseStreamJsonLine, resolveWorkerFamily,
 } from "./worker-invocation"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, attachDetachedWorker, defaultSpawnWorker, spawnDetachedWorker } from "./worker-spawn"
@@ -24,7 +24,7 @@ import { cloneRepo, closeTaskWorktree, parseTarget, defaultResolveRepoDir, ensur
 export {
   ALLOWED_FAMILIES, ALLOWED_MODES, REPO_NAME_RE, SAFE_IDENTIFIER_RE, TASK_ID_RE, WORKER_SHIP_RULE, WORKER_TURN_RULE,
   type SpawnWorkerOpts, type SpawnedWorkerHandle, defaultSpawnWorker, type StreamJsonEvent, type WorkerFamily, type WorkerTaskStatus,
-  buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs,
+  buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs, buildHeadlessKimiArgs,
   buildHeadlessWorkerInvocation, buildWorkerEnv, parseStreamJsonLine, resolveWorkerFamily,
 }
 

@@ -3,7 +3,7 @@
 #
 #   bin/dispatch --turn <sourceTurnId> --note <projects/... note id> --repo <repo> \
 #                --prompt "<what the builder must do>" [--title "<title>"] [--why "<one line>"] \
-#                [--task <id>] [--family claude|codex|gemini] [--agent <agent>] [--model <model>] \
+#                [--task <id>] [--family claude|codex|gemini|kimi] [--agent <agent>] [--model <model>] \
 #                [--mode auto] [--host local|zettlab|mac]
 #
 # Persists the handoff locally to Companion SQLite in < 20ms, syncs `tasks` + `agent_activity` to

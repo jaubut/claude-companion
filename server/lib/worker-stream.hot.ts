@@ -159,14 +159,14 @@ function shortPath(raw: unknown, prefix: string): string {
 }
 
 /** A full todo list (TodoWrite `todos[{content, status, activeForm}]`, write_todos `todos[{description, status}]`,
- *  Codex `items[{text, completed}]`) → done / total and the current item. null = not a usable list. */
+ *  TodoList `todos[{title, status}]`, Codex `items[{text, completed}]`) → done / total and the current item. null = not a usable list. */
 export function planProgress(items: unknown, source: PlanProgress["source"]): PlanProgress | null {
   if (!Array.isArray(items)) return null
   const list = items.filter((i): i is Record<string, unknown> => !!i && typeof i === "object")
     .map((i) => ({
-      text: [i.activeForm, i.content, i.description, i.text, i.step].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "",
-      todo: [i.content, i.description, i.text, i.step].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "",
-      status: i.completed === true ? "completed" : typeof i.status === "string" ? i.status : "pending",
+      text: [i.activeForm, i.content, i.description, i.text, i.step, i.title].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "",
+      todo: [i.content, i.description, i.text, i.step, i.title].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "",
+      status: i.completed === true || i.status === "done" ? "completed" : typeof i.status === "string" ? i.status : "pending",
     }))
     .filter((i) => i.status !== "cancelled")
   if (!list.length) return null
@@ -192,7 +192,7 @@ function toolStep(name: string, input: Record<string, unknown>): string {
     const said = typeof input.description === "string" ? redactSecrets(input.description).replace(/\s+/g, " ").trim() : ""
     return said ? clipLabel(said) : commandLabel(input.command ?? input.CommandLine)
   }
-  if (name === "TodoWrite" || name === "write_todos") return "Updating plan"
+  if (name === "TodoWrite" || name === "write_todos" || name === "TodoList") return "Updating plan"
   return clipLabel(`Tool: ${name.split("__").at(-1)}`)
 }
 
@@ -335,6 +335,35 @@ export function parseStreamJsonLine(line: string): StreamJsonEvent | null {
     }
     return out
   }
+
+  // kimi (`-p --output-format stream-json`): role-tagged rows, no `type` on assistant rows. Tool calls arrive
+  // OpenAI-style (`tool_calls[].function.{name,arguments}`, arguments a JSON string); the closing
+  // `session.resume_hint` meta row only prints once the turn ended cleanly, so it marks done (errors exit
+  // non-zero with a plain-text stderr line instead — the supervisor's exit path reports those).
+  if (obj.role === "assistant") {
+    if (Array.isArray(obj.tool_calls)) {
+      for (const call of obj.tool_calls) {
+        if (!call || typeof call !== "object") continue
+        const fn = (call as Record<string, unknown>).function
+        if (!fn || typeof fn !== "object" || Array.isArray(fn)) continue
+        const f = fn as Record<string, unknown>
+        const name = typeof f.name === "string" && f.name.trim() ? f.name : "tool"
+        let params: Record<string, unknown> = {}
+        if (typeof f.arguments === "string") {
+          try { const p: unknown = JSON.parse(f.arguments); if (p && typeof p === "object" && !Array.isArray(p)) params = p as Record<string, unknown> } catch { /* partial args */ }
+        } else if (f.arguments && typeof f.arguments === "object" && !Array.isArray(f.arguments)) params = f.arguments as Record<string, unknown>
+        out.step = toolStep(name, params)
+        if (name === "TodoList" || name === "TodoWrite" || name === "write_todos") setPlan(out, params.todos, "todos")
+      }
+    }
+    if (typeof obj.content === "string" && obj.content.trim()) {
+      out.assistantText = obj.content.trim()
+      const pr = out.assistantText.match(PR_URL_RE)?.[0]
+      if (pr) out.prUrl = pr
+    }
+    return Object.keys(out).length > 0 ? out : null
+  }
+  if (obj.role === "meta" && obj.type === "session.resume_hint") { out.done = true; out.isError = false; return out }
 
   return Object.keys(out).length > 0 ? out : null
 }

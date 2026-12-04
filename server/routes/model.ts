@@ -14,7 +14,7 @@ import { deskRunner } from "../wiring/desk-deliver"
 
 interface HeadlessModelEntry {
   id: string
-  family: "claude" | "codex" | "gemini"
+  family: "claude" | "codex" | "gemini" | "kimi"
   text: string
   aliases: string[]
 }
@@ -40,12 +40,16 @@ const HEADLESS_MODELS: HeadlessModelEntry[] = [
   { id: "Gemini 4 Carbon (High)", family: "gemini", text: "Gemini 4 Carbon (High) · Frontier multimodal", aliases: ["gemini-4-carbon-high", "gemini 4 carbon (high)"] },
   { id: "Gemini 3.8 Flash (High)", family: "gemini", text: "Gemini 3.8 Flash (High) · High-speed agentic", aliases: ["gemini-3.8-flash-high", "gemini 3.8 flash (high)", "gemini 3.8 flash"] },
   { id: "gemini-3.1-pro-preview", family: "gemini", text: "Gemini 3.1 Pro · Google flagship multimodal agent", aliases: ["gemini-3.1-pro-preview", "gemini"] },
+  { id: "kimi-for-coding", family: "kimi", text: "Kimi for Coding · Kimi subscription default", aliases: ["kimi", "kimi-for-coding", "kimi-code/kimi-for-coding"] },
+  { id: "kimi-for-coding-highspeed", family: "kimi", text: "Kimi for Coding Highspeed · Faster Kimi turns", aliases: ["kimi-for-coding-highspeed", "kimi highspeed"] },
+  { id: "k3.1-pro-highspeed", family: "kimi", text: "K3.1 Pro Highspeed · Kimi pro model", aliases: ["k3.1-pro-highspeed", "k3.1"] },
+  { id: "k3-256k", family: "kimi", text: "K3 256k · Long-context Kimi", aliases: ["k3-256k", "k3"] },
 ]
 
 function isHeadlessSession(session: Session | null): boolean {
   if (!session) return false
   if (typeof session.herdrPane === "string" && session.herdrPane.startsWith("headless:")) return true
-  if (session.agent === "gemini" || session.agent === "codex") return true
+  if (session.agent === "gemini" || session.agent === "codex" || session.agent === "kimi") return true
   return false
 }
 
@@ -68,9 +72,11 @@ function buildHeadlessChoices(session: Session): ModelChoice[] {
     ? "claude-opus-5-5"
     : session.agent === "codex"
       ? "gpt-5.4"
-      : session.taskId === "brain"
-        ? "gemini-4-carbon-low"
-        : "gemini-4-carbon-high"
+      : session.agent === "kimi"
+        ? "kimi-for-coding"
+        : session.taskId === "brain"
+          ? "gemini-4-carbon-low"
+          : "gemini-4-carbon-high"
   const rawCurrent = (
     session.taskId === "brain"
       ? (session.model || getBrainModel())
