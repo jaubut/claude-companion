@@ -19,8 +19,8 @@ import { agyBin, normalizeAgyCliModelFlag } from "./worker-invocation"
 export const OPS_TRIAGE_TIMEOUT_MS = 18_000
 export const OPS_TRIAGE_HTTP_TIMEOUT_MS = 4_000
 export const DEFAULT_AGY_TRIAGE_MODEL = "gemini-4-carbon-low"
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-export const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash"
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+export const DEFAULT_OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
 export const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 export const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 
