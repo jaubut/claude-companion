@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { type Mirror, createDispatchWiring } from "./dispatch-poller"
-import { shepherdOf, stageFields, taskStage } from "./dispatch-stage"
+import { listPrLedger, shepherdOf, stageFields, taskStage } from "./dispatch-stage"
 import { type DispatchTask, fromRow, phaseOf, seenKey } from "./dispatch-tasks"
 import type { QueryFn, Row } from "./turso"
 
@@ -124,6 +124,32 @@ describe("shepherdOf", () => {
   test("review: CHANGES → changes; UNVERIFIED → none; newest wins", () => {
     expect(shepherdOf(ledger(act("pr:review", { verdict: "APPROVE" }), act("pr:review", { verdict: "CHANGES" })), NOW).review).toBe("changes")
     expect(shepherdOf(ledger(act("pr:review", { verdict: "UNVERIFIED" })), NOW).review).toBe("none")
+  })
+
+  test("review reads pr:flow-round rows (#399): verdict, findings ⇒ changes, newest wins, legacy empty round pending", () => {
+    expect(shepherdOf(ledger(act("pr:flow-round", { verdict: "APPROVE", findings: [] })), NOW).review).toBe("approved")
+    expect(shepherdOf(ledger(act("pr:flow-round", { findings: ["still broken"] })), NOW).review).toBe("changes")
+    expect(shepherdOf(ledger(act("pr:review", { verdict: "APPROVE" }), act("pr:flow-round", { verdict: "CHANGES", findings: [] })), NOW).review).toBe("changes")
+    expect(shepherdOf(ledger(act("pr:flow-round", { findings: ["x"] }), act("pr:review", { verdict: "APPROVE" })), NOW).review).toBe("approved")
+    expect(shepherdOf(ledger(act("pr:flow-round", { findings: [] })), NOW).review).toBe("pending")
+  })
+})
+
+describe("listPrLedger: pr:flow-round rows keyed by PR url", () => {
+  test("a weft round (target_kind pr, target_id url) lands on the task carrying that PR, ordered by id", async () => {
+    const id = "9".repeat(32)
+    const task = t({ id, dispatch_status: "completed", dispatch_pr_url: PR })
+    const gates = act("pr:local-gates", { tests: "pass", build: "pass" }, "2026-10-16 12:00:00", id)
+    const round = act("pr:flow-round", { url: PR, head: "abc1234", round: 2, verdict: "APPROVE", findings: [] }, "2026-10-16 12:05:00", PR)
+    const other = act("pr:flow-round", { url: "https://github.com/jaubut/dash/pull/99", findings: ["x"] }, "2026-10-16 12:06:00", "https://github.com/jaubut/dash/pull/99")
+    const query: QueryFn = async (sql, args) => {
+      if (!sql.includes("FROM agent_activity")) return []
+      if (sql.includes("target_kind = 'task'")) return [gates].filter((r) => args.includes(String(r.target_id)))
+      return [other, round].filter((r) => args.includes(JSON.parse(String(r.meta)).url))
+    }
+    const ledgerRows = (await listPrLedger(query, [task])).get(id) ?? []
+    expect(ledgerRows.map((r) => r.action)).toEqual(["pr:flow-round", "pr:local-gates"])
+    expect(stageFields(task, ledgerRows, NOW).shepherd).toEqual({ ci: "passing", review: "approved", parked: false })
   })
 })
 
