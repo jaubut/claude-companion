@@ -1,4 +1,5 @@
 import { checkBearer, unauthorized } from "../lib/auth"
+import { pidInAncestry } from "../lib/agent-pid"
 import { BRAIN_AGENT, LEAD_PREFIX, brainEnabled } from "../lib/brain"
 import { type Session, listSessions } from "../lib/sessions"
 import { clientOrigin, peerOf } from "../lib/vault-guard"
@@ -38,7 +39,9 @@ function callerAuthorizedOnHook(req: Request, deps: WorkerMcpRouteDeps): boolean
     const st = (deps.wiring ?? brainWiring).status()
     if (!st.sessionKey) return false
     const s = sessions.find((x) => x.key === st.sessionKey)
-    const brain = sessions.find((x) => x.pid === pid && x.key === st.sessionKey) ?? sessions.find((x) => x.pid === pid)
+    // The registered brain pid is the spawn wrapper (systemd-run); the turn's bin/* discovers the agent
+    // pid beneath it, so accept a caller whose pid descends from the registered one.
+    const brain = sessions.find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? sessions.find((x) => x.pid === pid)
     return !!s && !!brain && brain.key === s.key && brain.sessionId === s.sessionId && brain.taskId === BRAIN_AGENT
   }
   if (taskId.startsWith(LEAD_PREFIX)) {

@@ -1,6 +1,7 @@
 import type { A2UIEngineDeps } from "../lib/a2ui"
 import { executeA2UIMacro, handleA2UIAction } from "../lib/a2ui-macros"
 import { checkBearer, unauthorized } from "../lib/auth"
+import { pidInAncestry } from "../lib/agent-pid"
 import { BRAIN_AGENT, BRAIN_THREAD, LEAD_PREFIX, brainEnabled, brainText, leadSlug } from "../lib/brain"
 import { runBrainLoadSkill } from "../lib/brain-turn-harness"
 import { latestRows, rowsSince } from "../lib/brain-trace"
@@ -128,7 +129,9 @@ function proposeRefusal(req: Request, deps: BrainRouteDeps): Response | null {
   const st = deps.wiring.status()
   if (!pid || !st.sessionKey) return fail(403, "forbidden")
   const s = deps.sessions().find((x) => x.key === st.sessionKey)
-  const brain = deps.sessions().find((x) => x.pid === pid && x.key === st.sessionKey) ?? deps.sessions().find((x) => x.pid === pid)
+  // The registered brain pid is the spawn wrapper (systemd-run); the turn's bin/* discovers the agent pid
+  // beneath it, so accept a caller whose pid descends from the registered one.
+  const brain = deps.sessions().find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? deps.sessions().find((x) => x.pid === pid)
   if (!s || !brain || brain.key !== s.key || brain.sessionId !== s.sessionId || brain.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
   return null
 }
