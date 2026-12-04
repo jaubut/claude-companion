@@ -213,7 +213,7 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
-### Change Plan — deploy-sweep (2026-12-04)
+### Change Plan — deploy-sweep (2026-12-04) — ✅ shipped #405 (929e61b), zettlab deployed 2026-12-04; pr-watch deployTick live (first self-fired poke 200 at 15:23 UTC)
 **Request:** brain-as-flow slice 3 (`~/.agents/flows/brain-flow/DESIGN.md`): move the auto-deploy **poll schedule** to the weft `pr-watch` flow; companion keeps the deploy logic, debounce state, ledger rows and the restart itself. Side effect: the restarter no longer lives inside the process it restarts' schedule.
 **Done-when:** no `setInterval` drives auto-deploy; `POST /hooks/brain/deploy-sweep` (loopback + `FLOW_INGRESS_KEY`) runs one `createAutoDeploy.tick()` (both repos, debounce state intact); `startAutoDeploy` still creates the live instance + `confirmBoot`; the pr-watch flow pokes it every 60 s (offset from the stuck poke).
 **Contracts touched:** NEW endpoint `POST /hooks/brain/deploy-sweep` (additive; sole consumer: pr-watch flow). `startAutoDeploy` loses the interval (sole caller `companion-server.ts:93`, unchanged — live instance + confirmBoot still start). No wire changes.
