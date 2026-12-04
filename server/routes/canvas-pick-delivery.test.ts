@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { realHerdr } from "../lib/herdr"
 import { keyGate } from "../lib/key-gate"
 import * as keyboard from "../lib/keyboard-inject"
 import * as submit from "../lib/submit-confirm"
@@ -18,9 +17,8 @@ let canvas: typeof import("../wiring/canvas")
 beforeAll(async () => { canvas = await import("../wiring/canvas") })
 afterAll(() => { for (const n of canvas.canvasStore.nodes()) canvas.canvasStore.removeNode(n.id) })
 
-for (const waitAt of ["pane", "herdr keyboard", "tmux keyboard"] as const) test(`pick: tty reused during the ${waitAt} lock wait types nothing and releases the claim`, async () => {
-  const tmux = waitAt === "tmux keyboard"
-  const meta = { cwd: "/tmp/canvas-pick-lock", tty: "/dev/pts/987", ...(tmux ? { tmuxPane: "%987" } : { herdrPane: "w987:p1" }) }
+for (const waitAt of ["pane", "keyboard"] as const) test(`pick: tty reused during the ${waitAt} lock wait types nothing and releases the claim`, async () => {
+  const meta = { cwd: "/tmp/canvas-pick-lock", tty: "/dev/pts/987", tmuxPane: "%987" }
   const original = recordSession({ ...meta, sessionId: "sid-before-wait" }, { sessionIdConfirmed: true })!
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
@@ -47,19 +45,13 @@ for (const waitAt of ["pane", "herdr keyboard", "tmux keyboard"] as const) test(
     // Only replace the external tmux process; its delivery lock and final guard stay real.
     spyOn(keyboard, "injectText").mockImplementation((text, target, opts) => injectText(text, target, {
       ...opts, sendKeys: async (args) => {
-        if (args.includes("-l")) typed.push(args.at(-1)!)
-        else submit.noteUserPromptSubmit({ tty: meta.tty }, text)
+        if (args.includes("-l")) {
+          if (args.at(-1) === "earlier prompt") { entered.resolve(); await release.promise }
+          else typed.push(args.at(-1)!)
+        } else submit.noteUserPromptSubmit({ tty: meta.tty }, text)
         return { ok: true, reason: "" }
       },
     })),
-    spyOn(realHerdr, "call").mockImplementation(async (args) => {
-      if (args[0] === "agent" && args[1] === "prompt") {
-        if (args[3] === "earlier prompt") { entered.resolve(); await release.promise }
-        else typed.push(args[3]!)
-        submit.noteUserPromptSubmit({ tty: meta.tty }, args[3])
-      }
-      return {}
-    }),
   ]
   canvas.setCanvasDeliver(deliverInject)
   const route = createCanvasRoute({
@@ -75,7 +67,7 @@ for (const waitAt of ["pane", "herdr keyboard", "tmux keyboard"] as const) test(
     return (await route(req, new URL(req.url)))!
   }
   const earlier = waitAt === "pane" ? injectConfirmed("earlier prompt", original)
-    : keyGate.send(tmux ? "%987" : "herdr|w987:p1", "Down", async () => { entered.resolve(); await release.promise })
+    : keyGate.send("%987", "Down", async () => { entered.resolve(); await release.promise })
   let pending: Promise<Response> | undefined
   try {
     await entered.promise // An earlier delivery holds the real pane or keyboard lock.
@@ -111,21 +103,25 @@ for (const waitAt of ["pane", "herdr keyboard", "tmux keyboard"] as const) test(
 
 for (const edgeSend of [false, true]) for (const guarded of [false, true]) {
   test(`${edgeSend ? "edge /send" : "shared /send"}: ${guarded ? "opt-in guard refuses a reused tty" : "omitting the callback preserves main behavior"}`, async () => {
-    const meta = { cwd: "/tmp/canvas-send-default", tty: "/dev/pts/989", herdrPane: "w989:p1" }
+    const meta = { cwd: "/tmp/canvas-send-default", tty: "/dev/pts/989", tmuxPane: "%989" }
     const original = recordSession({ ...meta, sessionId: "send-before" }, { sessionIdConfirmed: true })!
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const typed: string[] = []
+    const injectText = keyboard.injectText
     const spies = [
       spyOn(dialogs, "yieldPaneForInject").mockImplementation(async () => { entered.resolve(); await release.promise; return true }),
       spyOn(dialogs, "openDialogFor").mockResolvedValue(null),
       spyOn(dialogs, "screenSnapshotFor").mockResolvedValue(undefined),
       spyOn(dialogs, "paneWidthFor").mockResolvedValue(undefined),
       spyOn(context, "contextPrompt").mockResolvedValue({ ok: true, text: "edge prompt" }),
-      spyOn(realHerdr, "call").mockImplementation(async (args) => {
-        if (args[1] === "prompt") { typed.push(args[3]!); submit.noteUserPromptSubmit({ tty: meta.tty }, args[3]) }
-        return {}
-      }),
+      spyOn(keyboard, "injectText").mockImplementation((text, target, opts) => injectText(text, target, {
+        ...opts, sendKeys: async (args) => {
+          if (args.includes("-l")) typed.push(args.at(-1)!)
+          else submit.noteUserPromptSubmit({ tty: meta.tty }, text)
+          return { ok: true, reason: "" }
+        },
+      })),
     ]
     canvas.setCanvasDeliver(deliverInject)
     const from = canvas.canvasStore.addNode({ kind: "task", ref: "task-send", x: 0, y: 0, w: 1, h: 1, data: {} }, 1).node
@@ -164,13 +160,14 @@ for (const edgeSend of [false, true]) for (const guarded of [false, true]) {
 }
 
 for (const waitAt of ["preflight", "keyboard"] as const) test(`pick: group move during ${waitAt} suppresses stale A after picking B`, async () => {
-  const meta = { cwd: "/tmp/canvas-group-wait", tty: "/dev/pts/988", herdrPane: "w988:p1", sessionId: "group-sid" }
+  const meta = { cwd: "/tmp/canvas-group-wait", tty: "/dev/pts/988", tmuxPane: "%988", sessionId: "group-sid" }
   const session = recordSession(meta, { sessionIdConfirmed: true })!
   const entered = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   const waiting = Promise.withResolvers<void>()
   const typed: string[] = []
   let first = true
+  const injectText = keyboard.injectText
   const gateSend = keyGate.send
   const spies = [
     spyOn(dialogs, "yieldPaneForInject").mockImplementation(async () => {
@@ -185,10 +182,13 @@ for (const waitAt of ["preflight", "keyboard"] as const) test(`pick: group move 
       if (args[1] === "Enter") waiting.resolve()
       return result
     }),
-    spyOn(realHerdr, "call").mockImplementation(async (args) => {
-      if (args[1] === "prompt") { typed.push(args[3]!); submit.noteUserPromptSubmit({ tty: meta.tty }, args[3]) }
-      return {}
-    }),
+    spyOn(keyboard, "injectText").mockImplementation((text, target, opts) => injectText(text, target, {
+      ...opts, sendKeys: async (args) => {
+        if (args.includes("-l")) typed.push(args.at(-1)!)
+        else submit.noteUserPromptSubmit({ tty: meta.tty }, text)
+        return { ok: true, reason: "" }
+      },
+    })),
   ]
   canvas.setCanvasDeliver(deliverInject)
   const route = createCanvasRoute({ store: canvas.canvasStore, status: () => ({}), host: "test", notify: () => {},
@@ -199,7 +199,7 @@ for (const waitAt of ["preflight", "keyboard"] as const) test(`pick: group move 
     const req = new Request(`http://localhost/api/canvas/nodes/${id}${suffix}`, { method, body: JSON.stringify(data) })
     return (await route(req, new URL(req.url)))!
   }
-  const held = waitAt === "keyboard" ? keyGate.send("herdr|w988:p1", "Down", async () => { entered.resolve(); await release.promise }) : null
+  const held = waitAt === "keyboard" ? keyGate.send("%988", "Down", async () => { entered.resolve(); await release.promise }) : null
   let a: Promise<Response> | undefined
   let b: Promise<Response> | undefined
   try {

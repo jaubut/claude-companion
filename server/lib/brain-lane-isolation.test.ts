@@ -195,7 +195,7 @@ describe("Phase 3: Lane A / Lane B Isolation under synthetic ops-triage load", (
       now: () => Date.now(),
       alive: async () => true,
       agentPane: async () => "p_lane_a",
-      spawn: async () => ({ ok: true, app: "herdr", herdrPane: "p_lane_a", sessionName: "brain" }),
+      spawn: async () => ({ ok: true, herdrPane: "p_lane_a", sessionName: "brain" }),
       stopAgent: async () => {},
       sessions: () => [activeSession],
       sessionByKey: (k) => (k === activeSession.key ? activeSession : null),

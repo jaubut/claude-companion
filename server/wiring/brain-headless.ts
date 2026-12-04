@@ -464,7 +464,7 @@ export function createHeadlessBrainRunner(hooks: {
         await ensureWarmAgy(prewarmModel)
       }
       syncSession(sessionModel)
-      return { ok: true, app: "herdr", herdrPane: HEADLESS_BRAIN_PANE, sessionName: BRAIN_AGENT }
+      return { ok: true, herdrPane: HEADLESS_BRAIN_PANE, sessionName: BRAIN_AGENT }
     },
     async stopAgent(): Promise<void> {
       brainAlive = false; interruptGen++

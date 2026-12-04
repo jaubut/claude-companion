@@ -20,8 +20,7 @@ import { getSessionByKey, type Session } from "../lib/sessions"
 import { readClaudeSessionFile } from "../lib/discover"
 import { transcriptPath } from "../lib/session-titles"
 import { injectRefusal, paneNotReady } from "../lib/inject-guard"
-import { injectVerified, injectVerifiedHerdr } from "../lib/inject-verified"
-import { herdrPaneOf } from "../lib/herdr"
+import { injectVerified } from "../lib/inject-verified"
 import { paneRefOf, paneTooNarrow } from "../lib/tmux-pane"
 import { broadcast } from "../state"
 import { apnsConfigured } from "../lib/apns"
@@ -31,7 +30,7 @@ import { isDeskRow } from "../lib/desk-runner"
 import { deskRunner } from "./desk-deliver"
 
 // Real deps for lib/auto-compact.ts. Two hard rules on the inject:
-//   - only into the session's OWN pane, tmux or herdr: no pane → "unknown"
+//   - only into the session's OWN tmux pane: no pane → "unknown"
 //     input state → the gate refuses; the delivery is passed without a tty so
 //     a failed send can never fall back to the AppleScript
 //     (focus-the-terminal) path;
@@ -54,9 +53,9 @@ async function agentStatus(key: string): Promise<string> {
   return s.agentStatus || ""
 }
 
-// The session's own pane: tmux (paneRefOf), else its herdr pane.
+// The session's own tmux pane.
 function hasPane(s: Session): boolean {
-  return !!paneRefOf(s) || !!herdrPaneOf(s)
+  return !!paneRefOf(s)
 }
 
 async function inputState(key: string): Promise<InputState> {
@@ -97,10 +96,9 @@ async function inject(key: string, text: string): Promise<{ ok: boolean; error?:
   }
   // Typed in stages (never pasted: a pasted slash command does not run) +
   // read-back, Enter only if the input starts with `/compact keep:`
-  // (lib/inject-verified.ts). tmux or herdr, never the osascript fallback.
-  const ref = paneRefOf(s)
-  const herdrPane = herdrPaneOf(s)
-  const res = ref ? await injectVerified(ref, text) : await injectVerifiedHerdr(herdrPane, text)
+  // (lib/inject-verified.ts). tmux, never the osascript fallback.
+  const ref = paneRefOf(s)!
+  const res = await injectVerified(ref, text)
   if (res.ok) return { ok: true }
   // Text left in the box blocks every later inject (input_not_empty): say so
   // on every client, not only in the log.

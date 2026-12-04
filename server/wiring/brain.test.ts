@@ -61,7 +61,7 @@ interface Harness {
 function harness(opts: { eventCoalesceMs?: number; middayRollover?: boolean; laneIsolation?: boolean; triageEvents?: Parameters<typeof mod.createBrainWiring>[0]["triageEvents"] } = {}): Harness {
   const h: Harness = {
     delivered: [], frames: [], pushes: 0, spawns: 0, stops: 0,
-    set: { alive: false, paused: false, sessions: [], reply: { status: 200, body: { ok: true } }, now: 1_000_000, spawn: { ok: true, app: "herdr", herdrPane: "p_brain", sessionName: "brain" }, agentPane: "", agentStatus: "", transcriptReply: "", resumes: [], interrupts: 0 },
+    set: { alive: false, paused: false, sessions: [], reply: { status: 200, body: { ok: true } }, now: 1_000_000, spawn: { ok: true, herdrPane: "p_brain", sessionName: "brain" }, agentPane: "", agentStatus: "", transcriptReply: "", resumes: [], interrupts: 0 },
   } as unknown as Harness
   h.w = mod.createBrainWiring({
     now: () => h.set.now,
@@ -1037,7 +1037,7 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
       now: () => 1_000_000,
       alive: async () => true,
       agentPane: async () => "p_brain",
-      spawn: async () => ({ ok: true, app: "herdr", herdrPane: "p_brain", sessionName: "brain" }),
+      spawn: async () => ({ ok: true, herdrPane: "p_brain", sessionName: "brain" }),
       stopAgent: async () => {},
       sessions: () => [s],
       sessionByKey: (k) => (k === s.key ? s : null),

@@ -6,12 +6,10 @@
 // which instance their reply lands in.
 
 import { companionLog } from "./log"
-import { keyGate } from "./key-gate"
+import { INJECT_QUEUE_MS, INJECT_SEND_MS, keyGate } from "./key-gate"
 import { deliverViaTmux, tmuxSendKeys, TMUX_PANE_RE, type TmuxSender } from "./tmux-inject"
 export { deliverViaTmux, tmuxSendKeys, type TmuxResult } from "./tmux-inject"
 import { type PaneRef, paneKey, resolveTmuxRefFromTty, tmuxArgv, tmuxSocketFlags } from "./tmux-pane"
-import { type Herdr, herdrGateKey, herdrPaneOf } from "./herdr"
-import { INJECT_QUEUE_MS, INJECT_SEND_MS, deliverViaHerdr, herdrPickerIO } from "./herdr-inject"
 
 export interface InjectTarget {
   tty?: string
@@ -26,9 +24,6 @@ export interface InjectTarget {
   // The tmux server that pane is on ($TMUX's socket path); "" / absent = the
   // default server. Pane ids are only unique per server (lib/tmux-pane.ts).
   tmuxSocket?: string
-  // herdr pane ($HERDR_PANE_ID). Used only when there is no tmuxPane: text
-  // goes through `herdr agent prompt`, keys through `herdr pane send-keys`.
-  herdrPane?: string
 }
 
 function escapeForAppleScript(s: string): string {
@@ -373,19 +368,11 @@ function withInjectLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // Optional identity guard runs after locks, immediately before typing. Other options are test seams.
-export interface InjectOpts { deadline?: number; sendKeys?: TmuxSender; herdr?: Herdr; canDeliver?: () => boolean }
+export interface InjectOpts { deadline?: number; sendKeys?: TmuxSender; canDeliver?: () => boolean }
 
 export async function injectText(text: string, target?: InjectTarget, opts: InjectOpts = {}): Promise<boolean> {
   const deadline = opts.deadline ?? Date.now() + INJECT_QUEUE_MS
   const sendKeys = opts.sendKeys ?? tmuxSendKeys
-  // A herdr pane is addressed explicitly too, and never falls back to
-  // AppleScript: its tty belongs to no Terminal/iTerm tab.
-  const herdrPane = herdrPaneOf(target)
-  if (herdrPane) {
-    const r = await deliverViaHerdr(herdrPane, text, { deadline, herdr: opts.herdr, canDeliver: opts.canDeliver })
-    companionLog(r.ok ? `\x1b[32mdelivered (herdr)\x1b[0m → ${herdrPane}` : `\x1b[31mdeliver failed\x1b[0m (herdr ${herdrPane}) — ${r.reason}`)
-    return r.ok
-  }
   // A tmux pane is addressed explicitly and serialised per pane by the key
   // gate: no global lock (that is for the AppleScript focus race), so one
   // wedged pane cannot stall injects into every other session.
@@ -552,15 +539,12 @@ function ttyPickerIO(target: InjectTarget): PickerIO {
 // a phone prompt can't interleave with picker keys.
 export async function withPickerIO<T>(
   target: InjectTarget, run: (io: PickerIO, via: string) => Promise<T>,
-  opts: { herdr?: Herdr } = {}, // tests: a fake herdr for the herdr picker IO
 ): Promise<T | null> {
   return withInjectLock(async () => {
     const pane = target.tmuxPane?.trim() ?? ""
     let ref: PaneRef | null = TMUX_PANE_RE.test(pane) ? { pane, socket: target.tmuxSocket ?? "" } : null
     if (!ref && target.tty && process.platform === "linux") ref = await resolveTmuxRefFromTty(target.tty)
     if (ref) return run(tmuxPickerIO(ref), paneKey(ref.pane, ref.socket))
-    const herdrPane = herdrPaneOf(target)
-    if (herdrPane) return run(herdrPickerIO(herdrPane, opts.herdr), herdrGateKey(herdrPane))
     if (target.tty && process.platform === "darwin") return run(ttyPickerIO(target), target.tty)
     return null
   })
