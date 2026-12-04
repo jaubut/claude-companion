@@ -140,8 +140,21 @@ describe("triageOpsEvents", () => {
       [{ id: "e1", text: "PR ready [x]" }],
       { mode: "live", provider: "http", geminiKey: "gem-test", openrouterKey: null, fetch: mockFetch },
     )
-    expect(seenUrl).toContain("generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+    // gemini-2.5-flash was retired from the catalogs (404, 2026-12-04)
+    expect(seenUrl).toContain("generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
     expect(res).toMatchObject({ action: "ignore", provider: "gemini" })
+
+    let seenModel = ""
+    const orFetch = (async (_url: string | URL, init?: RequestInit) => {
+      seenModel = JSON.parse(String(init?.body)).model
+      return Response.json({ choices: [{ message: { content: '{"action":"ignore","reason":"clean PR"}' } }] })
+    }) as unknown as typeof fetch
+    const viaOr = await triageOpsEvents(
+      [{ id: "e1", text: "PR ready [x]" }],
+      { mode: "live", provider: "http", geminiKey: null, openrouterKey: "or-test", fetch: orFetch },
+    )
+    expect(seenModel).toBe("google/gemini-3.5-flash-lite")
+    expect(viaOr).toMatchObject({ action: "ignore", provider: "openrouter" })
 
     const noKey = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], {
       mode: "live", provider: "http", geminiKey: null, openrouterKey: null,
