@@ -69,7 +69,14 @@ test("subsetSql: canvas_room_secret stays out of the public repo, the columns ar
 
 describe("the write path", () => {
   const realFetch = globalThis.fetch
-  afterEach(() => { globalThis.fetch = realFetch })
+  const savedEnv = { url: process.env.TURSO_DATABASE_URL, token: process.env.TURSO_AUTH_TOKEN }
+  afterEach(() => {
+    globalThis.fetch = realFetch
+    for (const [k, v] of [["TURSO_DATABASE_URL", savedEnv.url], ["TURSO_AUTH_TOKEN", savedEnv.token]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
 
   test("every read and write goes through the allowlist: no statement leaves for any other target", async () => {
     let calls = 0

@@ -59,7 +59,9 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
-  sqlite.exec("DELETE FROM orchestrator_turns")
+  // Wipe our turns between tests, but keep the preload's legacy 'main'→'general'
+  // fixture row (id 't1') — orchestrator-chat.test.ts asserts it survives.
+  sqlite.exec("DELETE FROM orchestrator_turns WHERE id <> 't1'")
 })
 
 function makeHarness(overrides: {

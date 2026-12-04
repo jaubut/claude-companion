@@ -66,9 +66,20 @@ export function subsetSql(prod: Obj[]): string {
 /** The script's only path to tls-test, reads and writes. Every statement goes through the allowlist, whatever the caller passed. */
 export function testDbExec(url: string | undefined, token: string): (sql: string) => ReturnType<ExecFn> {
   return async (sql) => {
+    // turso.ts reads the process-global env; point it at tls-test for this
+    // statement only, then put it back — a test run shares the env with every
+    // other file.
+    const saved = { url: process.env.TURSO_DATABASE_URL, token: process.env.TURSO_AUTH_TOKEN }
     process.env.TURSO_DATABASE_URL = testDbUrl(url)
     process.env.TURSO_AUTH_TOKEN = token
-    return tursoExec(sql, [])
+    try {
+      return await tursoExec(sql, [])
+    } finally {
+      if (saved.url === undefined) delete process.env.TURSO_DATABASE_URL
+      else process.env.TURSO_DATABASE_URL = saved.url
+      if (saved.token === undefined) delete process.env.TURSO_AUTH_TOKEN
+      else process.env.TURSO_AUTH_TOKEN = saved.token
+    }
   }
 }
 

@@ -38,7 +38,7 @@ beforeEach(async () => {
   prefix = randomUUID().slice(0, 8)
   delete hooks.failOn
   delete hooks.onRequest
-  localStore.exec("DELETE FROM orchestrator_tasks")
+  localStore.exec("DELETE FROM orchestrator_tasks WHERE task_id <> 'k1'") // keep the preload's legacy fixture row
   if (REAL) return
   db = schemaDb()
   const stub = installHranaStub(db, hooks)
