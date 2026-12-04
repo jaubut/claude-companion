@@ -1,4 +1,5 @@
 import { type DispatchTask, parseTs } from "./dispatch-tasks"
+import { ROUND_ACTION, roundVerdict } from "./pr-review-ledger"
 import { APPROVAL_TTL_MS, APPROVED_MERGE, NEEDS_HUMAN, approvalTime, parkPrefix, parsePrUrl } from "./triage-sources"
 import type { QueryFn, Row, SqlArg } from "./turso"
 
@@ -72,10 +73,18 @@ function ciOf(rows: Row[]): ShepherdState["ci"] {
 // Same rule as triage-sources approvalLive: an approval counts for APPROVAL_TTL_MS.
 const approvalFresh = (r: Row, now: number): boolean => now - approvalTime(r) < APPROVAL_TTL_MS
 
+// pr:review and pr:flow-round (weft pr-flow, the brain gates' source of truth) both
+// count; newest row wins, so a CHANGES round vetoes an older APPROVE. Like pr:review
+// here, rounds are not head-pinned: the stage shows the PR's latest review state.
 function reviewOf(rows: Row[], now: number): ShepherdState["review"] {
-  const r = newest(rows, ["pr:review", APPROVED_MERGE])
+  const r = newest(rows, ["pr:review", ROUND_ACTION, APPROVED_MERGE])
   if (!r) return "pending"
   if (r.action === APPROVED_MERGE) return approvalFresh(r, now) ? "approved" : "pending"
+  if (r.action === ROUND_ACTION) {
+    // A legacy round with no verdict and no findings settles nothing: still pending.
+    const v = roundVerdict(meta(r))?.verdict
+    return v === "APPROVE" ? "approved" : v === "CHANGES" ? "changes" : "pending"
+  }
   const v = meta(r).verdict
   return v === "APPROVE" ? "approved" : v === "CHANGES" ? "changes" : "none"
 }
@@ -119,10 +128,37 @@ export function stageFields(t: DispatchTask, rows: Row[], now: number): StageFie
   }
 }
 
-/** Ledger rows per task id (newest first) for the tasks that carry a PR. One query; the ids come from the notes DB, never input. */
+/**
+ * weft pr-flow's `pr:flow-round` rows (target_kind 'pr', keyed by meta.url, not by
+ * task id) for these PR urls, newest first. Same url match as pr-review-ledger.headReview.
+ */
+async function listFlowRounds(query: QueryFn, urls: string[]): Promise<Row[]> {
+  const rows = await query(
+    "SELECT id, target_id, action, meta, ts FROM agent_activity WHERE action = ? " +
+      `AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.url') END IN (${urls.map(() => "?").join(", ")}) ` +
+      "ORDER BY id DESC LIMIT 2000",
+    [ROUND_ACTION, ...urls],
+  )
+  return rows.filter((r) => r.action === ROUND_ACTION && typeof meta(r).url === "string")
+}
+
+/** Merge round rows into each task's list by PR url (dedupe by row id), newest id first. */
+function mergeRounds(out: Map<string, Row[]>, tasks: DispatchTask[], rounds: Row[]): void {
+  for (const t of tasks) {
+    const mine = rounds.filter((r) => meta(r).url === t.prUrl)
+    if (!mine.length) continue
+    const list = out.get(t.id) ?? []
+    const seen = new Set(list.map((r) => String(r.id)))
+    const merged = [...list, ...mine.filter((r) => !seen.has(String(r.id)))]
+    out.set(t.id, merged.sort((a, b) => Number(b.id) - Number(a.id)))
+  }
+}
+
+/** Ledger rows per task id (newest first) for the tasks that carry a PR, plus their PRs' flow rounds. The ids / urls come from the notes DB, never input. */
 export async function listPrLedger(query: QueryFn, tasks: DispatchTask[]): Promise<Map<string, Row[]>> {
   const out = new Map<string, Row[]>()
-  const ids: SqlArg[] = tasks.filter((t) => t.prUrl && t.status === "completed").map((t) => t.id)
+  const prTasks = tasks.filter((t) => t.prUrl && t.status === "completed")
+  const ids: SqlArg[] = prTasks.map((t) => t.id)
   if (!ids.length) return out
   const rows = await query(
     "SELECT id, target_id, action, meta, ts FROM agent_activity WHERE target_kind = 'task' " +
@@ -136,5 +172,7 @@ export async function listPrLedger(query: QueryFn, tasks: DispatchTask[]): Promi
     if (list) list.push(r)
     else out.set(id, [r])
   }
+  const urls = [...new Set(prTasks.map((t) => t.prUrl as string))]
+  mergeRounds(out, prTasks, await listFlowRounds(query, urls))
   return out
 }

@@ -18,7 +18,7 @@ import type { ExecFn } from "./turso"
 //                  repo's lib/triage-pr.ts (Merge tap) — same meta keys, no source filter.
 
 const REVIEW_ACTION = "pr:review"
-const ROUND_ACTION = "pr:flow-round"
+export const ROUND_ACTION = "pr:flow-round"
 const APPROVED_ACTION = "pr:approved-merge"
 
 /** Mirror of pr-shepherd-approval.ts APPROVAL_TTL_MS. */
@@ -41,6 +41,18 @@ function parseMeta(raw: unknown): Record<string, unknown> | null {
   } catch {
     return null
   }
+}
+
+/**
+ * One `pr:flow-round` meta's settled verdict: findings > 0 or CHANGES ⇒ CHANGES,
+ * APPROVE ⇒ APPROVE, a legacy round with no verdict and no findings ⇒ null.
+ * Shared with dispatch-stage so both readers coerce rounds the same way.
+ */
+export function roundVerdict(meta: Record<string, unknown>): { verdict: HeadReview["verdict"]; summary: string } | null {
+  const findings = Array.isArray(meta.findings) ? meta.findings.map(String) : []
+  const raw = typeof meta.verdict === "string" ? meta.verdict.toUpperCase() : ""
+  const verdict = findings.length > 0 || raw === "CHANGES" ? "CHANGES" : raw === "APPROVE" ? "APPROVE" : null
+  return verdict ? { verdict, summary: findings.join("\n") } : null
 }
 
 /**
@@ -68,10 +80,8 @@ export async function headReview(exec: ExecFn, url: string, head: string): Promi
           : null
     } else if (String(row.action) === ROUND_ACTION) {
       if (String(meta.head ?? "") !== head) continue
-      const findings = Array.isArray(meta.findings) ? meta.findings.map(String) : []
-      const raw = typeof meta.verdict === "string" ? meta.verdict.toUpperCase() : ""
-      const verdict = findings.length > 0 || raw === "CHANGES" ? "CHANGES" : raw === "APPROVE" ? "APPROVE" : null
-      newest = verdict ? { verdict, action: ROUND_ACTION, summary: findings.join("\n") } : null
+      const round = roundVerdict(meta)
+      newest = round ? { ...round, action: ROUND_ACTION } : null
     }
   }
   return newest
