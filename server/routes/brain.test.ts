@@ -44,6 +44,7 @@ const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
 
 let route: typeof import("./brain")
+let sweeps: typeof import("./brain-sweeps")
 let wiringMod: typeof import("../wiring/brain")
 let chat: typeof import("../lib/orchestrator-chat")
 let sqlite: typeof import("../lib/orchestrator-db")["db"]
@@ -61,6 +62,7 @@ const sessions: Session[] = [BRAIN_SESSION, { ...BRAIN_SESSION, key: "tty:other"
 beforeAll(async () => {
   process.env.HOME = tempHome
   route = await import("./brain")
+  sweeps = await import("./brain-sweeps")
   wiringMod = await import("../wiring/brain")
   chat = await import("../lib/orchestrator-chat")
   sqlite = (await import("../lib/orchestrator-db")).db
@@ -912,14 +914,12 @@ describe("POST /hooks/brain/dispatch & atomic <20ms local handoff + async tls-sq
 
 describe("POST /hooks/brain/stuck-sweep", () => {
   const FLOW = { authorization: "Bearer flow-test-key" }
-  const mk = (spy: { calls: number }, flowKey: string | null = "flow-test-key") => route.createBrainRoute({
-    wiring: harnessWiring,
-    sessions: () => sessions,
+  const mk = (spy: { calls: number }, flowKey: string | null = "flow-test-key") => sweeps.createSweepRoute({
     enabled: () => true,
     flowKey,
     runSweep: async () => { spy.calls++ },
   })
-  const poke = async (h: ReturnType<typeof route.createBrainRoute>, headers: Record<string, string> = FLOW, peer = "127.0.0.1") => {
+  const poke = async (h: ReturnType<typeof sweeps.createSweepRoute>, headers: Record<string, string> = FLOW, peer = "127.0.0.1") => {
     const req = new Request("http://localhost:4245/hooks/brain/stuck-sweep", { method: "POST", headers: { "content-type": "application/json", ...headers } })
     recordPeer(req, peer)
     const res = await h(req, new URL(req.url))
@@ -939,6 +939,37 @@ describe("POST /hooks/brain/stuck-sweep", () => {
   test("the right bearer runs exactly one sweep → 200", async () => {
     const spy = { calls: 0 }
     const h = mk(spy)
+    expect(await poke(h)).toBe(200)
+    expect(spy.calls).toBe(1)
+  })
+})
+
+describe("POST /hooks/brain/deploy-sweep", () => {
+  const FLOW = { authorization: "Bearer flow-test-key" }
+  const mk = (spy: { calls: number }, runDeploySweep?: () => Promise<void>) => sweeps.createSweepRoute({
+    enabled: () => true,
+    flowKey: "flow-test-key",
+    ...(runDeploySweep !== undefined ? { runDeploySweep } : {}),
+  })
+  const poke = async (h: ReturnType<typeof sweeps.createSweepRoute>, headers: Record<string, string> = FLOW, peer = "127.0.0.1") => {
+    const req = new Request("http://localhost:4245/hooks/brain/deploy-sweep", { method: "POST", headers: { "content-type": "application/json", ...headers } })
+    recordPeer(req, peer)
+    const res = await h(req, new URL(req.url))
+    return res!.status
+  }
+
+  test("missing/wrong bearer → 403, non-loopback → 403 — and no tick runs", async () => {
+    const spy = { calls: 0 }
+    const h = mk(spy, async () => { spy.calls++ })
+    expect(await poke(h, {})).toBe(403)
+    expect(await poke(h, { authorization: "Bearer nope" })).toBe(403)
+    expect(await poke(h, FLOW, "100.64.0.9")).toBe(403)
+    expect(spy.calls).toBe(0)
+  })
+
+  test("the right bearer runs exactly one tick → 200", async () => {
+    const spy = { calls: 0 }
+    const h = mk(spy, async () => { spy.calls++ })
     expect(await poke(h)).toBe(200)
     expect(spy.calls).toBe(1)
   })
