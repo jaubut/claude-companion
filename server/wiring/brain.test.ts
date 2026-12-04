@@ -736,8 +736,8 @@ describe("event triage & mid-day rollover", () => {
         action: "ignore",
         verdict: "ignore",
         reason: "late",
-        provider: "agy",
-        model: "gemini-3.8-flash-low",
+        provider: "flow",
+        model: "jev",
         latencyMs: 5000,
         mode: "live",
       })
@@ -1027,8 +1027,9 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
     let triageCalls = 0
     const liveTriage = (events: Parameters<typeof triageOpsEvents>[0]) => triageOpsEvents(events, {
       mode: "live",
-      provider: "agy",
-      runAgy: async () => { triageCalls++; return { ok: true, text: "{\"action\":\"escalate\",\"reason\":\"worker receipt\"}" } },
+      flowUrl: "http://flow.test/ops-triage",
+      flowKey: null,
+      fetch: (async () => { triageCalls++; return Response.json({ action: "escalate", reason: "worker receipt", rung: "jev" }) }) as unknown as typeof fetch,
     })
     const delivered: Array<{ text: string; key: string }> = []
     const s = session()

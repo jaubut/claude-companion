@@ -55,7 +55,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/desk-runner.ts` | 417 | lib | 16 | state: let secretsOnce · emits: inject_error |
 | `routes/orchestrator.ts` | 417 | route-host | 3 | routes: 11 |
 | `lib/dispatch-poller.ts` | 413 | lib | 11 | state: ANNOUNCE: Set, PUSH: Set · emits: orchestrator_task, orchestrator_channel, orchestrator_queue, orchestrator |
-| `lib/ops-triage.ts` | 411 | lib | 24 | state: let agyCircuitFailures, let agyCircuitOpenUntil |
 | `routes/capture.ts` | 411 | lib | 7 |  |
 | `lib/command-scrape.ts` | 404 | lib | 16 | state: flows: Map, releasedAt: Map, dirty: Map, let markSeq |
 | `lib/body-investigate.ts` | 402 | lib | 33 |  |
@@ -81,6 +80,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `routes/model.ts` | 337 | route-host | 1 | state: inFlight: Set · routes: 3 |
 | `lib/worker-mcp.ts` | 336 | lib | 15 |  |
 | `lib/command-offpane-home.ts` | 334 | lib | 18 | state: let baseMemo, PROC_ANSWERS: Set |
+| `lib/ops-triage.ts` | 327 | lib | 18 |  |
 | `lib/tmux-pane.ts` | 327 | lib | 25 |  |
 | `wiring/brain-workers.ts` | 317 | lib | 9 | emits: brain_trace |
 | `wiring/brain-pr-merge.ts` | 313 | lib | 4 |  |
@@ -639,7 +639,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `OutboundSender()` | `lib/outbound.ts` | `lib/a2ui-macros.ts`, `routes/brain.ts`, `wiring/outbound.ts`, `wiring/triage.ts` |
 | `hasLedgerApproval()` | `lib/pr-review-ledger.ts` | `lib/a2ui-macros.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts` |
 | `TurnCard()` | `lib/orchestrator-chat.ts` | `lib/a2ui.ts`, `lib/dispatch-poller.ts`, `lib/worker-blocked.ts`, `routes/orchestrator.ts` |
-| `normalizeAgyCliModelFlag()` | `lib/worker-invocation.ts` | `lib/adaptive-routing.ts`, `lib/agy-feed.ts`, `lib/ops-triage.ts`, `lib/worker-supervisor.ts` |
 | `readTailLines()` | `lib/transcript-cursor.ts` | `lib/agy-feed.ts`, `lib/brain-stream.ts`, `lib/transcript-backfill.ts`, `lib/transcript.ts` |
 | `resolveWritableStatePath()` | `lib/agents-home.ts` | `lib/agy-feed.ts`, `lib/command-catalog.ts`, `lib/desk-runner.ts`, `lib/worker-task-store.ts` |
 | `resolveLegacyStateReadPath()` | `lib/agents-home.ts` | `lib/agy-feed.ts`, `lib/command-catalog.ts`, `lib/desk-runner.ts`, `lib/worker-task-store.ts` |
@@ -712,6 +711,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `createSurfaceTurn()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `routes/triage.ts`, `wiring/brain-stuck-events.ts` |
 | `updateSurfaceComponents()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `wiring/brain-stuck-events.ts` |
 | `outboundStore()` | `wiring/outbound.ts` | `lib/a2ui-macros.ts`, `routes/triage.ts`, `wiring/triage.ts` |
+| `normalizeAgyCliModelFlag()` | `lib/worker-invocation.ts` | `lib/adaptive-routing.ts`, `lib/agy-feed.ts`, `lib/worker-supervisor.ts` |
 | `sanitizeThinkingLevel()` | `lib/orchestrator-telemetry.ts` | `lib/adaptive-routing.ts`, `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts` |
 | `parseQuestionInput()` | `lib/questions.ts` | `lib/agy-feed.ts`, `lib/orphan-question.ts`, `lib/question-hook.ts` |
 | `addQuestionRequest()` | `lib/questions.ts` | `lib/agy-feed.ts`, `lib/orphan-question.ts`, `lib/question-hook.ts` |
@@ -939,7 +939,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `sentFilePath()` | `lib/sent-files.ts` | `lib/note-media.ts`, `routes/files.ts` |
 | `isMediaId()` | `lib/media.ts` | `lib/note-media.ts`, `routes/media.ts#GET /api/media/` |
 | `mediaPath()` | `lib/media.ts` | `lib/note-media.ts`, `routes/media.ts#GET /api/media/` |
-| `agyBin()` | `lib/worker-invocation.ts` | `lib/ops-triage.ts`, `wiring/brain-headless.ts` |
 | `pickerShowsQuestions()` | `lib/question-driver.ts` | `lib/orphan-question.ts`, `lib/question-hook.ts` |
 | `clock()` | `lib/vault-guard.ts` | `lib/pane-mirror.ts`, `lib/secret-requests.ts` |
 | `parseRepoMap()` | `lib/live-repo.ts` | `lib/project-catalog.ts`, `wiring/resolver.ts` |
