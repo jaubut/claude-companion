@@ -213,7 +213,7 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
-### Change Plan — janitor-sweep (2026-12-04)
+### Change Plan — janitor-sweep (2026-12-04) — ✅ shipped #406 (8a9c8cc), zettlab deployed 2026-12-04; janitorTick live
 **Request:** brain-as-flow slice 4 (`~/.agents/flows/brain-flow/DESIGN.md`): move the janitorial poll schedules to the weft `pr-watch` flow — receipt relay (10 s), blocked-worker sweep (60 s), worktree sweep (5 min). Companion keeps the passes and their state.
 **Finding (out of scope):** the brain-workers reaper's `start()` has no production caller — dormant since 2026-11-12 (no `reaper mode` log line at any boot since). NOT woken by this slice (mode env could make pokes destructive); revive-or-delete is a separate decision for Jeremie.
 **Done-when:** no `setInterval` for the three loops; `POST /hooks/brain/janitor-sweep` (loopback + `FLOW_INGRESS_KEY`) runs each pass at its own cadence (gates in a `createJanitor` factory: receipt 10 s, blocked 60 s, worktree 300 s); the receipt relay's event-driven kick on turn end stays; pr-watch pokes every 10 s.
