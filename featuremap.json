@@ -1475,6 +1475,7 @@
         "server/wiring/brain-pr-resolve-conflicts.ts",
         "server/wiring/brain-pr-update-branch.ts",
         "server/wiring/brain-propose.ts",
+        "server/wiring/brain-stuck-events.ts",
         "server/wiring/brain-task-cancel.ts",
         "server/wiring/brain-todo.ts",
         "server/wiring/brain-workers.ts",

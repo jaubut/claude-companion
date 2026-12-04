@@ -9,6 +9,7 @@ import type { Gemini4StreamTransport } from "../lib/gemini4-orchestrator-client"
 import { analyseLink } from "../lib/link-media"
 import { companionLog } from "../lib/log"
 import { searchThread } from "../lib/orchestrator-chat"
+import { resolveVaultKey } from "../lib/ops-triage"
 import type { OutboundSender, OutboundStore } from "../lib/outbound"
 import { type Session, listSessions } from "../lib/sessions"
 import type { GhFn } from "../lib/triage-pr"
@@ -17,6 +18,7 @@ import { clientOrigin, peerOf } from "../lib/vault-guard"
 import { REPO_NAME_RE, TASK_ID_RE } from "../lib/worker-invocation"
 import type { WorkerMcpHandler } from "../lib/worker-mcp"
 import { type BrainWiring, brainWiring, getBrainDeliver } from "../wiring/brain"
+import { runStuckSweep } from "../wiring/brain-stuck-events"
 import { addBrainHandoff } from "../wiring/brain-handoff"
 import { createBrainSseTurnResponse, executeAtomicBrainDispatch } from "../wiring/brain-propose"
 import { addBrainTodo } from "../wiring/brain-todo"
@@ -71,6 +73,10 @@ export interface BrainRouteDeps {
   handoff?: typeof addBrainHandoff
   sessions: () => Session[]
   enabled: () => boolean
+  /** One stuck-events sweep (default: the real one; the pr-watch flow pokes it). */
+  runSweep?: () => Promise<void>
+  /** Bearer the pr-watch flow must present (default: FLOW_INGRESS_KEY from the vault). */
+  flowKey?: string | null
   /** The brain-workers reaper (default: the real one). */
   workers?: BrainWorkers
   /** The dead-PR close (default: the real one, gh + notes DB). */
@@ -137,6 +143,23 @@ function proposeRefusal(req: Request, deps: BrainRouteDeps): Response | null {
   const brain = deps.sessions().find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? deps.sessions().find((x) => x.pid === pid)
   if (!s || !brain || brain.key !== s.key || brain.sessionId !== s.sessionId || brain.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
   return null
+}
+
+/** The weft pr-watch flow drives the stuck-events sweep: loopback peer + FLOW_INGRESS_KEY bearer. */
+function flowRefusal(req: Request, key: string | null): Response | null {
+  const origin = clientOrigin(req, peerOf(req))
+  if (origin.transport !== "loopback") return fail(403, "forbidden")
+  if (!key) return fail(503, "flow_key_unset")
+  if ((req.headers.get("authorization")?.trim() ?? "") !== `Bearer ${key}`) return fail(403, "forbidden")
+  return null
+}
+
+async function stuckSweep(req: Request, deps: BrainRouteDeps): Promise<Response> {
+  const key = deps.flowKey !== undefined ? deps.flowKey : resolveVaultKey("FLOW_INGRESS_KEY")
+  const refused = flowRefusal(req, key)
+  if (refused) return refused
+  await (deps.runSweep ?? runStuckSweep)()
+  return Response.json({ ok: true })
 }
 
 async function propose(req: Request, deps: BrainRouteDeps, forceDispatch = false): Promise<Response> {
@@ -478,6 +501,11 @@ export function createBrainRoute(deps: BrainRouteDeps = { wiring: brainWiring, s
       if (req.method !== "POST") return fail(405, "method_not_allowed")
       if (!deps.enabled()) return fail(404, "brain_disabled")
       return sessions(req, deps)
+    }
+    if (p === "/hooks/brain/stuck-sweep") {
+      if (req.method !== "POST") return fail(405, "method_not_allowed")
+      if (!deps.enabled()) return fail(404, "brain_disabled")
+      return stuckSweep(req, deps)
     }
     if (p === "/hooks/brain/pr-close") {
       if (req.method !== "POST") return fail(405, "method_not_allowed")

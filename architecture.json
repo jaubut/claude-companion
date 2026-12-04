@@ -136,7 +136,6 @@
             "routes/brain.ts",
             "routes/worker-blocked.ts",
             "wiring/brain.ts",
-            "wiring/brain-stuck-events.ts",
             "lib/brain.ts",
             "wiring/auto-deploy.ts",
             "wiring/worker-mcp.ts"
@@ -8859,7 +8858,7 @@
         },
         {
           "path": "routes/brain.ts",
-          "lines": 559,
+          "lines": 587,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -8883,6 +8882,7 @@
             "lib/link-media.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
+            "lib/ops-triage.ts",
             "lib/outbound.ts",
             "lib/sessions.ts",
             "lib/triage-pr.ts",
@@ -8891,6 +8891,7 @@
             "lib/worker-invocation.ts",
             "lib/worker-mcp.ts",
             "wiring/brain.ts",
+            "wiring/brain-stuck-events.ts",
             "wiring/brain-handoff.ts",
             "wiring/brain-propose.ts",
             "wiring/brain-todo.ts",
@@ -10464,7 +10465,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 515,
+          "lines": 511,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -10475,7 +10476,7 @@
             "stuckLine",
             "createStuckEvents",
             "emitStuckPrGateCard",
-            "startStuckEvents"
+            "runStuckSweep"
           ],
           "state": [
             "PR_GATE_CARD_KINDS: Set"
@@ -11984,12 +11985,6 @@
         },
         "startAutoDeploy": {
           "module": "wiring/auto-deploy.ts",
-          "callers": [
-            "companion-server.ts"
-          ]
-        },
-        "startStuckEvents": {
-          "module": "wiring/brain-stuck-events.ts",
           "callers": [
             "companion-server.ts"
           ]
@@ -20086,6 +20081,18 @@
           "callers": [
             "routes/brain.ts",
             "routes/worker-mcp.ts"
+          ]
+        },
+        "resolveVaultKey": {
+          "module": "lib/ops-triage.ts",
+          "callers": [
+            "routes/brain.ts"
+          ]
+        },
+        "runStuckSweep": {
+          "module": "wiring/brain-stuck-events.ts",
+          "callers": [
+            "routes/brain.ts"
           ]
         },
         "executeAtomicBrainDispatch": {
