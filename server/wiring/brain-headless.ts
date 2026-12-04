@@ -28,7 +28,6 @@ import { type SpawnResult, ensureFolderTrusted } from "../lib/spawn-session"
 import { type StreamJsonEvent, agyBin, agyBrainSettings, buildHeadlessGeminiArgs, buildPersistentGeminiArgs, formatGeminiStreamInput } from "../lib/worker-invocation"
 import { purgePhantomBrainAgySessions } from "../lib/worker-session"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, buildHeadlessClaudeArgs, defaultSpawnWorker, parseStreamJsonLine } from "../lib/worker-supervisor"
-import { brainWorkers } from "./brain-workers"
 
 export {
   type BrainEffortTier, type BrainFamily, type SpawnedPersistentWorkerHandle,
@@ -105,7 +104,7 @@ export function createHeadlessBrainRunner(hooks: {
   interface OneShotState { acc: BrainTurnAccumulator; cancelled: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
   let currentSessionId = "", agyConversationId = "", agyBootPrefixSent = false
   let sessionModel: string | null = null
-  let sessionStarted = false, brainAlive = false, delivering = false, turnInFlight = false, sweptLegacyHerdr = false
+  let sessionStarted = false, brainAlive = false, delivering = false, turnInFlight = false
   let activeHandle: SpawnedWorkerHandle | null = null, activeOneShot: OneShotState | null = null
   let activePid: number | null = null, interruptGen = 0, lastTurnReply = "", mcpConfig = ""
   const sessionInjectedSkills = new Set<string>()
@@ -434,10 +433,6 @@ export function createHeadlessBrainRunner(hooks: {
       return brainAlive ? HEADLESS_BRAIN_PANE : ""
     },
     async spawn(resume: string | null): Promise<SpawnResult> {
-      if (!sweptLegacyHerdr) {
-        sweptLegacyHerdr = true
-        void brainWorkers.stopBrain().catch(() => undefined)
-      }
       interruptGen++
       stopWarmAgy("stop")
       ensureFolderTrusted(BRAIN_DIR)

@@ -27,7 +27,6 @@ import { updateAgentPr } from "../wiring/brain-pr-update-branch"
 import { TASK_REF, cancelAgentTask } from "../wiring/brain-task-cancel"
 import { type BrainLead, brainLead, leadCheckout, relayToBrainThread } from "../wiring/brain-lead"
 import { type DeployResult, autoDeploy, isDeployRepo } from "../wiring/auto-deploy"
-import { type BrainWorkers, brainWorkers } from "../wiring/brain-workers"
 
 // brain-v2 routes (docs/brain-api.md):
 //   GET  /api/brain                       → {ok, brain: {state, sessionKey, since, restarts, host}}
@@ -38,7 +37,7 @@ import { type BrainWorkers, brainWorkers } from "../wiring/brain-workers"
 //   POST /hooks/brain/thread              → bin/thread: {q, limit?} → {ok, turns: [{id, role, at, text}]} (brain thread, newest first)
 //   POST /hooks/brain/lead                → bin/lead: {repo} → {ok, name, state} (docs/brain-api.md § Repo leads)
 //   POST /hooks/brain/todo                → bin/todo: {text, noteId, due?, sourceTurnId} → {ok, taskId, replay} (a to-do for Jeremie)
-//   POST /hooks/brain/sessions            → bin/sessions: {op:"list"} → {ok, sessions, mode}; {op:"close", workspaceId}
+//   POST /hooks/brain/sessions            → bin/sessions: {op:"list"} → {ok, liveSessions}; {op:"send"|"tell-brain"}
 //   POST /hooks/brain/pr-close            → bin/pr-close: {repo, pr, reason} → {ok, closed, url, evidence} (dead dispatch/* PRs only)
 //   POST /hooks/brain/pr-merge            → bin/pr-merge: {repo, pr, reason} → {ok, merged, url, head} (routine dispatch/* PRs only)
 //   POST /hooks/brain/pr-update-branch    → bin/pr-update-branch: {repo, pr, reason} → {ok, updated, url, head} (stale dispatch/* PRs only)
@@ -47,7 +46,6 @@ import { type BrainWorkers, brainWorkers } from "../wiring/brain-workers"
 //   POST /hooks/brain/deploy              → bin/deploy: {repo, reason} → {ok, result, from, to} (claude-companion | claude-config, ff-only)
 //   POST /hooks/brain/media               → bin/media: {url} → {ok, kind, meta, palette, transcript, frames, contactSheet} | {ok:false, error, reason}
 //   POST /hooks/brain/load-skill          → bin/load-skill: {skillId} → {ok, skillId, content, output}
-//   GET  /api/brain/workers               → {ok, mode, sessions, foreign} (the reaper's dry run; never names foreign workspaces)
 //   POST /api/brain/stream                → SSE stream (`thinking_delta` | `tool_start` | `tool_result_summary` | `text_delta` | `done`)
 // /api/* is Bearer-gated by companion-server.ts; checked here too. The propose
 // hook is loopback only (a tailscale-serve hop is refused), and must carry the
@@ -71,8 +69,6 @@ export interface BrainRouteDeps {
   handoff?: typeof addBrainHandoff
   sessions: () => Session[]
   enabled: () => boolean
-  /** The brain-workers reaper (default: the real one). */
-  workers?: BrainWorkers
   /** The dead-PR close (default: the real one, gh + notes DB). */
   prClose?: typeof closeDeadPr
   /** The routine-PR merge (default: the real one, gh + notes DB). */
@@ -226,8 +222,6 @@ async function todo(req: Request, deps: BrainRouteDeps): Promise<Response> {
   return Response.json(out.body, { status: out.status })
 }
 
-const WORKSPACE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/
-
 /** Verify a loopback lead-<repo> caller for `tell-brain`, `pr-update-branch` and `pr-resolve-conflicts`. */
 function leadCallerTaskId(req: Request, deps: BrainRouteDeps): string | null {
   const origin = clientOrigin(req, peerOf(req))
@@ -240,7 +234,7 @@ function leadCallerTaskId(req: Request, deps: BrainRouteDeps): string | null {
   return found ? taskId : null
 }
 
-/** The brain's own workspaces + live session messaging (`list`, `close`, `send`, `tell-brain`). */
+/** Live session messaging (`list`, `send`, `tell-brain`). */
 async function sessions(req: Request, deps: BrainRouteDeps): Promise<Response> {
   const body = await readJson(req)
   if (!body) return fail(400, "bad_json")
@@ -257,20 +251,20 @@ async function sessions(req: Request, deps: BrainRouteDeps): Promise<Response> {
   }
   const refused = proposeRefusal(req, deps)
   if (refused) return refused
-  const workers = deps.workers ?? brainWorkers
   if (body.op === "list") {
-    const s = await workers.survey()
-    const liveSessions = deps.sessions().map((x) => ({
-      key: x.key,
-      sessionId: x.sessionId,
-      taskId: x.taskId ?? null,
-      label: x.label,
-      title: x.title ?? null,
-      cwd: x.cwd,
-      agent: x.agent ?? "claude",
-      waiting: !!x.waitingReasons?.length,
-    }))
-    return Response.json({ ok: true, sessions: s.sessions, mode: s.mode, liveSessions })
+    const liveSessions = deps.sessions().map((x) => {
+      return {
+        key: x.key,
+        sessionId: x.sessionId,
+        taskId: x.taskId ?? null,
+        label: x.label,
+        title: x.title ?? null,
+        cwd: x.cwd,
+        agent: x.agent ?? "claude",
+        waiting: !!x.waitingReasons?.length,
+      }
+    })
+    return Response.json({ ok: true, liveSessions })
   }
   if (body.op === "send") {
     const target = str(body.target, 128)
@@ -289,14 +283,6 @@ async function sessions(req: Request, deps: BrainRouteDeps): Promise<Response> {
     const res = await deliver(`[from brain] ${msg}${leadNote}`, found.key)
     const out = await res.json().catch(() => ({})) as Record<string, unknown>
     return Response.json({ ok: res.ok && out.ok === true, target: found.taskId ?? found.label ?? found.key, key: found.key, ...out }, { status: res.ok ? 200 : res.status })
-  }
-  if (body.op === "close") {
-    const ws = typeof body.workspaceId === "string" && WORKSPACE_ID.test(body.workspaceId) ? body.workspaceId : null
-    if (!ws) return fail(400, "workspaceId required")
-    deps.wiring.noteSideEffect?.("sessions:close")
-    const out = await workers.close(ws)
-    companionLog(`[brain] sessions close ${ws} → ${out.status} ${String(out.body.error ?? "ok")}`)
-    return Response.json(out.body, { status: out.status })
   }
   return fail(400, "unknown_op")
 }
@@ -537,10 +523,6 @@ export function createBrainRoute(deps: BrainRouteDeps = { wiring: brainWiring, s
       const raw = url.searchParams.get("since")
       const since = raw && /^\d{1,15}$/.test(raw) ? Number(raw) : null
       return Response.json({ ok: true, rows: since === null || since === 0 ? latestRows() : rowsSince(since) })
-    }
-    if (p === "/api/brain/workers" && req.method === "GET") {
-      const s = await (deps.workers ?? brainWorkers).survey()
-      return Response.json({ ok: true, mode: s.mode, sessions: s.sessions, foreign: s.foreign })
     }
     if (req.method !== "POST") return fail(405, "method_not_allowed")
     if (p === "/api/brain/stream") return streamBrainTurn(req, deps)
