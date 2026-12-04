@@ -4532,45 +4532,35 @@
         },
         {
           "path": "lib/ops-triage.ts",
-          "lines": 411,
+          "lines": 327,
           "kind": "lib",
           "exports": [
-            "OPS_TRIAGE_TIMEOUT_MS",
+            "OPS_TRIAGE_FLOW_TIMEOUT_MS",
             "OPS_TRIAGE_HTTP_TIMEOUT_MS",
-            "DEFAULT_AGY_TRIAGE_MODEL",
+            "DEFAULT_OPS_TRIAGE_FLOW_URL",
             "DEFAULT_GEMINI_MODEL",
             "DEFAULT_OPENROUTER_MODEL",
             "GEMINI_API_BASE",
             "OPENROUTER_ENDPOINT",
-            "OPS_TRIAGE_AGY_SETTINGS",
-            "OPS_TRIAGE_CIRCUIT_THRESHOLD",
-            "OPS_TRIAGE_CIRCUIT_COOLDOWN_MS",
-            "resetOpsTriageCircuit",
             "heuristicTriage",
             "OpsTriageMode",
             "OpsTriageAction",
             "OpsTriageProvider",
             "OpsTriageEvent",
             "OpsTriageDecision",
-            "RunAgyFn",
             "OpsTriageOpts",
             "opsTriageMode",
             "resolveVaultKey",
             "parseTriageVerdict",
-            "defaultRunAgy",
             "triageOpsEvents"
           ],
-          "state": [
-            "let agyCircuitFailures",
-            "let agyCircuitOpenUntil"
-          ],
+          "state": [],
           "emits": [],
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/jev.ts",
-            "lib/worker-invocation.ts"
+            "lib/jev.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -13232,7 +13222,6 @@
           "callers": [
             "lib/adaptive-routing.ts",
             "lib/agy-feed.ts",
-            "lib/ops-triage.ts",
             "lib/worker-supervisor.ts"
           ]
         },
@@ -16616,13 +16605,6 @@
           "module": "lib/jev.ts",
           "callers": [
             "lib/ops-triage.ts"
-          ]
-        },
-        "agyBin": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/ops-triage.ts",
-            "wiring/brain-headless.ts"
           ]
         },
         "turnsToInteractiveMessages": {
@@ -22216,6 +22198,12 @@
         },
         "startBrainTurnMetrics": {
           "module": "lib/brain-turn-harness.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "agyBin": {
+          "module": "lib/worker-invocation.ts",
           "callers": [
             "wiring/brain-headless.ts"
           ]

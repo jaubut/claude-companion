@@ -1,67 +1,25 @@
-import { spawn } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { tmpdir } from "node:os"
 import { envLineValue, jevKeySources } from "./jev"
-import { agyBin, normalizeAgyCliModelFlag } from "./worker-invocation"
 
 // Stateless cheap Ops Triage layer.
-// Default provider: `agy` CLI (`gemini-4-carbon-low`) running on Jeremie's
-// Antigravity subscription (zero API keys, zero pay-per-token billing).
-// Optional HTTP fallback (`COMPANION_OPS_TRIAGE_PROVIDER=http`) supports
-// GEMINI_API_KEY or OPENROUTER_API_KEY.
-// Degrade ladder (Vercel-board rate-limit playbook: one shared pool, so fail
-// cheap, never storm it): agy → HTTP keys → deterministic heuristic. A circuit
-// breaker stops hammering a dead subscription, and the heuristic still ignores
-// confident-routine events when every provider is down, so an outage never
-// turns into a full-price Brain turn per event. When in doubt it still
-// escalates — important events are never silently dropped.
+// Default provider: the `ops-triage` weft flow (brain-as-flow phase 3) — Jev
+// (TypeSafe System One) first rung, HTTP keys inside the flow, heuristic floor;
+// the flow never leaves the caller without a verdict. agy was removed as a
+// triage provider 2026-12-04 (its model catalog was retired under us on
+// 2026-12-01; triage is quota-free now). Local ladder when the flow is
+// unreachable: GEMINI_API_KEY / OPENROUTER_API_KEY over HTTP, then the
+// deterministic heuristic. The heuristic still ignores confident-routine
+// events when every provider is down, so an outage never turns into a
+// full-price Brain turn per event. When in doubt it still escalates —
+// important events are never silently dropped.
 
-export const OPS_TRIAGE_TIMEOUT_MS = 18_000
+export const OPS_TRIAGE_FLOW_TIMEOUT_MS = 12_000
 export const OPS_TRIAGE_HTTP_TIMEOUT_MS = 4_000
-export const DEFAULT_AGY_TRIAGE_MODEL = "gemini-4-carbon-low"
+export const DEFAULT_OPS_TRIAGE_FLOW_URL = "http://127.0.0.1:46061/ops-triage"
 export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 export const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash"
 export const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 export const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
-
-const TRIAGE_JSON_SCHEMA = JSON.stringify({
-  type: "object",
-  properties: {
-    action: { type: "string", enum: ["ignore", "escalate"] },
-    reason: { type: "string" },
-  },
-  required: ["action", "reason"],
-})
-
-/**
- * Isolated `--settings` for stateless ops-triage `agy --print`:
- * blocks all MCP connections (`mcp(*)`) and tool calls (`command`, `read_file`, `write_file`, `edit_file`, `schedule`)
- * so `agy` never boots user MCP servers or attempts a headless-denied tool call instead of answering JSON.
- */
-export const OPS_TRIAGE_AGY_SETTINGS = JSON.stringify({
-  disableSlashCommands: true,
-  permissions: {
-    deny: ["mcp(*)", "command(*)", "read_file(*)", "write_file(*)", "edit_file(*)", "schedule"],
-  },
-})
-
-/** agy rejects an explicit `--effort` for models whose name already pins the effort tier, and the
- *  gemini-3.x flash family it tolerated is retired from the catalog entirely (the 2026-12-01 outage:
- *  first "--effort is not supported", then "not recognized as a known model"). Every model agy knows
- *  carries its tier in the name, so the argv below never passes `--effort`. */
-
-// Circuit breaker on the agy stage: after OPS_TRIAGE_CIRCUIT_THRESHOLD consecutive provider
-// errors the subscription is treated as down and agy is skipped for OPS_TRIAGE_CIRCUIT_COOLDOWN_MS
-// (a quota-dead CLI otherwise costs a multi-second rejected call per event batch, forever).
-export const OPS_TRIAGE_CIRCUIT_THRESHOLD = 3
-export const OPS_TRIAGE_CIRCUIT_COOLDOWN_MS = 15 * 60_000
-let agyCircuitFailures = 0
-let agyCircuitOpenUntil = 0
-/** Test seam: clear the module-level agy circuit between cases. */
-export function resetOpsTriageCircuit(): void {
-  agyCircuitFailures = 0
-  agyCircuitOpenUntil = 0
-}
 
 // Last-resort deterministic filter for a total provider outage. Mirrors the SYSTEM_PROMPT rules
 // conservatively: any action pattern escalates the batch, only all-routine batches are ignored,
@@ -77,7 +35,7 @@ export function heuristicTriage(events: OpsTriageEvent[]): { action: OpsTriageAc
 
 export type OpsTriageMode = "off" | "shadow" | "live"
 export type OpsTriageAction = "ignore" | "escalate"
-export type OpsTriageProvider = "agy" | "gemini" | "openrouter" | "heuristic" | "none"
+export type OpsTriageProvider = "flow" | "gemini" | "openrouter" | "heuristic" | "none"
 
 export interface OpsTriageEvent {
   id: string
@@ -97,22 +55,16 @@ export interface OpsTriageDecision {
   error?: string
 }
 
-export type RunAgyFn = (
-  cmd: string,
-  args: string[],
-  timeoutMs: number,
-) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
-
 export interface OpsTriageOpts {
   mode?: OpsTriageMode
-  provider?: "agy" | "http"
+  provider?: "flow" | "http"
+  flowUrl?: string | null
+  flowKey?: string | null
   geminiKey?: string | null
   openrouterKey?: string | null
   model?: string
   timeoutMs?: number
   fetch?: typeof fetch
-  runAgy?: RunAgyFn
-  agyCmd?: string
   now?: () => number
   env?: Record<string, string | undefined>
 }
@@ -162,13 +114,16 @@ const SYSTEM_PROMPT = [
   "- When in doubt, choose \"escalate\".",
 ].join("\n")
 
-function buildUserPayload(events: OpsTriageEvent[]): string {
-  const items = events.map((e) => ({
+function triageItems(events: OpsTriageEvent[]): Array<{ id: string; card: string | null; text: string }> {
+  return events.map((e) => ({
     id: e.id,
     card: e.cardKind ?? null,
     text: e.text.replace(/\s+/g, " ").trim().slice(0, 1_200),
   }))
-  return JSON.stringify({ events: items })
+}
+
+function buildUserPayload(events: OpsTriageEvent[]): string {
+  return JSON.stringify({ events: triageItems(events) })
 }
 
 /** Parse `{ action, reason }` from raw model text (handles markdown code fences or extra lines). */
@@ -200,47 +155,6 @@ export function parseTriageVerdict(raw: string): { action: OpsTriageAction; reas
     }
   }
   return null
-}
-
-/** Run stateless `agy --print` on the user's Antigravity subscription (no API keys, read-only plan mode). */
-export function defaultRunAgy(cmd: string, args: string[], timeoutMs: number): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  return new Promise((resolve) => {
-    let stdout = ""
-    let stderr = ""
-    let settled = false
-    const done = (res: { ok: true; text: string } | { ok: false; error: string }) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(res)
-    }
-    let child: ReturnType<typeof spawn>
-    try {
-      child = spawn(cmd, args, { cwd: tmpdir(), env: process.env, stdio: ["ignore", "pipe", "pipe"] })
-    } catch (err) {
-      return done({ ok: false, error: `agy_spawn_${(err as Error)?.name || "error"}` })
-    }
-    const timer = setTimeout(() => {
-      try { child.kill("SIGKILL") } catch { /* ignore */ }
-      done({ ok: false, error: "agy_timeout" })
-    }, timeoutMs)
-    timer.unref?.()
-    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-      if (stdout.length < 16_000) stdout += chunk
-    })
-    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-      if (stderr.length < 2_000) stderr += chunk
-    })
-    child.on("error", (err) => done({ ok: false, error: `agy_${err.name || "error"}` }))
-    child.on("close", (code) => {
-      if (code !== 0) {
-        const msg = stderr.trim().replace(/\s+/g, " ").slice(0, 160)
-        return done({ ok: false, error: msg ? `agy_exit_${code ?? "null"}: ${msg}` : `agy_exit_${code ?? "null"}` })
-      }
-      const text = stdout.trim()
-      return text ? done({ ok: true, text }) : done({ ok: false, error: "agy_empty" })
-    })
-  })
 }
 
 async function callGeminiDirect(
@@ -303,11 +217,33 @@ async function callOpenRouter(
   return typeof text === "string" && text.trim() ? { ok: true, text } : { ok: false, error: "openrouter_empty" }
 }
 
+/** The weft flow rung: POST the batch, expect `{ action, reason, rung? }`. Any deviation is a failure. */
+async function callTriageFlow(
+  url: string,
+  key: string | null,
+  events: OpsTriageEvent[],
+  timeoutMs: number,
+  fetchFn: typeof fetch,
+): Promise<{ ok: true; action: OpsTriageAction; reason: string; rung: string } | { ok: false; error: string }> {
+  const res = await fetchFn(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+    body: JSON.stringify({ events: triageItems(events) }),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+  if (!res.ok) return { ok: false, error: `flow_http_${res.status}` }
+  const data = await res.json().catch(() => null) as { action?: unknown; reason?: unknown; rung?: unknown } | null
+  if (data?.action !== "ignore" && data?.action !== "escalate") return { ok: false, error: "flow_parse_error" }
+  const reason = typeof data.reason === "string" && data.reason.trim() ? data.reason.trim().slice(0, 180) : data.action
+  const rung = typeof data.rung === "string" && data.rung.trim() ? data.rung.trim().slice(0, 40) : "flow"
+  return { ok: true, action: data.action, reason, rung }
+}
+
 /**
  * Run stateless Ops Triage on a batch of system events.
- * Degrade ladder: `agy` (`gemini-4-carbon-low`) on the Antigravity subscription first,
+ * Ladder: the `ops-triage` weft flow (Jev first rung) first,
  * then GEMINI_API_KEY / OPENROUTER_API_KEY over HTTP, then the deterministic heuristic.
- * `COMPANION_OPS_TRIAGE_PROVIDER=http` skips agy. Never throws; escalates when in doubt.
+ * `COMPANION_OPS_TRIAGE_PROVIDER=http` skips the flow. Never throws; escalates when in doubt.
  */
 export async function triageOpsEvents(
   events: OpsTriageEvent[],
@@ -323,45 +259,26 @@ export async function triageOpsEvents(
   }
 
   const payload = buildUserPayload(events)
-  const providerPref = opts.provider ?? (env.COMPANION_OPS_TRIAGE_PROVIDER?.trim().toLowerCase() === "http" ? "http" : "agy")
+  const providerPref = opts.provider ?? (env.COMPANION_OPS_TRIAGE_PROVIDER?.trim().toLowerCase() === "http" ? "http" : "flow")
   const failures: string[] = []
   const shadowed = (action: OpsTriageAction): OpsTriageAction => (mode === "shadow" ? "escalate" : action)
+  const fetchFn = opts.fetch ?? fetch
 
-  if (providerPref === "agy") {
-    const rawModel = opts.model || env.COMPANION_OPS_TRIAGE_MODEL?.trim() || DEFAULT_AGY_TRIAGE_MODEL
-    const model = normalizeAgyCliModelFlag(rawModel)
-    const timeoutMs = opts.timeoutMs ?? OPS_TRIAGE_TIMEOUT_MS
-    const cmd = opts.agyCmd ?? agyBin()
-    const runAgy = opts.runAgy ?? defaultRunAgy
-    const prompt = `${SYSTEM_PROMPT}\n\nEvents JSON:\n${payload}`
-    if (now() < agyCircuitOpenUntil) {
-      failures.push("agy:circuit_open")
-    } else {
-      const args = [
-        `--print=${prompt}`,
-        "--model", model,
-        "--mode", "plan",
-        "--output-format", "json",
-        "--json-schema", TRIAGE_JSON_SCHEMA,
-        "--disable-slash-commands",
-        "--settings", OPS_TRIAGE_AGY_SETTINGS,
-        "--print-timeout", `${Math.max(5, Math.ceil(timeoutMs / 1000))}s`,
-      ]
-      const out = await runAgy(cmd, args, timeoutMs)
-      if (out.ok) {
-        const parsed = parseTriageVerdict(out.text)
-        if (parsed) {
-          agyCircuitFailures = 0
-          return { action: shadowed(parsed.action), verdict: parsed.action, reason: parsed.reason, provider: "agy", model, latencyMs: now() - started, mode }
+  if (providerPref === "flow") {
+    const flowUrl = opts.flowUrl !== undefined
+      ? opts.flowUrl
+      : (env.COMPANION_OPS_TRIAGE_FLOW_URL?.trim() || DEFAULT_OPS_TRIAGE_FLOW_URL)
+    const flowKey = opts.flowKey !== undefined ? opts.flowKey : resolveVaultKey("OPS_TRIAGE_FLOW_KEY", env)
+    if (flowUrl) {
+      const timeoutMs = opts.timeoutMs ?? OPS_TRIAGE_FLOW_TIMEOUT_MS
+      try {
+        const out = await callTriageFlow(flowUrl, flowKey, events, timeoutMs, fetchFn)
+        if (out.ok) {
+          return { action: shadowed(out.action), verdict: out.action, reason: out.reason, provider: "flow", model: out.rung, latencyMs: now() - started, mode }
         }
-        failures.push("agy:parse_error")
-      } else {
-        failures.push(`agy:${out.error}`)
-        agyCircuitFailures++
-        if (agyCircuitFailures >= OPS_TRIAGE_CIRCUIT_THRESHOLD) {
-          agyCircuitOpenUntil = now() + OPS_TRIAGE_CIRCUIT_COOLDOWN_MS
-          agyCircuitFailures = 0 // the open state is the memory: after cooldown it takes THRESHOLD fresh errors to re-open
-        }
+        failures.push(out.error)
+      } catch (err) {
+        failures.push(`flow:${(err as Error)?.name || "error"}`)
       }
     }
   }
@@ -375,7 +292,6 @@ export async function triageOpsEvents(
       || env.COMPANION_OPS_TRIAGE_MODEL?.trim()
       || (provider === "gemini" ? DEFAULT_GEMINI_MODEL : DEFAULT_OPENROUTER_MODEL)
     const timeoutMs = opts.timeoutMs ?? OPS_TRIAGE_HTTP_TIMEOUT_MS
-    const fetchFn = opts.fetch ?? fetch
     try {
       const out = provider === "gemini"
         ? await callGeminiDirect(geminiKey!, model, payload, timeoutMs, fetchFn)

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, test } from "bun:test"
-import { OPS_TRIAGE_AGY_SETTINGS, heuristicTriage, parseTriageVerdict, resetOpsTriageCircuit, triageOpsEvents } from "./ops-triage"
+import { describe, expect, test } from "bun:test"
+import { heuristicTriage, parseTriageVerdict, triageOpsEvents } from "./ops-triage"
 
 describe("parseTriageVerdict", () => {
   test("parses strict JSON and strips markdown code fences", () => {
@@ -39,63 +39,46 @@ describe("heuristicTriage", () => {
 })
 
 describe("triageOpsEvents", () => {
-  beforeEach(() => resetOpsTriageCircuit())
-
-  test("defaults to agy subscription CLI (gemini-4-carbon-low) with zero API keys and no --effort flag", async () => {
-    let seenArgs: string[] = []
+  test("defaults to the ops-triage weft flow and returns its verdict with the rung as model", async () => {
+    let seenUrl = ""
+    let seenAuth = ""
+    let seenBody = ""
+    const mockFetch = (async (url: string | URL, init?: RequestInit) => {
+      seenUrl = String(url)
+      seenAuth = String((init?.headers as Record<string, string>)?.Authorization ?? "")
+      seenBody = String(init?.body ?? "")
+      return Response.json({ action: "ignore", reason: "jev p=0.04", rung: "jev", probability: 0.04 })
+    }) as unknown as typeof fetch
     const res = await triageOpsEvents(
-      [{ id: "e1", text: "PR ready [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] tls-dashboard-v2 — https://github.com/jaubut/tls-dashboard-v2/pull/455" }],
-      {
-        mode: "live",
-        runAgy: async (_cmd, args) => {
-          seenArgs = args
-          return { ok: true, text: '{"action":"ignore","reason":"clean PR waiting on CI"}' }
-        },
-      },
+      [{ id: "e1", text: "PR ready [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] tls-dashboard-v2 — https://github.com/jaubut/tls-dashboard-v2/pull/455", cardKind: "receipt" }],
+      { mode: "live", flowUrl: "http://flow.test/ops-triage", flowKey: "fk-test", fetch: mockFetch, geminiKey: null, openrouterKey: null },
     )
-    expect(seenArgs).toContain("gemini-4-carbon-low")
-    expect(seenArgs).toContain("--mode")
-    expect(seenArgs).toContain("plan")
-    // agy rejects --effort for effort-tiered names and retired the gemini-3.x flash family
-    // (the 2026-12-01 outage): the flag is never passed.
-    expect(seenArgs).not.toContain("--effort")
-    expect(seenArgs).toContain("--disable-slash-commands")
-    expect(seenArgs).toContain("--settings")
-    expect(seenArgs).toContain(OPS_TRIAGE_AGY_SETTINGS)
-    const parsedSettings = JSON.parse(OPS_TRIAGE_AGY_SETTINGS) as { permissions: { deny: string[] } }
-    expect(parsedSettings.permissions.deny).toEqual(expect.arrayContaining(["mcp(*)", "command(*)", "read_file(*)", "write_file(*)", "schedule"]))
+    expect(seenUrl).toBe("http://flow.test/ops-triage")
+    expect(seenAuth).toBe("Bearer fk-test")
+    const sent = JSON.parse(seenBody) as { events: Array<{ id: string; card: string | null; text: string }> }
+    expect(sent.events).toEqual([{ id: "e1", card: "receipt", text: "PR ready [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] tls-dashboard-v2 — https://github.com/jaubut/tls-dashboard-v2/pull/455" }])
     expect(res).toMatchObject({
       action: "ignore",
       verdict: "ignore",
-      provider: "agy",
-      model: "gemini-4-carbon-low",
-      reason: "clean PR waiting on CI",
+      provider: "flow",
+      model: "jev",
+      reason: "jev p=0.04",
     })
   })
 
-  test("an explicit model override is honored and still gets no --effort flag", async () => {
-    let seenArgs: string[] = []
-    await triageOpsEvents(
-      [{ id: "e1", text: "PR ready [x]" }],
-      {
-        mode: "live",
-        model: "gemini-4-neon-low",
-        runAgy: async (_cmd, args) => { seenArgs = args; return { ok: true, text: '{"action":"ignore","reason":"ok"}' } },
-      },
-    )
-    expect(seenArgs).toContain("gemini-4-neon-low")
-    expect(seenArgs).not.toContain("--effort")
-  })
-
-  test("agy failure falls back to the HTTP provider when a key exists", async () => {
-    const mockFetch = (async () => Response.json({
-      choices: [{ message: { content: '{"action":"ignore","reason":"openrouter says routine"}' } }],
-    })) as unknown as typeof fetch
+  test("flow failure falls back to the HTTP provider when a key exists", async () => {
+    const mockFetch = (async (url: string | URL) => {
+      if (String(url).includes("flow.test")) return new Response("boom", { status: 500 })
+      return Response.json({
+        choices: [{ message: { content: '{"action":"ignore","reason":"openrouter says routine"}' } }],
+      })
+    }) as unknown as typeof fetch
     const res = await triageOpsEvents(
       [{ id: "e1", text: "routine ack" }],
       {
         mode: "live",
-        runAgy: async () => ({ ok: false, error: "agy_exit_1: Individual quota reached" }),
+        flowUrl: "http://flow.test/ops-triage",
+        flowKey: null,
         geminiKey: null,
         openrouterKey: "or-test",
         fetch: mockFetch,
@@ -106,40 +89,39 @@ describe("triageOpsEvents", () => {
 
   test("total provider outage lands on the heuristic: urgent escalates, routine ignores", async () => {
     const noKeys = { geminiKey: null, openrouterKey: null } as const
-    const down = async () => ({ ok: false as const, error: "agy_timeout" })
-    const urgent = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, ...noKeys })
+    const down = (async () => { throw new Error("conn refused") }) as unknown as typeof fetch
+    const flowOpts = { flowUrl: "http://flow.test/ops-triage", flowKey: null, fetch: down, ...noKeys }
+    const urgent = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", ...flowOpts })
     expect(urgent).toMatchObject({ action: "escalate", verdict: "escalate", provider: "heuristic" })
-    expect(urgent.error).toContain("agy:agy_timeout")
-    const routine = await triageOpsEvents([{ id: "e1", text: "informational: poll recovered" }], { mode: "live", runAgy: down, ...noKeys })
+    expect(urgent.error).toContain("flow:Error")
+    const routine = await triageOpsEvents([{ id: "e1", text: "informational: poll recovered" }], { mode: "live", ...flowOpts })
     expect(routine).toMatchObject({ action: "ignore", verdict: "ignore", provider: "heuristic" })
   })
 
-  test("circuit breaker opens after 3 consecutive agy errors, skips agy, then half-open probes after cooldown", async () => {
-    let agyCalls = 0
-    const down = async () => { agyCalls++; return { ok: false as const, error: "agy_exit_1: quota" } }
-    const noKeys = { geminiKey: null, openrouterKey: null } as const
-    let nowMs = 1_000_000
-    const now = () => nowMs
-    for (let i = 0; i < 3; i++) {
-      await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, now, ...noKeys })
-    }
-    expect(agyCalls).toBe(3)
-    const open = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, now, ...noKeys })
-    expect(agyCalls).toBe(3) // circuit open: agy never invoked
-    expect(open.error).toContain("agy:circuit_open")
-    expect(open.provider).toBe("heuristic")
-    nowMs += 16 * 60_000 // past the 15 min cooldown
-    await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: down, now, ...noKeys })
-    expect(agyCalls).toBe(4) // half-open probe went through
-    const up = async () => { agyCalls++; return { ok: true as const, text: '{"action":"ignore","reason":"back"}' } }
-    const recovered = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], { mode: "live", runAgy: up, now, ...noKeys })
-    expect(recovered).toMatchObject({ action: "ignore", provider: "agy" })
+  test("a malformed flow answer falls through instead of being trusted", async () => {
+    const mockFetch = (async () => Response.json({ action: "delete", reason: "forged" })) as unknown as typeof fetch
+    const res = await triageOpsEvents([{ id: "e1", text: "stuck r#1" }], {
+      mode: "live", flowUrl: "http://flow.test/ops-triage", flowKey: null, fetch: mockFetch, geminiKey: null, openrouterKey: null,
+    })
+    expect(res).toMatchObject({ action: "escalate", provider: "heuristic" })
+    expect(res.error).toContain("flow_parse_error")
+  })
+
+  test("flowUrl null disables the flow rung completely", async () => {
+    let called = 0
+    const mockFetch = (async () => { called++; return Response.json({}) }) as unknown as typeof fetch
+    const res = await triageOpsEvents([{ id: "e1", text: "informational: poll recovered" }], {
+      mode: "live", flowUrl: null, fetch: mockFetch, geminiKey: null, openrouterKey: null,
+    })
+    expect(called).toBe(0)
+    expect(res).toMatchObject({ action: "ignore", provider: "heuristic" })
   })
 
   test("shadow mode records ignore verdict while still escalating to Brain", async () => {
+    const mockFetch = (async () => Response.json({ action: "ignore", reason: "routine completion", rung: "jev" })) as unknown as typeof fetch
     const res = await triageOpsEvents(
       [{ id: "e3", text: "completed [bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb] repo — all tests pass" }],
-      { mode: "shadow", runAgy: async () => ({ ok: true, text: '{"action":"ignore","reason":"routine completion"}' }) },
+      { mode: "shadow", flowUrl: "http://flow.test/ops-triage", flowKey: null, fetch: mockFetch },
     )
     expect(res.verdict).toBe("ignore")
     expect(res.action).toBe("escalate")
@@ -169,9 +151,10 @@ describe("triageOpsEvents", () => {
 
   test("off mode skips execution completely", async () => {
     let called = 0
+    const mockFetch = (async () => { called++; return Response.json({}) }) as unknown as typeof fetch
     const res = await triageOpsEvents([{ id: "e1", text: "completed [x]" }], {
       mode: "off",
-      runAgy: async () => { called++; return { ok: true, text: "{}" } },
+      fetch: mockFetch,
     })
     expect(called).toBe(0)
     expect(res.action).toBe("escalate")
