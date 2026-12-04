@@ -19,8 +19,8 @@ export const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 export const REPO_NAME_RE = /^(?!\.+$)[A-Za-z0-9._-]{1,100}$/
 export const SAFE_IDENTIFIER_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/
 export const ALLOWED_MODES = new Set(["acceptEdits", "auto", "default", "dontAsk", "plan"])
-export type WorkerFamily = "claude" | "codex" | "gemini"
-export const ALLOWED_FAMILIES = new Set<WorkerFamily>(["claude", "codex", "gemini"])
+export type WorkerFamily = "claude" | "codex" | "gemini" | "kimi"
+export const ALLOWED_FAMILIES = new Set<WorkerFamily>(["claude", "codex", "gemini", "kimi"])
 
 /** Footer on every worker brief: a turn ends on finished work, and a background-notification turn restates the report. */
 export const WORKER_TURN_RULE = "Turn rule: end your turn only when the work you report is done. Never end a turn saying you are waiting on " +
@@ -115,7 +115,7 @@ export function defaultLoadAgentSecrets(home = homedir()): Promise<Record<string
   })
 }
 
-/** Resolve the target agent family (`claude` | `codex` | `gemini`) from explicit `family`, `agent`, or `model`. */
+/** Resolve the target agent family (`claude` | `codex` | `gemini` | `kimi`) from explicit `family`, `agent`, or `model`. */
 export function resolveWorkerFamily(opts: { family?: string; agent?: string; model?: string }): WorkerFamily | null {
   const rawFamily = opts.family?.trim().toLowerCase()
   if (rawFamily) return ALLOWED_FAMILIES.has(rawFamily as WorkerFamily) ? (rawFamily as WorkerFamily) : null
@@ -123,10 +123,12 @@ export function resolveWorkerFamily(opts: { family?: string; agent?: string; mod
   if (rawAgent === "claude") return "claude"
   if (rawAgent === "codex") return "codex"
   if (rawAgent === "gemini") return "gemini"
+  if (rawAgent === "kimi") return "kimi"
   const rawModel = opts.model?.trim().toLowerCase() ?? ""
   if (/^(claude-|opus|sonnet|haiku|fable)/.test(rawModel)) return "claude"
   if (/^(gpt-|o1\b|o3\b|o4\b|codex)/.test(rawModel)) return "codex"
   if (/^(gemini[- ]|orchestrator)/.test(rawModel)) return "gemini"
+  if (/^(kimi[-/. ]|k[23][-.])/.test(rawModel)) return "kimi"
   if (rawAgent) return "claude"
   return "gemini"
 }
@@ -136,7 +138,8 @@ export function modelFitsFamily(model: string, family: WorkerFamily): boolean {
   const m = model.trim().toLowerCase()
   const implied = /^(claude-|opus|sonnet|haiku|fable)/.test(m) ? "claude"
     : /^(gpt-|o1\b|o3\b|o4\b|codex)/.test(m) ? "codex"
-    : /^(gemini|orchestrator)/.test(m) ? "gemini" : null
+    : /^(gemini|orchestrator)/.test(m) ? "gemini"
+    : /^(kimi[-/. ]|k[23][-.])/.test(m) ? "kimi" : null
   return implied === null || implied === family
 }
 
@@ -195,6 +198,12 @@ export function normalizeAgyCliModelFlag(raw: string): string {
 export function agyBin(home = homedir()): string {
   const bin = join(home, ".local/bin/agy")
   return existsSync(bin) ? bin : "agy"
+}
+
+/** Kimi Code CLI. Absolute path first: the server's launchd/systemd PATH has no ~/.kimi-code/bin. */
+export function kimiBin(home = homedir()): string {
+  const bin = join(home, ".kimi-code", "bin", "kimi")
+  return existsSync(bin) ? bin : "kimi"
 }
 
 export const DEFAULT_GEMINI_WORKER_MODEL = "gemini-4-carbon-high"
@@ -274,10 +283,41 @@ export function formatGeminiStreamInput(prompt: string): string {
   return `${JSON.stringify({ event: "user", message: { content: prompt } })}\n`
 }
 
+/** Build the headless `kimi -p --output-format stream-json` argv; kimi mints the session id (its closing
+ *  `session.resume_hint` meta row), so resume only (`-S <id>`), never a caller-chosen id. `-p` runs tools
+ *  autonomously (no --yolo/--auto: both refuse to combine with -p); plan mode is `--plan`. Prompts past the
+ *  inline limit go via a 0600 temp file + --add-dir, same as agy. No `--settings` equivalent exists: the
+ *  secret-root deny list agy/claude workers get does not apply here. */
+export function buildHeadlessKimiArgs(opts: {
+  prompt: string; sessionId: string; resume: boolean; mode: string; model?: string
+  promptDir?: string; onTempDir?: (dir: string) => void
+}): string[] {
+  let printPrompt = opts.prompt
+  let addDir: string | null = null
+  if (Buffer.byteLength(opts.prompt, "utf8") > GEMINI_INLINE_PROMPT_MAX) {
+    const dir = opts.promptDir ?? mkdtempSync(join(tmpdir(), "cc-kimi-prompt-"))
+    if (opts.promptDir) mkdirSync(dir, { recursive: true, mode: 0o700 })
+    else opts.onTempDir?.(dir)
+    chmodSync(dir, 0o700)
+    const promptFile = join(dir, "prompt.txt")
+    writeFileSync(promptFile, opts.prompt, { mode: 0o600 })
+    chmodSync(promptFile, 0o600)
+    addDir = dir
+    printPrompt = `Read the full task brief from ${promptFile} using the Read tool and follow it strictly.`
+  }
+  const args: string[] = []
+  if (opts.resume) args.push("-S", opts.sessionId)
+  if (opts.model?.trim()) args.push("-m", opts.model.trim())
+  if (opts.mode === "plan") args.push("--plan")
+  if (addDir) args.push("--add-dir", addDir)
+  args.push("--output-format", "stream-json", "-p", printPrompt)
+  return args
+}
+
 /** Hosts a Claude worker's sandboxed Bash may reach on top of ~/.claude/settings.json: GCP (Cloud Run, Artifact Registry, Gmail API), Cloudflare Workers, Resend, Brevo. */
 export const WORKER_SANDBOX_HOSTS: readonly string[] = ["*.googleapis.com", "*.pkg.dev", "*.run.app", "*.workers.dev", "api.resend.com", "api.brevo.com"]
 
-/** Build the command + argv for any supported headless agent family (`claude`, `codex`, `gemini` → agy). */
+/** Build the command + argv for any supported headless agent family (`claude`, `codex`, `gemini` → agy, `kimi`). */
 export function buildHeadlessWorkerInvocation(opts: { family: WorkerFamily; prompt: string; sessionId: string; resume: boolean; mode: string; agent?: string; model?: string; home?: string }): { cmd: string; args: string[]; cleanup?: () => void } {
   if (opts.family === "codex") return { cmd: "codex", args: buildHeadlessCodexArgs(opts) }
   if (opts.family === "gemini") {
@@ -285,6 +325,15 @@ export function buildHeadlessWorkerInvocation(opts: { family: WorkerFamily; prom
     const args = [...buildHeadlessGeminiArgs({ ...opts, onTempDir: (d) => { tempDir = d } }), "--settings", agyWorkerSettings(opts.home)]
     return {
       cmd: agyBin(),
+      args,
+      ...(tempDir ? { cleanup: () => { try { rmSync(tempDir!, { recursive: true, force: true }) } catch { /* best-effort */ } } } : {}),
+    }
+  }
+  if (opts.family === "kimi") {
+    let tempDir: string | null = null
+    const args = buildHeadlessKimiArgs({ ...opts, onTempDir: (d) => { tempDir = d } })
+    return {
+      cmd: kimiBin(opts.home),
       args,
       ...(tempDir ? { cleanup: () => { try { rmSync(tempDir!, { recursive: true, force: true }) } catch { /* best-effort */ } } } : {}),
     }

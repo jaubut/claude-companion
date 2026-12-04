@@ -368,6 +368,32 @@ describe("worker-mcp route and JSON-RPC 2.0 handler", () => {
     recordPeer(req, "127.0.0.1")
     expect((await route(req, new URL(req.url)))?.status).toBe(403)
   })
+
+  test("brain guard accepts a caller pid descending from the registered wrapper pid (systemd-run scope)", async () => {
+    const child = Bun.spawn(["sleep", "30"], { stdout: "ignore", stderr: "ignore" })
+    try {
+      const route = createWorkerMcpRoute({
+        mcp: { handleRpc: async () => ({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "{\"ok\":true}" }], structuredContent: { ok: true } } }) } as unknown as Parameters<typeof createWorkerMcpRoute>[0] extends { mcp?: infer M } ? M : never,
+        enabled: () => true,
+        wiring: { status: () => ({ state: "up", sessionKey: "brain-key", since: 1, restarts: 0, host: "zettlab", activity: null }) },
+        // The registered pid stands in for the systemd-run wrapper; the spawned child plays the turn's agent process.
+        sessions: () => [{ key: "brain-key", sessionId: "brain-sid", pid: String(process.pid), cwd: "/b", taskId: "brain", startedAt: 1, lastSeenAt: 1 }],
+      })
+      const call = (pid: string) => {
+        const req = new Request("http://127.0.0.1:4245/hooks/brain/workers-mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Companion-Task-Id": "brain", "X-Companion-Pid": pid },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_tasks", arguments: {} } }),
+        })
+        recordPeer(req, "127.0.0.1")
+        return route(req, new URL(req.url))
+      }
+      expect((await call(String(child.pid)))?.status).toBe(200)
+      expect((await call("1"))?.status).toBe(403)
+    } finally {
+      child.kill()
+    }
+  })
 })
 
 test("only the live server loads the real worker state file (a worker's own test run must not SIGTERM workers)", () => {

@@ -10,6 +10,7 @@ import {
   buildHeadlessClaudeArgs,
   buildHeadlessCodexArgs,
   buildHeadlessGeminiArgs,
+  buildHeadlessKimiArgs,
   buildHeadlessWorkerInvocation,
   buildWorkerEnv,
   createWorkerSupervisor,
@@ -17,7 +18,7 @@ import {
   parseStreamJsonLine,
   resolveWorkerFamily,
 } from "./worker-supervisor"
-import { DEFAULT_GEMINI_WORKER_MODEL, GEMINI_INLINE_PROMPT_MAX, WORKER_FOOTER, WORKER_SANDBOX_HOSTS, agyWorkerSettings, parseAgentEnv } from "./worker-invocation"
+import { DEFAULT_GEMINI_WORKER_MODEL, GEMINI_INLINE_PROMPT_MAX, WORKER_FOOTER, WORKER_SANDBOX_HOSTS, agyWorkerSettings, modelFitsFamily, parseAgentEnv } from "./worker-invocation"
 import { defaultResolveRepoDir } from "./worker-worktree"
 import { workerReceipt } from "./worker-pr-link"
 import { CHECKIN_MS, IDLE_KILL_MS } from "./worker-turn-watch"
@@ -712,6 +713,50 @@ describe("createWorkerSupervisor", () => {
       .toEqual({ sessionId: "agy-1", done: true, isError: true, resultText: "quota" })
   })
 
+  test("supports the headless Kimi family: resolution, argv, and its role-tagged stream-json", () => {
+    expect(resolveWorkerFamily({ family: "kimi" })).toBe("kimi")
+    expect(resolveWorkerFamily({ agent: "kimi" })).toBe("kimi")
+    expect(resolveWorkerFamily({ model: "kimi-for-coding" })).toBe("kimi")
+    expect(resolveWorkerFamily({ model: "kimi-code/kimi-for-coding" })).toBe("kimi")
+    expect(resolveWorkerFamily({ model: "k3.1-pro-highspeed" })).toBe("kimi")
+    expect(resolveWorkerFamily({ model: "k3-256k" })).toBe("kimi")
+    expect(modelFitsFamily("kimi-for-coding", "kimi")).toBe(true)
+    expect(modelFitsFamily("claude-opus-5-5", "kimi")).toBe(false)
+    expect(modelFitsFamily("kimi-for-coding", "claude")).toBe(false)
+
+    const kimiFresh = buildHeadlessKimiArgs({ prompt: "fix bug", sessionId: "sid-km", resume: false, mode: "auto", model: "kimi-for-coding" })
+    expect(kimiFresh).toEqual(["-m", "kimi-for-coding", "--output-format", "stream-json", "-p", "fix bug"])
+    const kimiResume = buildHeadlessKimiArgs({ prompt: "add test", sessionId: "session_abc", resume: true, mode: "plan" })
+    expect(kimiResume).toEqual(["-S", "session_abc", "--plan", "--output-format", "stream-json", "-p", "add test"])
+
+    const kimiInv = buildHeadlessWorkerInvocation({ family: "kimi", prompt: "build ui", sessionId: "session_x", resume: true, mode: "auto", home: "/h/test" })
+    expect(kimiInv.cmd).toMatch(/(^|\/)kimi$/)
+    expect(kimiInv.args).toEqual(["-S", "session_x", "--output-format", "stream-json", "-p", "build ui"])
+
+    const bigPrompt = "x".repeat(GEMINI_INLINE_PROMPT_MAX + 500)
+    const bigKimi = buildHeadlessWorkerInvocation({ family: "kimi", prompt: bigPrompt, sessionId: "session_big", resume: false, mode: "auto" })
+    const kimiAddDirIdx = bigKimi.args.indexOf("--add-dir")
+    expect(kimiAddDirIdx).toBeGreaterThan(-1)
+    const kimiPromptDir = bigKimi.args[kimiAddDirIdx + 1]!
+    expect(statSync(kimiPromptDir).mode & 0o777).toBe(0o700)
+    expect(statSync(join(kimiPromptDir, "prompt.txt")).mode & 0o777).toBe(0o600)
+    expect(readFileSync(join(kimiPromptDir, "prompt.txt"), "utf8")).toBe(bigPrompt)
+    bigKimi.cleanup?.()
+    expect(existsSync(kimiPromptDir)).toBe(false)
+
+    // Kimi stream events: role-tagged rows; the closing resume_hint meta marks done, version meta and tool rows parse to null.
+    expect(parseStreamJsonLine(JSON.stringify({ role: "meta", type: "system.version", version: "2.9.0" }))).toBeNull()
+    expect(parseStreamJsonLine(JSON.stringify({ role: "assistant", tool_calls: [{ type: "function", id: "t1", function: { name: "Bash", arguments: "{\"command\":\"bun test\"}" } }] })))
+      .toEqual({ step: "Running tests" })
+    expect(parseStreamJsonLine(JSON.stringify({ role: "assistant", tool_calls: [{ type: "function", id: "t2", function: { name: "TodoList", arguments: "{\"todos\":[{\"title\":\"Inspect archmap\",\"status\":\"done\"},{\"title\":\"Add kimi family\",\"status\":\"in_progress\"}]}" } }] })))
+      .toEqual({ step: "Updating plan", plan: { done: 1, total: 2, label: "Add kimi family", source: "todos" } })
+    expect(parseStreamJsonLine(JSON.stringify({ role: "assistant", content: "Opened https://github.com/jaubut/claude-companion/pull/777" })))
+      .toEqual({ assistantText: "Opened https://github.com/jaubut/claude-companion/pull/777", prUrl: "https://github.com/jaubut/claude-companion/pull/777" })
+    expect(parseStreamJsonLine(JSON.stringify({ role: "tool", tool_call_id: "t1", content: "ok" }))).toBeNull()
+    expect(parseStreamJsonLine(JSON.stringify({ role: "meta", type: "session.resume_hint", session_id: "session_km1", command: "kimi -r session_km1" })))
+      .toEqual({ sessionId: "session_km1", done: true, isError: false })
+  })
+
   test("gemini: another Companion instance loading the state file leaves a live agy alone; a timeout reads as one, not agy's 'interrupted'", async () => {
     const home = join(tmpdir(), `worker-sup-agy-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
     mkdirSync(join(home, "claude-companion", ".git"), { recursive: true })
@@ -769,7 +814,7 @@ sleep 30 & wait $!
       spawnWorker: (opts) => { spawned.push(opts); return { pid: 7778, kill() {} } },
     })
     try {
-      for (const family of ["claude", "codex", "gemini"]) {
+      for (const family of ["claude", "codex", "gemini", "kimi"]) {
         await sup.dispatchTask({ taskId: `fg-${family}`, repo: "claude-companion", prompt: "Do it", family })
         const prompt = spawned.at(-1)!.args.join("\n")
         expect(prompt).toContain("## Repo Field Guide (FIELD_GUIDE.md - operational traps)\n- never edit brain/CLAUDE.md")
@@ -1445,7 +1490,7 @@ sleep 30 & wait $!
       const saved = Object.fromEntries(Object.keys(seeded).map((k) => [k, process.env[k]]))
       Object.assign(process.env, seeded)
       try {
-        for (const [i, family] of (["claude", "codex", "gemini"] as const).entries()) {
+        for (const [i, family] of (["claude", "codex", "gemini", "kimi"] as const).entries()) {
           await h.sup.dispatchTask({ taskId: `env-${family}`, repo: "claude-companion", prompt: "Ship PR", family })
           const env = h.spawned[i]!.env
           for (const k of ["TURSO_AUTH_TOKEN", "TURSO_DATABASE_URL", "TURSO_TEST_AUTH_TOKEN", "LIBSQL_AUTH_TOKEN", "DATABASE_URL", "COMPANION_BODY_PEER_TOKEN", "COMPANION_GCAL_TOKEN_FILE", "BROKER_TOKEN"]) {

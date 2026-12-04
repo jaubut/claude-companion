@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03",
+  "generatedAt": "2026-12-04",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -423,10 +423,11 @@
         },
         {
           "path": "lib/agent-pid.ts",
-          "lines": 38,
+          "lines": 61,
           "kind": "lib",
           "exports": [
             "isAgentPidAlive",
+            "pidInAncestry",
             "processStartMs"
           ],
           "state": [],
@@ -8048,7 +8049,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 295,
+          "lines": 344,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -8075,6 +8076,7 @@
             "buildHeadlessCodexArgs",
             "normalizeAgyCliModelFlag",
             "agyBin",
+            "kimiBin",
             "DEFAULT_GEMINI_WORKER_MODEL",
             "DEFAULT_GEMINI_BRAIN_MODEL",
             "GEMINI_INLINE_PROMPT_MAX",
@@ -8083,6 +8085,7 @@
             "buildHeadlessGeminiArgs",
             "buildPersistentGeminiArgs",
             "formatGeminiStreamInput",
+            "buildHeadlessKimiArgs",
             "WORKER_SANDBOX_HOSTS",
             "buildHeadlessWorkerInvocation"
           ],
@@ -8281,7 +8284,7 @@
         },
         {
           "path": "lib/worker-stream.hot.ts",
-          "lines": 341,
+          "lines": 370,
           "kind": "lib",
           "exports": [
             "PlanProgress",
@@ -8840,7 +8843,7 @@
         },
         {
           "path": "routes/brain.ts",
-          "lines": 551,
+          "lines": 554,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -8856,6 +8859,7 @@
             "lib/a2ui.ts",
             "lib/a2ui-macros.ts",
             "lib/auth.ts",
+            "lib/agent-pid.ts",
             "lib/brain.ts",
             "lib/brain-turn-harness.ts",
             "lib/brain-trace.ts",
@@ -9400,7 +9404,7 @@
         },
         {
           "path": "routes/model.ts",
-          "lines": 331,
+          "lines": 337,
           "kind": "route-host",
           "exports": [
             "handleModelRoute"
@@ -9779,7 +9783,7 @@
         },
         {
           "path": "routes/worker-mcp.ts",
-          "lines": 103,
+          "lines": 106,
           "kind": "route-host",
           "exports": [
             "WorkerMcpRouteDeps",
@@ -9804,6 +9808,7 @@
           "apiCalls": [],
           "imports": [
             "lib/auth.ts",
+            "lib/agent-pid.ts",
             "lib/brain.ts",
             "lib/sessions.ts",
             "lib/vault-guard.ts",
@@ -11618,7 +11623,7 @@
         },
         {
           "path": "wiring/worker-mcp.ts",
-          "lines": 212,
+          "lines": 213,
           "kind": "lib",
           "exports": [
             "syncWorkerTaskToTurso",
@@ -19164,6 +19169,12 @@
             "wiring/brain-headless.ts"
           ]
         },
+        "buildHeadlessKimiArgs": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/worker-supervisor.ts"
+          ]
+        },
         "buildWorkerEnv": {
           "module": "lib/worker-invocation.ts",
           "callers": [
@@ -20047,6 +20058,13 @@
           "callers": [
             "routes/brain.ts",
             "wiring/brain-propose.ts"
+          ]
+        },
+        "pidInAncestry": {
+          "module": "lib/agent-pid.ts",
+          "callers": [
+            "routes/brain.ts",
+            "routes/worker-mcp.ts"
           ]
         },
         "executeAtomicBrainDispatch": {

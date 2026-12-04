@@ -23,6 +23,29 @@ export function isAgentPidAlive(pid: string, agent: Session["agent"]): boolean {
   }
 }
 
+/** True when `ancestor` is `pid` itself or one of its parents (bounded ppid walk). The brain guards need
+ *  this because a headless brain turn is spawned through `systemd-run --scope`: the registered session pid
+ *  is the wrapper, while the pid the turn's `bin/*` call discovers for itself is the agent process beneath
+ *  it — a descendant of the registered one. */
+export function pidInAncestry(pid: string, ancestor: string): boolean {
+  if (!pid || !ancestor) return false
+  let cur = pid
+  for (let i = 0; i < 32; i++) {
+    if (cur === ancestor) return true
+    let ppid = ""
+    try {
+      const res = Bun.spawnSync(["ps", "-p", cur, "-o", "ppid="])
+      if (!res.success) return false
+      ppid = new TextDecoder().decode(res.stdout).trim()
+    } catch {
+      return false
+    }
+    if (!ppid || ppid === "0") return false
+    cur = ppid
+  }
+  return false
+}
+
 // `ps -o lstart=` for a pid → epoch ms, 0 if unknown.
 export async function processStartMs(pid: string): Promise<number> {
   try {
