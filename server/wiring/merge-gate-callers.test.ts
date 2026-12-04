@@ -23,10 +23,6 @@ const BOT = "jaubut"
 const TASK = "abcd1234-0000"
 
 interface PrShape { files?: Array<string | [string, string]>; labels?: string[]; head?: string; draft?: boolean; state?: string; mergeable?: string; mergeState?: string; afterMerge?: { mergeable: string; head: string } | null; moved?: string; retarget?: "during-gate" | "after-gate" | "blind"; leaves?: boolean }
-const review = (who: "claude" | "gemini") => ({
-  author: { login: BOT },
-  body: `${who === "claude" ? "🤖 **Auto-review**" : "♊ **Gemini review** (agy"} (sonnet)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->`,
-})
 
 function world(shape: PrShape, origin: string | null = "jeremie", opts: { tursoDown?: boolean; ghThrows?: boolean } = {}) {
   const db = new Database(":memory:")
@@ -35,6 +31,9 @@ function world(shape: PrShape, origin: string | null = "jeremie", opts: { tursoD
     CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, action TEXT, target_kind TEXT, target_id TEXT, summary TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')));
   `)
   if (origin !== null) db.query("INSERT INTO tasks (id, origin, assignee, dispatch_status, dispatch_pr_url) VALUES (?, ?, 'agent:builder', 'completed', ?)").run(TASK, origin, URL)
+  // The head's ledger APPROVE (writer shape: pr-shepherd.ts recordReview) — the gate's review state; stamps decide nothing.
+  db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:review', 'pr', ?, ?)")
+    .run(URL, JSON.stringify({ url: URL, sha: shape.head ?? SHA, verdict: "APPROVE", tag: "claude+gemini", summary: "two lanes agree", trigger: "re-review" }))
   const exec: ExecFn = async (sql, args) => {
     if (opts.tursoDown) throw new Error("down")
     return /^\s*SELECT/i.test(sql) ? { rows: db.query(sql).all(...args) as Row[], affected: 0 } : { rows: [], affected: db.query(sql).run(...args).changes }
@@ -81,7 +80,7 @@ function world(shape: PrShape, origin: string | null = "jeremie", opts: { tursoD
     return out({
       state, isDraft: shape.draft ?? false, headRefName: "dispatch/abcd1234", headRefOid: head, baseRefName: base, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: "",
       url: URL, title: "t", author: { login: BOT }, labels: (shape.labels ?? []).map((name) => ({ name })), statusCheckRollup: rollup,
-      comments: [review("claude"), review("gemini")], files: files.map(([path]) => ({ path })),
+      files: files.map(([path]) => ({ path })),
     })
   }
   return { db, gh, exec, calls, signal: client.signal, approvals: () => db.query("SELECT target_id, meta FROM agent_activity WHERE action = 'pr:approved-merge'").all() as Array<{ meta: string }> }
@@ -103,7 +102,8 @@ const CALLERS: Array<[string, (w: World, gate: MergeGateFn) => Promise<Outcome>]
   }],
 ]
 const merges = (w: World) => w.calls.filter((c) => c[1] === "merge")
-const rows = (w: World) => w.db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action NOT IN ('outcome:merged', 'brain:pr-merge')").get() as { n: number }
+// The seeded pr:review row is fixture (the head's ledger APPROVE), not gate output: count only what a caller wrote.
+const rows = (w: World) => w.db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action NOT IN ('outcome:merged', 'brain:pr-merge', 'pr:review')").get() as { n: number }
 
 const REAL_TOOLS = toolsDir()
 const hasRealTools = existsSync(join(REAL_TOOLS, "pr-gate.ts"))

@@ -147,7 +147,7 @@
         },
         {
           "path": "lib/a2ui-actions.ts",
-          "lines": 565,
+          "lines": 566,
           "kind": "lib",
           "exports": [
             "handleA2UIAction"
@@ -179,7 +179,7 @@
         },
         {
           "path": "lib/a2ui-macros.ts",
-          "lines": 587,
+          "lines": 593,
           "kind": "lib",
           "exports": [
             "REPO_RE",
@@ -207,10 +207,13 @@
             "lib/orchestrator-chat.ts",
             "lib/outbound.ts",
             "lib/a2ui-pr-state.ts",
+            "lib/pr-review-ledger.ts",
             "lib/triage-pr.ts",
+            "lib/turso.ts",
             "wiring/auto-deploy.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
+            "wiring/dispatch.ts",
             "wiring/outbound.ts",
             "lib/a2ui-actions.ts"
           ],
@@ -220,11 +223,10 @@
         },
         {
           "path": "lib/a2ui-pr-state.ts",
-          "lines": 170,
+          "lines": 128,
           "kind": "lib",
           "exports": [
             "GhCheck",
-            "GhComment",
             "computeCiState",
             "computeReviewState",
             "prSurfaceId",
@@ -247,9 +249,9 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/agents-home.ts",
             "lib/a2ui.ts",
-            "lib/orchestrator-chat.ts"
+            "lib/orchestrator-chat.ts",
+            "lib/pr-review-ledger.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -444,7 +446,7 @@
         },
         {
           "path": "lib/agents-home.ts",
-          "lines": 161,
+          "lines": 156,
           "kind": "lib",
           "exports": [
             "AgentsEnv",
@@ -457,10 +459,6 @@
             "stateDir",
             "agentProfilesDir",
             "resolveToolPath",
-            "KIMI_REVIEW_PAUSED_FLAG",
-            "KIMI_REVIEW_NORMAL_FLAG",
-            "CLAUDE_REVIEW_PAUSED_FLAG",
-            "CLAUDE_REVIEW_NORMAL_FLAG",
             "resolveStatePath",
             "hasStateFlag",
             "resolveWritableStatePath",
@@ -4929,6 +4927,27 @@
           "externals": []
         },
         {
+          "path": "lib/pr-review-ledger.ts",
+          "lines": 116,
+          "kind": "lib",
+          "exports": [
+            "HeadReview",
+            "headReview",
+            "hasLedgerApproval"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/turso.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/project-catalog.ts",
           "lines": 156,
           "kind": "lib",
@@ -8843,7 +8862,7 @@
         },
         {
           "path": "routes/brain.ts",
-          "lines": 554,
+          "lines": 559,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -8870,6 +8889,7 @@
             "lib/outbound.ts",
             "lib/sessions.ts",
             "lib/triage-pr.ts",
+            "lib/turso.ts",
             "lib/vault-guard.ts",
             "lib/worker-invocation.ts",
             "lib/worker-mcp.ts",
@@ -10268,7 +10288,7 @@
         },
         {
           "path": "wiring/brain-pr-merge.ts",
-          "lines": 340,
+          "lines": 313,
           "kind": "lib",
           "exports": [
             "PR_MERGE_ACTION",
@@ -10282,11 +10302,11 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/agents-home.ts",
             "lib/brain.ts",
             "lib/log.ts",
             "lib/merge-gate.ts",
             "lib/orchestrator-chat.ts",
+            "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
             "lib/turso.ts",
@@ -10321,7 +10341,7 @@
         },
         {
           "path": "wiring/brain-pr-resolve-conflicts.ts",
-          "lines": 130,
+          "lines": 133,
           "kind": "lib",
           "exports": [
             "PR_RESOLVE_ACTION",
@@ -10337,6 +10357,7 @@
             "lib/conflict-resolver.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
+            "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
             "lib/turso.ts",
@@ -10353,7 +10374,7 @@
         },
         {
           "path": "wiring/brain-pr-update-branch.ts",
-          "lines": 118,
+          "lines": 121,
           "kind": "lib",
           "exports": [
             "PR_UPDATE_ACTION",
@@ -10368,6 +10389,7 @@
             "lib/brain.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
+            "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
             "lib/turso.ts",
@@ -10445,7 +10467,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 514,
+          "lines": 515,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -12846,12 +12868,6 @@
             "wiring/brain-stuck-events.ts"
           ]
         },
-        "GhComment": {
-          "module": "lib/a2ui-pr-state.ts",
-          "callers": [
-            "lib/a2ui-macros.ts"
-          ]
-        },
         "backsOutbound": {
           "module": "lib/a2ui-pr-state.ts",
           "callers": [
@@ -12915,6 +12931,29 @@
             "wiring/triage.ts"
           ]
         },
+        "Row": {
+          "module": "lib/turso.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "lib/body-tokens.ts",
+            "lib/body.ts",
+            "lib/dispatch-poller.ts",
+            "lib/dispatch-stage.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/merge-gate.ts",
+            "lib/my-tasks.ts",
+            "lib/pipeline.ts",
+            "lib/tasks-agent-row.ts",
+            "lib/tasks-agent-testdb.test-util.ts",
+            "lib/tasks-agent.ts",
+            "lib/triage-sources.ts",
+            "lib/trip-dashboard.ts",
+            "lib/turso-test-db.test-util.ts",
+            "routes/goals.ts",
+            "wiring/auto-compact.ts",
+            "wiring/brain-task-cancel.ts"
+          ]
+        },
         "GhFn": {
           "module": "lib/triage-pr.ts",
           "callers": [
@@ -12933,6 +12972,78 @@
             "wiring/triage.ts"
           ]
         },
+        "ExecFn": {
+          "module": "lib/turso.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "lib/body-investigate-engine.ts",
+            "lib/dispatch-poller.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/merge-gate.ts",
+            "lib/my-tasks.ts",
+            "lib/mytask-triage.ts",
+            "lib/pr-review-ledger.ts",
+            "lib/tasks-agent-chat.ts",
+            "lib/tasks-agent-row.ts",
+            "lib/tasks-agent-testdb.test-util.ts",
+            "lib/tasks-agent.ts",
+            "lib/triage-pr.ts",
+            "lib/worker-pr-link.ts",
+            "routes/brain.ts",
+            "routes/my-tasks.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-park.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/resolver-dry-run.ts"
+          ]
+        },
+        "dispatchWiring": {
+          "module": "wiring/dispatch.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "routes/hooks.ts#POST /hooks/dispatch-event",
+            "routes/orchestrator.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-handoff.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/brain-todo.ts",
+            "wiring/brain-workers.ts",
+            "wiring/brain.ts",
+            "wiring/front-door.ts",
+            "wiring/orchestrator.ts",
+            "wiring/proposals.ts",
+            "wiring/repo-view.ts",
+            "wiring/triage.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
+        "headReview": {
+          "module": "lib/pr-review-ledger.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "wiring/brain-pr-merge.ts"
+          ]
+        },
+        "hasLedgerApproval": {
+          "module": "lib/pr-review-ledger.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts"
+          ]
+        },
         "DeployResult": {
           "module": "wiring/auto-deploy.ts",
           "callers": [
@@ -12947,40 +13058,10 @@
             "lib/a2ui.ts"
           ]
         },
-        "CLAUDE_REVIEW_NORMAL_FLAG": {
-          "module": "lib/agents-home.ts",
+        "HeadReview": {
+          "module": "lib/pr-review-ledger.ts",
           "callers": [
-            "lib/a2ui-pr-state.ts",
-            "wiring/brain-pr-merge.ts"
-          ]
-        },
-        "CLAUDE_REVIEW_PAUSED_FLAG": {
-          "module": "lib/agents-home.ts",
-          "callers": [
-            "lib/a2ui-pr-state.ts",
-            "wiring/brain-pr-merge.ts"
-          ]
-        },
-        "KIMI_REVIEW_NORMAL_FLAG": {
-          "module": "lib/agents-home.ts",
-          "callers": [
-            "lib/a2ui-pr-state.ts",
-            "wiring/brain-pr-merge.ts"
-          ]
-        },
-        "KIMI_REVIEW_PAUSED_FLAG": {
-          "module": "lib/agents-home.ts",
-          "callers": [
-            "lib/a2ui-pr-state.ts",
-            "wiring/brain-pr-merge.ts"
-          ]
-        },
-        "resolveStatePath": {
-          "module": "lib/agents-home.ts",
-          "callers": [
-            "lib/a2ui-pr-state.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/brain-pr-merge.ts"
+            "lib/a2ui-pr-state.ts"
           ]
         },
         "TurnCard": {
@@ -14235,33 +14316,6 @@
             "lib/body-investigate-engine.ts"
           ]
         },
-        "ExecFn": {
-          "module": "lib/turso.ts",
-          "callers": [
-            "lib/body-investigate-engine.ts",
-            "lib/dispatch-poller.ts",
-            "lib/dispatch-tasks.ts",
-            "lib/merge-gate.ts",
-            "lib/my-tasks.ts",
-            "lib/mytask-triage.ts",
-            "lib/tasks-agent-chat.ts",
-            "lib/tasks-agent-row.ts",
-            "lib/tasks-agent-testdb.test-util.ts",
-            "lib/tasks-agent.ts",
-            "lib/triage-pr.ts",
-            "lib/worker-pr-link.ts",
-            "routes/my-tasks.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-park.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/resolver-dry-run.ts"
-          ]
-        },
         "getAuthToken": {
           "module": "lib/auth.ts",
           "callers": [
@@ -14360,28 +14414,6 @@
           "module": "lib/model-prices.ts",
           "callers": [
             "lib/body-tokens.ts"
-          ]
-        },
-        "Row": {
-          "module": "lib/turso.ts",
-          "callers": [
-            "lib/body-tokens.ts",
-            "lib/body.ts",
-            "lib/dispatch-poller.ts",
-            "lib/dispatch-stage.ts",
-            "lib/dispatch-tasks.ts",
-            "lib/merge-gate.ts",
-            "lib/my-tasks.ts",
-            "lib/pipeline.ts",
-            "lib/tasks-agent-row.ts",
-            "lib/tasks-agent-testdb.test-util.ts",
-            "lib/tasks-agent.ts",
-            "lib/triage-sources.ts",
-            "lib/trip-dashboard.ts",
-            "lib/turso-test-db.test-util.ts",
-            "routes/goals.ts",
-            "wiring/auto-compact.ts",
-            "wiring/brain-task-cancel.ts"
           ]
         },
         "QueryFn": {
@@ -20810,31 +20842,6 @@
             "routes/hooks.ts#POST /hooks/session-end"
           ]
         },
-        "dispatchWiring": {
-          "module": "wiring/dispatch.ts",
-          "callers": [
-            "routes/hooks.ts#POST /hooks/dispatch-event",
-            "routes/orchestrator.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/body-agent.ts",
-            "wiring/brain-handoff.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/brain-todo.ts",
-            "wiring/brain-workers.ts",
-            "wiring/brain.ts",
-            "wiring/front-door.ts",
-            "wiring/orchestrator.ts",
-            "wiring/proposals.ts",
-            "wiring/repo-view.ts",
-            "wiring/triage.ts",
-            "wiring/worker-mcp.ts"
-          ]
-        },
         "ModelChoice": {
           "module": "lib/model-control.ts",
           "callers": [
@@ -21693,6 +21700,12 @@
           ]
         },
         "formatHomePath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "wiring/auto-deploy.ts"
+          ]
+        },
+        "resolveStatePath": {
           "module": "lib/agents-home.ts",
           "callers": [
             "wiring/auto-deploy.ts"

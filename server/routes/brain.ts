@@ -12,6 +12,7 @@ import { searchThread } from "../lib/orchestrator-chat"
 import type { OutboundSender, OutboundStore } from "../lib/outbound"
 import { type Session, listSessions } from "../lib/sessions"
 import type { GhFn } from "../lib/triage-pr"
+import type { ExecFn } from "../lib/turso"
 import { clientOrigin, peerOf } from "../lib/vault-guard"
 import { REPO_NAME_RE, TASK_ID_RE } from "../lib/worker-invocation"
 import type { WorkerMcpHandler } from "../lib/worker-mcp"
@@ -94,6 +95,8 @@ export interface BrainRouteDeps {
   deliverSession?: ((text: string, key: string) => Promise<Response>) | null
   /** GitHub CLI runner for `bin/ui pr` and `pr.refresh` (default: realGh). */
   gh?: GhFn
+  /** Notes DB read for the PrGate card's ledger review state (default: a call-time closure over dispatchWiring.exec). */
+  exec?: ExecFn
   /** Outbound store seam for `bin/ui email` and `email.confirm`/`email.cancel` (default: outboundStore; null = dryRun). */
   outbound?: OutboundStore | (() => OutboundStore) | null
   /** Email sender seam for `email.confirm` (default: gmailSender). */
@@ -394,6 +397,7 @@ async function ui(req: Request, deps: BrainRouteDeps): Promise<Response> {
   deps.wiring.noteSideEffect?.("ui")
   const out = await executeA2UIMacro(body, {
     gh: deps.gh,
+    exec: deps.exec,
     prMerge: deps.prMerge,
     prClose: deps.prClose,
     deploy: deps.deploy,
@@ -422,6 +426,7 @@ async function a2uiAction(req: Request, deps: BrainRouteDeps): Promise<Response>
   if (!body) return fail(400, "bad_json")
   const out = await handleA2UIAction(body, {
     gh: deps.gh,
+    exec: deps.exec,
     prMerge: deps.prMerge,
     prClose: deps.prClose,
     deploy: deps.deploy,

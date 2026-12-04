@@ -26,7 +26,6 @@ import {
 } from "./outbound"
 import {
   type GhCheck,
-  type GhComment,
   backsOutbound,
   backsPrGate,
   checkComponentActionsGuard,
@@ -38,10 +37,13 @@ import {
   isPrGateSurface,
   prSurfaceId,
 } from "./a2ui-pr-state"
+import { headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { type GhFn, realGh } from "./triage-pr"
+import type { ExecFn } from "./turso"
 import type { DeployResult } from "../wiring/auto-deploy"
 import type { closeDeadPr } from "../wiring/brain-pr-close"
 import type { mergeAgentPr } from "../wiring/brain-pr-merge"
+import { dispatchWiring } from "../wiring/dispatch"
 import { outboundStore } from "../wiring/outbound"
 
 export { handleA2UIAction } from "./a2ui-actions"
@@ -52,7 +54,7 @@ export { backsOutbound, backsPrGate, isOutboundSurface, isPrGateSurface, prSurfa
 export const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 const EMAIL_ADDRESS_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/
 const PR_VIEW_FIELDS =
-  "state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,url,title,author,labels,statusCheckRollup,comments,files"
+  "state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,url,title,labels,statusCheckRollup"
 
 export interface EmailMacroInput {
   to: string | string[]
@@ -224,10 +226,11 @@ export function stripAngleTags(s: string): string {
   return s.replace(/</g, "‹").replace(/>/g, "›")
 }
 
-/** Hydrate live PR status via read-only `gh pr view`. */
+/** Hydrate live PR status via read-only `gh pr view`; review state from the pr-flow ledger (fail-closed pending, never throws). */
 export async function hydratePrGateData(
   input: PrMacroInput,
   gh: GhFn = realGh,
+  exec: ExecFn = (sql, args) => dispatchWiring.exec(sql, args),
 ): Promise<{ ok: true; pr: HydratedPrData } | { ok: false; status: number; body: Record<string, unknown> }> {
   const repo = typeof input.repo === "string" && REPO_RE.test(input.repo.trim()) ? input.repo.trim() : ""
   if (!repo) return { ok: false, status: 400, body: { ok: false, error: "repo must be owner/name" } }
@@ -271,15 +274,15 @@ export async function hydratePrGateData(
   const headSha = String(parsed.headRefOid ?? "")
   const mergeable = String(parsed.mergeable ?? "UNKNOWN")
   const mergeStateStatus = String(parsed.mergeStateStatus ?? "UNKNOWN")
-  const reviewDecision = String(parsed.reviewDecision ?? "")
-  const authorObj = parsed.author && typeof parsed.author === "object" ? (parsed.author as { login?: unknown }) : null
-  const authorLogin = typeof authorObj?.login === "string" ? authorObj.login : ""
   const checks = Array.isArray(parsed.statusCheckRollup) ? (parsed.statusCheckRollup as GhCheck[]) : []
-  const comments = Array.isArray(parsed.comments) ? (parsed.comments as GhComment[]) : []
-  const files = Array.isArray(parsed.files) ? (parsed.files as Array<{ path?: string }>) : []
 
   const ciState = computeCiState(checks, mergeable, mergeStateStatus)
-  const reviewState = computeReviewState(comments, headSha, reviewDecision, authorLogin, files)
+  // The same ledger read the merge gate makes (a notes DB miss fails closed to pending, never throws).
+  const [review, ledgerApproved] = await Promise.all([
+    headReview(exec, url, headSha).catch(() => null),
+    hasLedgerApproval(exec, url, headSha).catch(() => false),
+  ])
+  const reviewState = computeReviewState(review, ledgerApproved)
 
   return {
     ok: true,
@@ -344,6 +347,8 @@ export function buildPrGateSurface(
 
 export interface A2UIRouteDeps {
   gh?: GhFn
+  /** Notes DB read for the pr-flow ledger review state (default: a call-time closure over dispatchWiring.exec). */
+  exec?: ExecFn
   prMerge?: typeof mergeAgentPr
   prClose?: typeof closeDeadPr
   deploy?: ((repo: string) => Promise<DeployResult>) | null
@@ -445,6 +450,7 @@ export async function executeA2UIMacro(
         surfaceId: customSurfaceId,
       },
       deps.gh ?? realGh,
+      deps.exec,
     )
     if (!hydrated.ok) return { status: hydrated.status, body: hydrated.body }
     const expectedId = prSurfaceId(hydrated.pr.repo, hydrated.pr.number)

@@ -9,6 +9,7 @@ import { classifyBrainEvent } from "../lib/brain-event-triage"
 import { type OutboundPayload, type OutboundSender, type OutboundStore, createOutboundStore, parseMessageId } from "../lib/outbound"
 import type { Session } from "../lib/sessions"
 import type { GhFn } from "../lib/triage-pr"
+import type { ExecFn } from "../lib/turso"
 import { recordPeer } from "../lib/vault-guard"
 import type { BrainWiring } from "../wiring/brain"
 import { closeDeadPr } from "../wiring/brain-pr-close"
@@ -63,6 +64,7 @@ beforeEach(() => {
 
 function makeHarness(overrides: {
   gh?: GhFn
+  exec?: ExecFn
   prMerge?: BrainRouteDeps["prMerge"]
   prClose?: BrainRouteDeps["prClose"]
   deploy?: BrainRouteDeps["deploy"]
@@ -86,6 +88,7 @@ function makeHarness(overrides: {
     sessions: () => sessions,
     enabled: overrides.enabled ?? (() => true),
     gh: overrides.gh,
+    exec: overrides.exec,
     prMerge: overrides.prMerge,
     prClose: overrides.prClose,
     deploy: overrides.deploy,
@@ -308,7 +311,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
         baseRefName: "main",
         mergeable: "MERGEABLE",
         mergeStateStatus: "CLEAN",
-        reviewDecision: ciPassed ? "APPROVED" : "",
+        reviewDecision: "",
         url: "https://github.com/jaubut/claude-companion/pull/501",
         title: "feat(a2ui): server slice",
         author: { login: "jaubut" },
@@ -320,24 +323,29 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
             name: "ci",
           },
         ],
-        comments: ciPassed
-          ? [
-              {
-                author: { login: "jaubut" },
-                body: `🤖 **Auto-review**\n<!-- reviewed-sha: ${currentHead} -->\nVERDICT: APPROVE`,
-              },
-              {
-                author: { login: "jaubut" },
-                body: `♊️ **Gemini review** (agy)\n<!-- reviewed-sha: ${currentHead} -->\nVERDICT: APPROVE`,
-              },
-            ]
-          : [],
         files: [],
       }),
     })
+    // The card's review state comes from the pr-flow ledger (writer shape: pr-flow.ts roundRow):
+    // a current-head APPROVE round appears once CI has passed, never a comment stamp.
+    const exec: ExecFn = async (sql) => {
+      if (!ciPassed || sql.includes("pr:approved-merge")) return { rows: [], affected: 0 }
+      return {
+        rows: [
+          {
+            id: 1,
+            action: "pr:flow-round",
+            meta: JSON.stringify({ url: "https://github.com/jaubut/claude-companion/pull/501", repo: "claude-companion", pr: 501, head: currentHead, round: 1, verdict: "APPROVE", findings: [] }),
+            ts: "2026-12-04 10:00:00",
+          } as never,
+        ],
+        affected: 0,
+      }
+    }
 
     const { call, enqueuedTurns } = makeHarness({
       gh,
+      exec,
       prMerge: async (p) => {
         expect(p.repo).toBe("jaubut/claude-companion")
         expect(p.pr).toBe(501)

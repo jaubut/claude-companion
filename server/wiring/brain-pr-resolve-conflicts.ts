@@ -2,6 +2,7 @@ import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
 import { CONFLICT_RESOLVER_MODEL, buildConflictResolverPrompt, conflictTaskId } from "../lib/conflict-resolver"
 import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
+import { hasLedgerApproval } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
 import type { ExecFn } from "../lib/turso"
@@ -20,8 +21,8 @@ import { orchEmit } from "./orchestrator"
 //   no client origin (403 client_origin), no live park or hold (403 parked) ·
 //   notes DB (GCP tls-sqld) must answer (503 turso_unreachable) ·
 //   mergeable CONFLICTING (409 not_conflicting when MERGEABLE; 409 mergeable_unknown when UNKNOWN after one retry).
-// The worker merges the base into the head locally and pushes the head branch; the new head voids the reviewed-sha
-// stamps, so bin/pr-merge answers not_approved until the cascade reviews it again.
+// The worker merges the base into the head locally and pushes the head branch; the new head has no
+// ledger review yet, so bin/pr-merge answers not_approved until the cascade reviews it again.
 
 export const PR_RESOLVE_ACTION = "brain:pr-resolve-conflicts"
 const UNKNOWN_RETRY_MS = 3_000
@@ -71,7 +72,9 @@ export async function resolveAgentPrConflicts(p: ResolveInput, deps: ResolveDeps
   const humanApproved = deps.humanApproved?.(p.pr, p.repo) === true
   let park: Awaited<ReturnType<typeof parked>>
   try {
-    park = await parked(deps.exec, v, humanApproved)
+    // A live pr:approved-merge ledger row lifts the park exactly like a human ok.
+    const ledgerApproved = await hasLedgerApproval(deps.exec, v.url, v.headRefOid)
+    park = await parked(deps.exec, v, humanApproved || ledgerApproved)
   } catch (err) {
     companionLog(`[brain] pr-resolve-conflicts: turso ${(err as Error)?.name ?? "error"}`)
     return fail(503, "turso_unreachable")

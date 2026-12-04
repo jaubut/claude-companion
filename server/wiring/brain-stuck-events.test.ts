@@ -234,6 +234,7 @@ describe("the reader", () => {
       onStuckRow: (m) =>
         emitStuckPrGateCard(m, {
           gh,
+          exec: async () => ({ rows: [], affected: 0 }),
           engine: {
             emitTurn: (t) => emittedTurns.push(t),
             broadcast: (f) => broadcasts.push(f),

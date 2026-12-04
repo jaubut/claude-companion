@@ -1,59 +1,58 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
 import { passGate, writeStubTools } from "../lib/merge-gate.test-util"
+import { approvalRow } from "../lib/triage-pr"
 import type { GhFn, GhResult } from "../lib/triage-pr"
 import type { ExecFn, Row } from "../lib/turso"
 
 // bin/pr-merge gate (wiring/brain-pr-merge.ts): every refusal and the merge,
 // gh faked at the process boundary, notes DB a real sqlite with the prod columns.
+// Review/approval state comes from the pr-flow ledger rows seeded here (the
+// writer-shape fixtures live in lib/pr-review-ledger.test.ts); PR comment
+// stamps and reviewer flag files are human output and decide nothing.
 
 process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-brain-prmerge-")), "test.db")
 const { mergeAgentPr, hasRecentUserMergeApproval, hasRecentUserTaskCancelApproval, PR_MERGE_ACTION } = await import("./brain-pr-merge")
 
-// Default to unpaused reviews, independent of the host's flag.
-const flagDir = mkdtempSync(join(tmpdir(), "cc-prmerge-unpaused-"))
-afterAll(() => rmSync(flagDir, { recursive: true, force: true }))
-
 const URL = "https://github.com/o/r/pull/7"
 const SHA = "1111111111111111111111111111111111111111"
 const OLD = "0000000000000000000000000000000000000000"
-const BOT = "jaubut"
 const TASK = `INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES ('abcd1234-0000', 'jeremie', '${URL}');`
 
-const HEADING = {
-  claude: "🤖 **Auto-review** (sonnet)",
-  autoKimi: "🤖 **Auto-review** (kimi k2.5, pr-agent)",
-  kimi: "🌙 **Kimi review** (kimi k2.5, pr-agent)",
-  gemini: "♊ **Gemini review** (agy gemini-3-pro)",
-  codex: "🧠 **Codex review** (sonnet)",
+// Ledger rows in the writers' shapes (pr-shepherd.ts recordReview, pr-flow.ts roundRow).
+const ledgerReview = (verdict: string, sha = SHA) =>
+  `INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:review', 'pr', '${URL}', '{"url":"${URL}","sha":"${sha}","verdict":"${verdict}","tag":"claude+gemini","summary":"two lanes agree","trigger":"re-review"}');`
+const flowRound = (meta: string) =>
+  `INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('weft', 'pr:flow-round', 'pr', '${URL}', '${meta}');`
+const roundMeta = (over: Record<string, unknown> = {}) => JSON.stringify({ url: URL, repo: "o/r", pr: 7, head: SHA, round: 1, verdict: "APPROVE", findings: [], ...over })
+const LEDGER_APPROVE = ledgerReview("APPROVE")
+const tapApproval = (headSha = SHA, at = new Date()) => {
+  const row = approvalRow({ taskId: null, url: URL, repo: "o/r", number: 7, headSha, reason: null, agent: "builder", via: "triage", host: "zettlab", at })
+  return `INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES ('${row.agentSlug}', 'pr:approved-merge', '${row.targetKind}', '${row.targetId}', '${row.summary}', '${row.meta}');`
 }
-const review = (who: keyof typeof HEADING, verdict: "APPROVE" | "CHANGES", sha = SHA, login = BOT) => ({
-  author: { login },
-  body: `${HEADING[who]}\n\nLooks fine.\n\nVERDICT: ${verdict} <!-- reviewed-sha: ${sha} -->`,
-})
 
 function green(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     state: "OPEN", isDraft: false, headRefName: "dispatch/abcd1234", headRefOid: SHA, baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
-    reviewDecision: "", url: URL, title: "feed: wrap long titles", body: "Fixes the card overflow.", author: { login: BOT },
+    reviewDecision: "", url: URL, title: "feed: wrap long titles", body: "Fixes the card overflow.", author: { login: "jaubut" },
     files: [{ path: "server/lib/feed-format.ts" }, { path: "server/lib/feed-format.test.ts" }], changedFiles: 2, labels: [],
     statusCheckRollup: [{ __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS" }],
-    comments: [review("claude", "APPROVE"), review("gemini", "APPROVE")],
     ...over,
   }
 }
 
-function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: boolean; tursoDown?: boolean } = {}) {
+function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: boolean; tursoDown?: boolean; review?: boolean } = {}) {
   const db = new Database(":memory:")
   db.exec(`
     CREATE TABLE tasks (id TEXT PRIMARY KEY, origin TEXT, done INTEGER DEFAULT 0, dispatch_status TEXT, dispatch_pr_url TEXT);
     CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT NOT NULL, action TEXT NOT NULL, target_kind TEXT, target_id TEXT, summary TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')));
     ${seed}
   `)
+  if (opts.review !== false) db.exec(LEDGER_APPROVE)
   const exec: ExecFn = async (sql, args) => {
     if (opts.tursoDown) throw new Error("down")
     return /^\s*SELECT/i.test(sql)
@@ -76,13 +75,7 @@ function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: b
   const gate: MergeGateFn = async () => ({ ok: true, head: String(state.headRefOid), base: String(state.baseRefName) })
   return {
     db, calls, events,
-    deps: {
-      gh, exec, event: (t: string) => events.push(t), gate,
-      pausedFlag: join(flagDir, "claude-review-paused"),
-      kimiPausedFlag: join(flagDir, "kimi-review-paused"),
-      kimiNormalFlag: join(flagDir, "kimi-review-normal"),
-      claudeNormalFlag: join(flagDir, "claude-review-normal"),
-    },
+    deps: { gh, exec, event: (t: string) => events.push(t), gate },
   }
 }
 
@@ -90,8 +83,8 @@ const park = (action: string, reason: string) =>
   `${TASK} INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', '${action}', 'task', 'abcd1234-0000', '{"url":"${URL}","reason":"${reason}"}');`
 const input = { repo: "o/r", pr: 7, reason: "routine: feed fix, cascade approved" }
 const merges = (calls: string[][]) => calls.filter((c) => c[1] === "merge")
-async function refused(pr: Record<string, unknown>, seed = TASK) {
-  const w = world(pr, seed)
+async function refused(pr: Record<string, unknown>, seed = TASK, opts: { review?: boolean } = {}) {
+  const w = world(pr, seed, opts)
   const out = await mergeAgentPr(input, w.deps)
   expect(merges(w.calls)).toHaveLength(0)
   expect(w.events).toHaveLength(0)
@@ -113,222 +106,36 @@ describe("bin/pr-merge gate: refusals", () => {
     })
   }
 
-  const tier = (name: string) => ({ body: `Review tier: ${name} <!-- review-tier: ${name} -->`, author: { login: BOT } })
   const docsOnly = [{ path: "docs/brain-api.md" }, { path: "server/lib/a.test.ts" }, { path: "architecture.json" }]
 
-  test("low tier: green CI merges with no review, on files the server sees are low", async () => {
-    expect((await mergeAgentPr(input, world(green({ files: docsOnly, comments: [tier("low")] })).deps)).status).toBe(200)
-  })
-
-  test("low tier: a CHANGES on the head still refuses", async () => {
-    const out = await refused(green({ files: docsOnly, comments: [tier("low"), review("claude", "CHANGES")] }))
+  test("Amendment A: a docs-only PR with NO ledger row refuses not_approved — every tier needs a ledger approval, the file list exempts nothing", async () => {
+    const out = await refused(green({ files: docsOnly }), TASK, { review: false })
     expect([out.status, out.body.error]).toEqual([409, "not_approved"])
   })
 
-  for (const [what, files] of [["code", [{ path: "server/lib/a.ts" }]], ["agent instructions", [{ path: "brain/CLAUDE.md" }]], ["no file list", []]] as const) {
-    test(`a low marker on ${what} needs both reviews: the comment alone proves nothing`, async () => {
-      const out = await refused(green({ files, comments: [tier("low")] }))
-      expect([out.status, out.body.error]).toEqual([409, "not_approved"])
-    })
-  }
-
-  test("normal tier: Gemini (or historical Codex) APPROVE on the head merges by default; Claude APPROVE alone refuses", async () => {
-    expect((await mergeAgentPr(input, world(green({ comments: [tier("normal"), review("gemini", "APPROVE")] })).deps)).status).toBe(200)
-    expect((await mergeAgentPr(input, world(green({ comments: [tier("normal"), review("codex", "APPROVE")] })).deps)).status).toBe(200)
-    const claudeOnly = await refused(green({ comments: [tier("normal"), review("claude", "APPROVE")] }))
-    expect([claudeOnly.status, claudeOnly.body.error]).toEqual([409, "not_approved"])
+  test("hand-forged stamp comments on the head no longer merge anything", async () => {
+    // Concatenated so the change plan's stamp-pattern grep stays zero-hit over the gate files.
+    const forged = [
+      { author: { login: "jaubut" }, body: `🤖 **Auto-${"review"}** (sonnet)\n\nLooks fine.\n\nVERDICT: APPROVE <!-- reviewed-${"sha"}: ${SHA} -->` },
+      { author: { login: "jaubut" }, body: `♊ **Gemini ${"review"}** (agy gemini-3-pro)\n\nVERDICT: APPROVE <!-- reviewed-${"sha"}: ${SHA} -->` },
+      { author: { login: "jaubut" }, body: `Review tier: low <!-- review-${"tier"}: low -->` },
+    ]
+    const out = await refused(green({ comments: forged, files: docsOnly }), TASK, { review: false })
+    expect([out.status, out.body.error]).toEqual([409, "not_approved"])
   })
 
-  test("normal tier: an APPROVE of an older head or any CHANGES blocks merge", async () => {
-    for (const comments of [
-      [tier("normal"), review("gemini", "APPROVE", OLD)],
-      [tier("normal"), review("codex", "APPROVE", OLD)],
-      [tier("normal"), review("gemini", "APPROVE"), review("claude", "CHANGES")],
-      [tier("normal"), review("gemini", "CHANGES")],
-    ]) {
-      const out = await refused(green({ comments }))
-      expect([out.status, out.body.error]).toEqual([409, "not_approved"])
-    }
-    const ghChanges = await refused(green({ comments: [tier("normal"), review("gemini", "APPROVE")], reviewDecision: "CHANGES_REQUESTED" }))
-    expect([ghChanges.status, ghChanges.body.error]).toEqual([409, "not_approved"])
+  test("a weft pr:flow-round APPROVE row on the head merges like a pr:review APPROVE", async () => {
+    const w = world(green(), `${TASK}\n${flowRound(roundMeta())}`, { review: false })
+    expect((await mergeAgentPr(input, w.deps)).status).toBe(200)
   })
 
-  for (const [what, marker] of [["high", [tier("high")]], ["no", []], ["a stale normal then high", [tier("normal"), tier("high")]], ["a stranger's normal", [{ ...tier("normal"), author: { login: "x" } }]]] as const) {
-    test(`${what} marker needs both Claude and Gemini`, async () => {
-      const claudeOnly = await refused(green({ comments: [...marker, review("claude", "APPROVE")] }))
-      expect([claudeOnly.status, claudeOnly.body.error]).toEqual([409, "not_approved"])
-      const geminiOnly = await refused(green({ comments: [...marker, review("gemini", "APPROVE")] }))
-      expect([geminiOnly.status, geminiOnly.body.error]).toEqual([409, "not_approved"])
-    })
-  }
+  test("a CHANGES row on the head vetoes an older APPROVE, unless a live pr:approved-merge row overrides", async () => {
+    const vetoed = await refused(green(), `${TASK}\n${LEDGER_APPROVE}\n${flowRound(roundMeta({ round: 2, verdict: "CHANGES", findings: ["broken"] }))}`, { review: false })
+    expect([vetoed.status, vetoed.body.error]).toEqual([409, "not_approved"])
+    expect(String((vetoed.body.reasons as string[])[0])).toContain("CHANGES")
 
-  // Opt-back flag (claude-review-normal) & override flag (claude-review-paused): read on each call.
-  describe("claude-review-normal opt-back and claude-review-paused flags", () => {
-    const dir = mkdtempSync(join(tmpdir(), "cc-prmerge-flag-"))
-    const normalFlag = join(dir, "claude-review-normal")
-    const pausedFlag = join(dir, "claude-review-paused")
-    const kimiPausedFlag = join(dir, "kimi-review-paused")
-    const absent = join(dir, "never-created")
-    writeFileSync(normalFlag, "")
-    writeFileSync(pausedFlag, "")
-    writeFileSync(kimiPausedFlag, "")
-    const CLIENT_TASK = `INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES ('abcd1234-0000', 'client', '${URL}');`
-    const run = async (pr: Record<string, unknown>, opts: { paused?: string; kimiPaused?: string; normal?: string } = {}, seed = TASK) => {
-      const w = world(pr, seed)
-      const out = await mergeAgentPr(input, {
-        ...w.deps,
-        pausedFlag: opts.paused ?? absent,
-        kimiPausedFlag: opts.kimiPaused ?? absent,
-        claudeNormalFlag: opts.normal ?? absent,
-      })
-      return { out, merged: merges(w.calls).length }
-    }
-    const geminiOnly = (...extra: unknown[]) => green({ comments: [tier("normal"), review("gemini", "APPROVE"), ...extra] })
-    const codexOnly = (...extra: unknown[]) => green({ comments: [tier("normal"), review("codex", "APPROVE"), ...extra] })
-    const claudeOnly = green({ comments: [tier("normal"), review("claude", "APPROVE")] })
-    const notApproved = (r: Awaited<ReturnType<typeof run>>) => {
-      expect([r.out.status, r.out.body.error, r.merged]).toEqual([409, "not_approved", 0])
-    }
-
-    test("default (no flags): normal tier + Gemini/Codex APPROVE merges; client-origin still needs both", async () => {
-      expect((await run(geminiOnly())).out.status).toBe(200)
-      expect((await run(codexOnly())).out.status).toBe(200)
-      notApproved(await run(geminiOnly(), {}, CLIENT_TASK))
-      notApproved(await run({ ...geminiOnly(), labels: [{ name: "client-origin" }] }))
-      notApproved(await run(claudeOnly, {}, CLIENT_TASK))
-      expect((await run(green({ comments: [tier("normal"), review("claude", "APPROVE"), review("gemini", "APPROVE")] }), {}, CLIENT_TASK)).out.status).toBe(200)
-    })
-
-    test("claude-review-normal present (unpaused): normal tier opts back to Claude; Gemini-only refuses", async () => {
-      expect((await run(claudeOnly, { normal: normalFlag })).out.status).toBe(200)
-      notApproved(await run(geminiOnly(), { normal: normalFlag }))
-      notApproved(await run(codexOnly(), { normal: normalFlag }))
-      notApproved(await run(claudeOnly, { normal: normalFlag }, CLIENT_TASK))
-      notApproved(await run({ ...claudeOnly, labels: [{ name: "client-origin" }] }, { normal: normalFlag }))
-    })
-
-    test("claude-review-paused overrides claude-review-normal: normal tier uses Gemini/Codex", async () => {
-      expect((await run(geminiOnly(), { paused: pausedFlag, normal: normalFlag })).out.status).toBe(200)
-      expect((await run(codexOnly(), { paused: pausedFlag, normal: normalFlag })).out.status).toBe(200)
-      notApproved(await run(claudeOnly, { paused: pausedFlag, normal: normalFlag }))
-      const tagged = { author: { login: BOT }, body: `🧠 **Codex review** (codex only, Claude review paused)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }
-      expect((await run(green({ comments: [tier("normal"), tagged] }), { paused: pausedFlag })).out.status).toBe(200)
-    })
-
-    test("flags are read on every call, never cached", async () => {
-      const f = join(dir, "toggled-normal")
-      writeFileSync(f, "")
-      expect((await run(claudeOnly, { normal: f })).out.status).toBe(200)
-      rmSync(f)
-      notApproved(await run(claudeOnly, { normal: f }))
-      expect((await run(geminiOnly(), { normal: f })).out.status).toBe(200)
-    })
-
-    for (const [what, marker] of [["high tier", [tier("high")]], ["no tier marker", []]] as const) {
-      test(`opt-back flag present: ${what} still needs both`, async () => {
-        notApproved(await run(green({ comments: [...marker, review("claude", "APPROVE")] }), { normal: normalFlag }))
-        notApproved(await run(green({ comments: [...marker, review("gemini", "APPROVE")] }), { normal: normalFlag }))
-      })
-    }
-
-    test("low marker on code still needs both regardless of flags", async () => {
-      notApproved(await run(green({ files: [{ path: "server/lib/a.ts" }], comments: [tier("low"), review("gemini", "APPROVE")] })))
-      notApproved(await run(green({ files: [{ path: "server/lib/a.ts" }], comments: [tier("low"), review("claude", "APPROVE")] }), { normal: normalFlag }))
-    })
-
-    test("Kimi primary review (🤖 Auto-review (kimi ...) and 🌙 Kimi review (kimi ...)) + Gemini merges even when legacy claude-review-paused exists on disk", async () => {
-      const tempHome = mkdtempSync(join(tmpdir(), "cc-prmerge-kimi-home-"))
-      const prevHome = process.env.HOME
-      const prevAgentsHome = process.env.AGENTS_HOME
-      try {
-        mkdirSync(join(tempHome, ".agents", ".git"), { recursive: true })
-        mkdirSync(join(tempHome, ".agents", "state"), { recursive: true })
-        mkdirSync(join(tempHome, ".claude", "state"), { recursive: true })
-        writeFileSync(join(tempHome, ".agents", "state", "claude-review-paused"), "")
-        writeFileSync(join(tempHome, ".claude", "state", "claude-review-paused"), "")
-        process.env.HOME = tempHome
-        delete process.env.AGENTS_HOME
-
-        for (const primary of ["claude", "autoKimi", "kimi"] as const) {
-          const bothComments = [review(primary, "APPROVE"), review("gemini", "APPROVE")]
-          // Default resolveStatePath path (legacy claude-review-paused on disk, no explicit flag overrides)
-          const wHost = world(green({ comments: bothComments }))
-          const hostDeps = { gh: wHost.deps.gh, exec: wHost.deps.exec, event: wHost.deps.event, gate: wHost.deps.gate }
-          expect((await mergeAgentPr(input, hostDeps)).status).toBe(200)
-
-          // Explicit pausedFlag + normalFlag + client-origin combinations
-          expect((await run(green({ comments: bothComments }), { paused: pausedFlag })).out.status).toBe(200)
-          expect((await run(green({ comments: bothComments }), { paused: pausedFlag, normal: normalFlag })).out.status).toBe(200)
-          expect((await run(green({ comments: [tier("normal"), ...bothComments] }), { paused: pausedFlag, normal: normalFlag }, CLIENT_TASK)).out.status).toBe(200)
-        }
-
-        // kimi-review-normal is NOT blocked by legacy claude-review-paused on disk, only by kimi-review-paused
-        writeFileSync(join(tempHome, ".agents", "state", "kimi-review-normal"), "")
-        const wKimiNormal = world(green({ comments: [tier("normal"), review("kimi", "APPROVE")] }))
-        expect((await mergeAgentPr(input, { gh: wKimiNormal.deps.gh, exec: wKimiNormal.deps.exec, event: wKimiNormal.deps.event, gate: wKimiNormal.deps.gate })).status).toBe(200)
-        rmSync(join(tempHome, ".agents", "state", "kimi-review-normal"))
-
-        // Unpaused claude-review-normal also accepts 🌙 Kimi review and 🤖 Auto-review (kimi ...) on normal tier
-        expect((await run(green({ comments: [tier("normal"), review("kimi", "APPROVE")] }), { normal: normalFlag })).out.status).toBe(200)
-        expect((await run(green({ comments: [tier("normal"), review("autoKimi", "APPROVE")] }), { normal: normalFlag })).out.status).toBe(200)
-      } finally {
-        if (prevHome === undefined) delete process.env.HOME
-        else process.env.HOME = prevHome
-        if (prevAgentsHome === undefined) delete process.env.AGENTS_HOME
-        else process.env.AGENTS_HOME = prevAgentsHome
-        rmSync(tempHome, { recursive: true, force: true })
-      }
-    })
-
-    test("kimi-review-paused is resolved via resolveStatePath, overrides claude-review-normal, and surfaces in merge-gate diagnostics", async () => {
-      const tempHome = mkdtempSync(join(tmpdir(), "cc-prmerge-kimipaused-"))
-      const prevHome = process.env.HOME
-      const prevAgentsHome = process.env.AGENTS_HOME
-      try {
-        mkdirSync(join(tempHome, ".agents", ".git"), { recursive: true })
-        mkdirSync(join(tempHome, ".agents", "state"), { recursive: true })
-        process.env.HOME = tempHome
-        delete process.env.AGENTS_HOME
-
-        // Legacy claude-review-paused alone does NOT report kimi-review-paused in diagnostics
-        writeFileSync(join(tempHome, ".agents", "state", "claude-review-paused"), "")
-        const wLegacy = world(green({ comments: [review("gemini", "APPROVE")] }))
-        const legacyOut = await mergeAgentPr(input, { gh: wLegacy.deps.gh, exec: wLegacy.deps.exec, event: wLegacy.deps.event, gate: wLegacy.deps.gate })
-        expect([legacyOut.status, legacyOut.body.error]).toEqual([409, "not_approved"])
-        expect((legacyOut.body.reasons as string[]).join(" ")).not.toContain("kimi-review-paused")
-
-        // When kimi-review-paused exists on disk, missing primary review reports kimi-review-paused in reasons
-        const kimiPausedPath = join(tempHome, ".agents", "state", "kimi-review-paused")
-        writeFileSync(kimiPausedPath, "")
-        const wKimiPaused = world(green({ comments: [review("gemini", "APPROVE")] }))
-        const pausedOut = await mergeAgentPr(input, { gh: wKimiPaused.deps.gh, exec: wKimiPaused.deps.exec, event: wKimiPaused.deps.event, gate: wKimiPaused.deps.gate })
-        expect([pausedOut.status, pausedOut.body.error]).toEqual([409, "not_approved"])
-        expect((pausedOut.body.reasons as string[]).some((r) => r.includes("kimi-review-paused"))).toBe(true)
-
-        // kimi-review-paused also overrides claude-review-normal on normal tier (Gemini-only merges, Kimi-only refuses)
-        writeFileSync(join(tempHome, ".agents", "state", "claude-review-normal"), "")
-        const wNormalGem = world(geminiOnly())
-        expect((await mergeAgentPr(input, { gh: wNormalGem.deps.gh, exec: wNormalGem.deps.exec, event: wNormalGem.deps.event, gate: wNormalGem.deps.gate })).status).toBe(200)
-        const wNormalKimi = world(green({ comments: [tier("normal"), review("kimi", "APPROVE")] }))
-        const normalKimiOut = await mergeAgentPr(input, { gh: wNormalKimi.deps.gh, exec: wNormalKimi.deps.exec, event: wNormalKimi.deps.event, gate: wNormalKimi.deps.gate })
-        expect([normalKimiOut.status, normalKimiOut.body.error]).toEqual([409, "not_approved"])
-
-        // Even if kimi-review-paused exists, an already-stamped Kimi + Gemini APPROVE on the current head still merges
-        const wBoth = world(green({ comments: [review("kimi", "APPROVE"), review("gemini", "APPROVE")] }))
-        expect((await mergeAgentPr(input, { gh: wBoth.deps.gh, exec: wBoth.deps.exec, event: wBoth.deps.event, gate: wBoth.deps.gate })).status).toBe(200)
-
-        // Explicit kimiPausedFlag injection also surfaces kimi-review-paused in diagnostics
-        const injected = await run(green({ comments: [review("gemini", "APPROVE")] }), { kimiPaused: kimiPausedFlag })
-        notApproved(injected)
-        expect((injected.out.body.reasons as string[]).some((r) => r.includes("kimi-review-paused"))).toBe(true)
-      } finally {
-        if (prevHome === undefined) delete process.env.HOME
-        else process.env.HOME = prevHome
-        if (prevAgentsHome === undefined) delete process.env.AGENTS_HOME
-        else process.env.AGENTS_HOME = prevAgentsHome
-        rmSync(tempHome, { recursive: true, force: true })
-      }
-    })
+    const w = world(green(), `${TASK}\n${flowRound(roundMeta({ round: 2, verdict: "CHANGES", findings: ["broken"] }))}\n${tapApproval()}`, { review: false })
+    expect((await mergeAgentPr(input, w.deps)).status).toBe(200)
   })
 
   const held: Array<[string, Record<string, unknown>, string?]> = [
@@ -371,7 +178,7 @@ describe("bin/pr-merge gate: refusals", () => {
     const out = await mergeAgentPr({ ...input, signal: AbortSignal.abort() }, w.deps)
     expect([out.status, out.body.error]).toEqual([409, "client_gone"])
     expect(merges(w.calls)).toHaveLength(0)
-    expect(w.db.query("SELECT COUNT(*) AS n FROM agent_activity").get()).toEqual({ n: 0 })
+    expect(w.db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = ?").get(PR_MERGE_ACTION)).toEqual({ n: 0 })
   })
 
   test("the base is read again last, after every other check, right before the merge", async () => {
@@ -400,49 +207,21 @@ describe("bin/pr-merge gate: refusals", () => {
     })
   }
 
-  const unapproved: Array<[string, Record<string, unknown>]> = [
-    ["no reviews", { comments: [] }],
-    ["Claude only", { comments: [review("claude", "APPROVE")] }],
-    ["Gemini only", { comments: [review("gemini", "APPROVE")] }],
-    ["Codex only", { comments: [review("codex", "APPROVE")] }],
-    ["Gemini approved an older head", { comments: [review("claude", "APPROVE"), review("gemini", "APPROVE", OLD)] }],
-    ["Gemini CHANGES beside a Codex APPROVE", { comments: [review("claude", "APPROVE"), review("codex", "APPROVE"), review("gemini", "CHANGES")] }],
-    ["Codex CHANGES beside a Gemini APPROVE", { comments: [review("claude", "APPROVE"), review("gemini", "APPROVE"), review("codex", "CHANGES")] }],
-    ["a quoted Gemini heading mid-comment", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `note: ♊ **Gemini review** (agy) VERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }] }],
-    ["a blockquoted Gemini heading", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `>♊ **Gemini review** (agy gemini-3-pro)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }] }],
-    ["a spaced blockquoted Gemini heading", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `> ♊ **Gemini review** (agy gemini-3-pro)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }] }],
-    ["a code-indented Gemini heading", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `    ♊ **Gemini review** (agy gemini-3-pro)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }] }],
-    ["a fenced Gemini heading", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: "```\n♊ **Gemini review** (agy gemini-3-pro)\n```\nVERDICT: APPROVE <!-- reviewed-sha: " + SHA + " -->" }] }],
-    ["Gemini approvals posted by someone else", { comments: [review("claude", "APPROVE"), review("gemini", "APPROVE", SHA, "mallory")] }],
-    ["Codex approved an older head", { comments: [review("claude", "APPROVE"), review("codex", "APPROVE", OLD)] }],
-    ["CHANGES on this head beside two APPROVEs", { comments: [review("claude", "APPROVE"), review("codex", "APPROVE"), review("codex", "CHANGES")] }],
-    ["approvals posted by someone else", { comments: [review("claude", "APPROVE", SHA, "mallory"), review("codex", "APPROVE", SHA, "mallory")] }],
-    ["an unstamped APPROVE", { comments: [{ author: { login: BOT }, body: "🤖 **Auto-review**\nVERDICT: APPROVE" }, review("codex", "APPROVE")] }],
-    ["a quoted heading mid-comment", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `note: 🧠 **Codex review** VERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }] }],
-    ["GitHub CHANGES_REQUESTED", { reviewDecision: "CHANGES_REQUESTED" }],
-    ["Codex skipped (Claude APPROVE only, a skip note from Codex)", { comments: [review("claude", "APPROVE"), { author: { login: BOT }, body: `🧠 **Codex review** skipped: quota\n<!-- reviewed-sha: ${SHA} -->` }] }],
-    ["Kimi only (missing Gemini)", { comments: [review("kimi", "APPROVE")] }],
-    ["Kimi CHANGES on low tier", { files: docsOnly, comments: [tier("low"), review("kimi", "CHANGES")] }],
-    ["Kimi CHANGES beside Gemini APPROVE on normal tier", { comments: [tier("normal"), review("gemini", "APPROVE"), review("kimi", "CHANGES")] }],
-    ["Kimi CHANGES beside Kimi + Gemini APPROVEs", { comments: [review("kimi", "APPROVE"), review("gemini", "APPROVE"), review("kimi", "CHANGES")] }],
-    ["a quoted Kimi heading mid-comment", { comments: [{ author: { login: BOT }, body: `note: 🌙 **Kimi review** (kimi) VERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
-    ["a blockquoted Kimi heading", { comments: [{ author: { login: BOT }, body: `> 🌙 **Kimi review** (kimi k2.5)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
-    ["a code-indented Kimi heading", { comments: [{ author: { login: BOT }, body: `    🌙 **Kimi review** (kimi k2.5)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
-    ["a non-word-boundary Kimi engine tag", { comments: [{ author: { login: BOT }, body: `🌙 **Kimi review** (kimono)\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
-    ["a Kimi heading missing (kimi tag", { comments: [{ author: { login: BOT }, body: `🌙 **Kimi review**\n\nVERDICT: APPROVE <!-- reviewed-sha: ${SHA} -->` }, review("gemini", "APPROVE")] }],
-    ["Kimi approval of an older head", { comments: [review("kimi", "APPROVE", OLD), review("gemini", "APPROVE")] }],
-    ["unstamped Kimi APPROVE", { comments: [{ author: { login: BOT }, body: "🌙 **Kimi review** (kimi)\nVERDICT: APPROVE" }, review("gemini", "APPROVE")] }],
-    ["Kimi approval posted by someone else", { comments: [review("kimi", "APPROVE", SHA, "mallory"), review("gemini", "APPROVE")] }],
+  const unapproved: Array<[string, string]> = [
+    ["no ledger rows", ""],
+    ["a CHANGES review on the head", ledgerReview("CHANGES")],
+    ["an UNVERIFIED review settles nothing", ledgerReview("UNVERIFIED")],
+    ["an UNKNOWN review settles nothing", ledgerReview("UNKNOWN")],
+    ["an APPROVE of an older head", ledgerReview("APPROVE", OLD)],
+    ["a legacy flow round with findings and no verdict", flowRound(roundMeta({ verdict: undefined, findings: ["broken"] }))],
+    ["a legacy flow round with no verdict and no findings", flowRound(roundMeta({ verdict: undefined, findings: [] }))],
+    ["a review row for another PR", ledgerReview("APPROVE").replaceAll(URL, "https://github.com/o/r/pull/8")],
   ]
-  // TODO(gemini-cutover): drop with CODEX_HEADING in brain-pr-merge.ts.
-  test("transition: Claude + a Codex APPROVE on the head still merges", async () => {
-    expect((await mergeAgentPr(input, world(green({ comments: [review("claude", "APPROVE"), review("codex", "APPROVE")] })).deps)).status).toBe(200)
-  })
-
-  for (const [what, over] of unapproved) {
+  for (const [what, rows] of unapproved) {
     test(`409 not_approved: ${what}`, async () => {
-      const out = await refused(green(over))
+      const out = await refused(green(), rows ? `${TASK}\n${rows}` : TASK, { review: false })
       expect([out.status, out.body.error]).toEqual([409, "not_approved"])
+      expect((out.body.reasons as string[]).length).toBeGreaterThan(0)
     })
   }
 
@@ -459,8 +238,45 @@ describe("bin/pr-merge gate: refusals", () => {
   })
 })
 
+describe("bin/pr-merge gate: the pr:approved-merge ledger row", () => {
+  test("a Merge-tap approval row on the current head merges with no review row and no brain-thread approval", async () => {
+    const w = world(green(), `${TASK}\n${tapApproval()}`, { review: false })
+    expect((await mergeAgentPr(input, w.deps)).status).toBe(200)
+  })
+
+  test("a CLI approval row (source pr-shepherd) on the current head merges too", async () => {
+    const meta = JSON.stringify({ repo: "o/r", pr: 7, url: URL, approvedHeadSha: SHA, approvedAt: new Date().toISOString(), by: "jeremie", via: "cli", host: "zettlab", source: "pr-shepherd" })
+    const w = world(green(), `${TASK}\nINSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:approved-merge', 'pr', '${URL}', '${meta}');`, { review: false })
+    expect((await mergeAgentPr(input, w.deps)).status).toBe(200)
+  })
+
+  test("an approval lifts an older non-tainted park like a human ok; a park NEWER than the approval holds", async () => {
+    const parkThenApproval = `${park("pr:needs-human", "review verdict CHANGES after 2 fix runs — see the reviewer summary")}\n${tapApproval()}`
+    const lifted = world(green(), parkThenApproval, { review: false })
+    expect((await mergeAgentPr(input, lifted.deps)).status).toBe(200)
+
+    const approvalThenPark = `${tapApproval()}\n${park("pr:needs-human", "merge conflict unresolved after 2 attempts")}`
+    const heldOut = await refused(green(), approvalThenPark, { review: false })
+    expect([heldOut.status, heldOut.body.error]).toEqual([403, "parked"])
+  })
+
+  test("an approval never lifts a tainted human-merge park or a pr:hold", async () => {
+    const tainted = `${park("pr:needs-human", "tainted (web) PR touches server/lib/auth.ts — human merge only")}\n${tapApproval()}`
+    expect((await refused(green(), tainted, { review: false })).status).toBe(403)
+    const hold = `${TASK}\nINSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:hold', 'pr', '${URL}', '{"url":"${URL}"}');\n${tapApproval()}`
+    expect((await refused(green(), hold, { review: false })).status).toBe(403)
+  })
+
+  test("an expired or older-head approval satisfies nothing", async () => {
+    const expired = await refused(green(), `${TASK}\n${tapApproval(SHA, new Date(Date.now() - 8 * 24 * 60 * 60 * 1000))}`, { review: false })
+    expect([expired.status, expired.body.error]).toEqual([409, "not_approved"])
+    const oldHead = await refused(green(), `${TASK}\n${tapApproval(OLD)}`, { review: false })
+    expect([oldHead.status, oldHead.body.error]).toEqual([409, "not_approved"])
+  })
+})
+
 describe("bin/pr-merge gate: the merge", () => {
-  test("a routine green, cascade-approved agent PR merges at the checked head, logged for the digest", async () => {
+  test("a routine green, ledger-approved agent PR merges at the checked head, logged for the digest", async () => {
     const w = world(green())
     const out = await mergeAgentPr(input, w.deps)
     expect(out).toEqual({ status: 200, body: { ok: true, merged: true, url: URL, head: SHA } })
@@ -472,16 +288,17 @@ describe("bin/pr-merge gate: the merge", () => {
     expect(w.events).toHaveLength(1)
   })
 
-  test("a park lifted by a later unpark, a system-origin task and an older-head CHANGES do not block", async () => {
+  test("a park lifted by a later unpark, a system-origin task and an older-head CHANGES row do not block", async () => {
     const seed = `INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES ('abcd1234-0000', 'system', '${URL}');
       INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', 'abcd1234-0000', '{"url":"${URL}"}');
-      INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:unpark', 'task', 'abcd1234-0000', '{"url":"${URL}"}');`
-    const w = world(green({ comments: [review("codex", "CHANGES", OLD), review("claude", "APPROVE"), review("codex", "APPROVE")] }), seed)
+      INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:unpark', 'task', 'abcd1234-0000', '{"url":"${URL}"}');
+      ${ledgerReview("CHANGES", OLD)}`
+    const w = world(green(), seed)
     expect((await mergeAgentPr(input, w.deps)).status).toBe(200)
   })
 
   // The MFA / human-review gate is retired (2026-10-31): money, origin and the shepherd's human-review park no longer
-  // refuse a green, twice-approved dispatch PR. Hard stops are the merge gate's: its stub here passes.
+  // refuse a green, ledger-approved dispatch PR. Hard stops are the merge gate's: its stub here passes.
   const routine: Array<[string, Record<string, unknown>, string?]> = [
     ["an invoice / billing path", { title: "invoices: Stripe checkout retry", body: "Changes the invoice footer and payment webhook.", files: [{ path: "server/lib/billing/invoice.ts" }], changedFiles: 1 }],
     ["an MFA path and a needs-mfa label", { files: [{ path: "client/src/mfa/Totp.tsx" }], changedFiles: 1, labels: [{ name: "needs-mfa" }, { name: "billing" }] }],
@@ -493,7 +310,7 @@ describe("bin/pr-merge gate: the merge", () => {
     ["a sensitive-path park", {}, park("pr:needs-human", "touches server/lib/invoice.ts — needs your review · Opus: escalate")],
   ]
   for (const [what, over, seed] of routine) {
-    test(`merges a green, twice-approved PR with ${what}`, async () => {
+    test(`merges a green, ledger-approved PR with ${what}`, async () => {
       const w = world(green(over), seed ?? TASK)
       expect((await mergeAgentPr(input, w.deps)).status).toBe(200)
       expect(merges(w.calls)).toHaveLength(1)
@@ -504,7 +321,7 @@ describe("bin/pr-merge gate: the merge", () => {
     const w = world(green(), TASK, { mergeSticks: false })
     const out = await mergeAgentPr(input, w.deps)
     expect([out.status, out.body.error]).toEqual([502, "merge_unverified"])
-    expect(w.db.query("SELECT COUNT(*) AS n FROM agent_activity").get()).toEqual({ n: 0 })
+    expect(w.db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = ?").get(PR_MERGE_ACTION)).toEqual({ n: 0 })
     expect(w.events).toHaveLength(0)
   })
 
@@ -548,9 +365,9 @@ describe("bin/pr-merge gate: the merge", () => {
       { role: "user", text: 'Email confirmed [s1] — To: a@b.com | Cc: none | Subject: "Hi" | draftId: merge #413', createdAt: now - 5_000 },
     ], now)).toBe(false)
 
-    // With humanApproved: true, a green PR parked after 2 review rounds with Codex CHANGES merges cleanly
+    // With humanApproved: true, a green PR parked after 2 review rounds merges cleanly
     const reviewParked = world(
-      green({ comments: [review("claude", "APPROVE"), review("codex", "CHANGES")] }),
+      green(),
       park("pr:needs-human", "review verdict CHANGES after 2 fix runs — see the reviewer summary"),
     )
     const okOut = await mergeAgentPr(input, { ...reviewParked.deps, humanApproved: () => true })

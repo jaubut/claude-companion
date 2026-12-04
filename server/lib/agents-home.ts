@@ -111,13 +111,8 @@ export function resolveToolPath(relPath: string, env: AgentsEnv = process.env, h
   return join(toolsDir(env, home), relPath)
 }
 
-export const KIMI_REVIEW_PAUSED_FLAG = "kimi-review-paused"
-export const KIMI_REVIEW_NORMAL_FLAG = "kimi-review-normal"
-export const CLAUDE_REVIEW_PAUSED_FLAG = "claude-review-paused"
-export const CLAUDE_REVIEW_NORMAL_FLAG = "claude-review-normal"
-
 /**
- * Resolve a state flag or state file for reading (`kimi-review-paused`, `kimi-review-normal`, `claude-review-paused`, `claude-review-normal`, etc.):
+ * Resolve a state flag or state file for reading (`claude-config-sync/last-flags`, etc.):
  * checks `~/.agents/state/<relPath>` first, then `~/.claude/state/<relPath>` fallback unless `AGENTS_HOME` pins one root.
  */
 export function resolveStatePath(relPath: string, env: AgentsEnv = process.env, home: string = defaultHome(env)): string {
@@ -130,7 +125,7 @@ export function resolveStatePath(relPath: string, env: AgentsEnv = process.env, 
   return join(stateDir(env, home), relPath)
 }
 
-/** True when a state flag (`kimi-review-paused`, `claude-review-paused`, `claude-review-normal`, etc.) exists on disk. */
+/** True when a state flag exists on disk. */
 export function hasStateFlag(relPath: string, env: AgentsEnv = process.env, home: string = defaultHome(env)): boolean {
   return existsSync(resolveStatePath(relPath, env, home))
 }

@@ -7,9 +7,6 @@ process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-agents-hom
 
 import { computeReviewState } from "./a2ui-pr-state"
 import {
-  CLAUDE_REVIEW_NORMAL_FLAG,
-  CLAUDE_REVIEW_PAUSED_FLAG,
-  KIMI_REVIEW_PAUSED_FLAG,
   agentProfilesDir,
   configRepoCheckoutDir,
   formatHomePath,
@@ -120,13 +117,13 @@ describe("agents-home shared resolver & consumers", () => {
         join(agents, "tools", "repo-map.ts"),
         join(agents, "tools", "dispatch-run.ts"),
       ])
-      expect(resolveStatePath(CLAUDE_REVIEW_NORMAL_FLAG, env, home)).toBe(join(agents, "state", "claude-review-normal"))
-      expect(resolveStatePath(CLAUDE_REVIEW_PAUSED_FLAG, env, home)).toBe(join(agents, "state", "claude-review-paused"))
-      expect(resolveStatePath(KIMI_REVIEW_PAUSED_FLAG, env, home)).toBe(join(agents, "state", "kimi-review-paused"))
-      expect(hasStateFlag(CLAUDE_REVIEW_NORMAL_FLAG, env, home)).toBe(true)
-      expect(hasStateFlag(KIMI_REVIEW_PAUSED_FLAG, env, home)).toBe(false)
+      expect(resolveStatePath("claude-review-normal", env, home)).toBe(join(agents, "state", "claude-review-normal"))
+      expect(resolveStatePath("claude-review-paused", env, home)).toBe(join(agents, "state", "claude-review-paused"))
+      expect(resolveStatePath("kimi-review-paused", env, home)).toBe(join(agents, "state", "kimi-review-paused"))
+      expect(hasStateFlag("claude-review-normal", env, home)).toBe(true)
+      expect(hasStateFlag("kimi-review-paused", env, home)).toBe(false)
       writeFileSync(join(agents, "state", "kimi-review-paused"), "")
-      expect(hasStateFlag(KIMI_REVIEW_PAUSED_FLAG, env, home)).toBe(true)
+      expect(hasStateFlag("kimi-review-paused", env, home)).toBe(true)
       rmSync(join(agents, "state", "kimi-review-paused"))
       expect(workerStateFile(home, env)).toBe(join(agents, "state", "companion-worker-tasks.json"))
       expect(workerReceiptFile(home, env)).toBe(join(agents, "state", "companion-worker-receipts.json"))
@@ -165,21 +162,14 @@ describe("agents-home shared resolver & consumers", () => {
       expect(staticBrain).toContain("Always parameterize SQL.")
       expect(staticBrain).not.toContain("Use Astro.")
 
-      // Review state honors ~/.agents/state/claude-review-normal with no ~/.claude on disk
+      // Review state is a pure mapping of the pr-flow ledger read — reviewer flag files on disk decide nothing.
       const savedHome = process.env.HOME
       process.env.HOME = home
       try {
-        const verdict = computeReviewState(
-          [
-            { author: { login: "jaubut" }, body: "<!-- review-tier: normal -->" },
-            { author: { login: "jaubut" }, body: "🤖 **Auto-review**\nVERDICT: APPROVE\n<!-- reviewed-sha: abc1234 -->" },
-          ],
-          "abc1234",
-          "",
-          "jaubut",
-          [{ path: "server/lib/foo.ts" }],
-        )
-        expect(verdict).toBe("approved")
+        expect(computeReviewState(null)).toBe("pending")
+        expect(computeReviewState({ verdict: "APPROVE", action: "pr:review", summary: "" })).toBe("approved")
+        expect(computeReviewState({ verdict: "CHANGES", action: "pr:flow-round", summary: "broken" })).toBe("changes_requested")
+        expect(computeReviewState(null, true)).toBe("approved")
       } finally {
         if (savedHome === undefined) delete process.env.HOME
         else process.env.HOME = savedHome

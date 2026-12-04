@@ -1,6 +1,7 @@
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
 import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
+import { hasLedgerApproval } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
 import type { ExecFn } from "../lib/turso"
@@ -19,8 +20,8 @@ import { orchEmit } from "./orchestrator"
 //   no conflict with the base (409 conflict, before or from the update).
 // A failed update answers 502 update_failed, whatever the head does after.
 // `gh pr update-branch` without --rebase: a merge commit on the PR branch, never
-// a rebase, never a force. The new head is read back. It voids the reviewed-sha
-// stamps, so bin/pr-merge answers not_approved until the cascade reviews it again.
+// a rebase, never a force. The new head is read back. It has no ledger review
+// yet, so bin/pr-merge answers not_approved until the cascade reviews it again.
 
 export const PR_UPDATE_ACTION = "brain:pr-update-branch"
 /** The new head can land just after gh returns: read it back this many times, a second apart. */
@@ -72,7 +73,9 @@ export async function updateAgentPr(p: PrUpdateInput, deps: PrUpdateDeps = realD
   const humanApproved = deps.humanApproved?.(p.pr, p.repo) === true
   let park: Awaited<ReturnType<typeof parked>>
   try {
-    park = await parked(deps.exec, v, humanApproved)
+    // A live pr:approved-merge ledger row lifts the park exactly like a human ok.
+    const ledgerApproved = await hasLedgerApproval(deps.exec, v.url, v.headRefOid)
+    park = await parked(deps.exec, v, humanApproved || ledgerApproved)
   } catch (err) {
     companionLog(`[brain] pr-update-branch: turso ${(err as Error)?.name ?? "error"}`)
     return fail(503, "turso_unreachable")

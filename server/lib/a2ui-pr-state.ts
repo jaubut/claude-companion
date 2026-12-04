@@ -1,30 +1,12 @@
-import { existsSync } from "node:fs"
-import {
-  CLAUDE_REVIEW_NORMAL_FLAG,
-  CLAUDE_REVIEW_PAUSED_FLAG,
-  KIMI_REVIEW_NORMAL_FLAG,
-  KIMI_REVIEW_PAUSED_FLAG,
-  resolveStatePath,
-} from "./agents-home"
 import { type A2UIComponent, type A2UIEngineDeps, getSurfaceDataModel, updateSurfaceComponents } from "./a2ui"
 import { findA2UITurn } from "./orchestrator-chat"
+import type { HeadReview } from "./pr-review-ledger"
 
-// PR Gate card state (CI rollup and shepherd review verdicts from `gh pr view` JSON)
-// plus anti-forgery / readonly surface guards for outbound email and PR gate surfaces.
-
-const AUTO_REVIEW_HEADING = /^\s*🤖 \*\*Auto-review\*\*/u
-// Pinned, from the first character: a quote (`>`) or code indent never counts as the heading.
-const KIMI_HEADING = /^🌙️? \*\*Kimi review\*\* \(kimi\b/u
-const GEMINI_HEADING = /^♊️? \*\*Gemini review\*\* \(agy\b/u
-const CODEX_HEADING = /^\s*🧠 \*\*Codex review\*\*/u
-const LOW_FILE = /^docs\/.+\.md$|^README\.md$|\.test\.ts$|^architecture\.(json|md)$/
-const LOW_FILE_LIMIT = 100
-
-const isPrimaryReviewHeading = (body: string): boolean =>
-  AUTO_REVIEW_HEADING.test(body) || KIMI_HEADING.test(body)
+// PR Gate card state (CI rollup from `gh pr view` JSON, review state from the
+// pr-flow ledger — the same read the merge gate makes) plus anti-forgery /
+// readonly surface guards for outbound email and PR gate surfaces.
 
 export interface GhCheck { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string }
-export interface GhComment { body?: string; author?: { login?: string } | null }
 
 function checkPassed(c: GhCheck): boolean {
   if (c.__typename === "StatusContext" || (c.state !== undefined && c.conclusion === undefined)) {
@@ -53,40 +35,16 @@ export function computeCiState(checks: GhCheck[], mergeable: string, mergeStateS
   return "pending"
 }
 
-export function computeReviewState(
-  comments: GhComment[],
-  headSha: string,
-  reviewDecision: string,
-  authorLogin = "",
-  files: Array<{ path?: string }> = [],
-  opts: { claudeNormal?: boolean; clientOrigin?: boolean; kimiPaused?: boolean; claudePaused?: boolean } = {},
-): "approved" | "changes_requested" | "pending" {
-  if (reviewDecision === "CHANGES_REQUESTED") return "changes_requested"
-  if (!authorLogin || !headSha) return "pending"
-  const stamp = `<!-- reviewed-sha: ${headSha} -->`
-  const authorComments = comments.filter((c) => c.author?.login === authorLogin)
-  const head = authorComments.filter((c) => String(c.body ?? "").includes(stamp)).map((c) => String(c.body))
-  const primary = head.filter(isPrimaryReviewHeading)
-  const second = head.filter((b) => GEMINI_HEADING.test(b) || CODEX_HEADING.test(b))
-  if ([...primary, ...second].some((b) => /VERDICT:\s*CHANGES/i.test(b))) return "changes_requested"
-
-  const tier = authorComments.map((c) => /<!-- review-tier: (\w+) -->/.exec(String(c.body))?.[1]).filter(Boolean).at(-1)
-  if (tier === "low" && files.length > 0 && files.length < LOW_FILE_LIMIT && files.every((f) => LOW_FILE.test(String(f.path)))) {
-    return "approved"
-  }
-
-  const kimiPaused = opts.kimiPaused ?? existsSync(resolveStatePath(KIMI_REVIEW_PAUSED_FLAG))
-  const claudePaused = opts.claudePaused ?? existsSync(resolveStatePath(CLAUDE_REVIEW_PAUSED_FLAG))
-  const kimiNormal = !kimiPaused && existsSync(resolveStatePath(KIMI_REVIEW_NORMAL_FLAG))
-  const claudeNormal =
-    opts.claudeNormal ?? (kimiNormal || (!kimiPaused && !claudePaused && existsSync(resolveStatePath(CLAUDE_REVIEW_NORMAL_FLAG))))
-  const clientOrigin = opts.clientOrigin ?? false
-  const normalPrimaryOnly = claudeNormal && tier === "normal" && !clientOrigin
-  const normalGeminiOnly = !claudeNormal && tier === "normal" && !clientOrigin
-
-  if (!normalGeminiOnly && !primary.some((b) => /VERDICT:\s*APPROVE/i.test(b))) return "pending"
-  if (!normalPrimaryOnly && !second.some((b) => /VERDICT:\s*APPROVE/i.test(b))) return "pending"
-  return "approved"
+/**
+ * The card's review badge, mapped from the same ledger read the merge gate makes
+ * (lib/pr-review-ledger.ts) so card and gate cannot disagree: a ledger APPROVE on
+ * the head or a live `pr:approved-merge` row approves, a CHANGES row requests
+ * changes, anything else is pending. Every tier, no file-list exemption.
+ */
+export function computeReviewState(review: HeadReview | null, ledgerApproved = false): "approved" | "changes_requested" | "pending" {
+  if (ledgerApproved || review?.verdict === "APPROVE") return "approved"
+  if (review?.verdict === "CHANGES") return "changes_requested"
+  return "pending"
 }
 
 const RESERVED_OUTBOUND_ACTIONS = new Set(["email.confirm", "email.cancel"])

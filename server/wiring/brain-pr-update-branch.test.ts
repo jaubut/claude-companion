@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { approvalRow } from "../lib/triage-pr"
 import type { GhFn, GhResult } from "../lib/triage-pr"
 import type { ExecFn, Row } from "../lib/turso"
 
@@ -152,6 +153,38 @@ describe("bin/pr-update-branch gate", () => {
     expect(updates(w.calls)).toHaveLength(0)
     expect(w.events).toHaveLength(0)
     expect(activity(w.db)).toHaveLength(0)
+  })
+
+  test("a live pr:approved-merge ledger row on the current head lifts a non-tainted park like a human ok; another head lifts nothing", async () => {
+    const seed = (headSha: string) => {
+      const w = world(open())
+      w.db.query("INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES (?, ?, ?)").run("abcd1234-0000", "jeremie", URL)
+      w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)")
+        .run("pr-shepherd", "pr:needs-human", URL, JSON.stringify({ url: URL, reason: "review verdict CHANGES after 2 fix runs — see the reviewer summary" }))
+      const row = approvalRow({ taskId: null, url: URL, repo: "o/r", number: 7, headSha, reason: null, agent: "builder", via: "triage", host: "zettlab" })
+      w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)").run("builder", "pr:approved-merge", URL, row.meta)
+      return w
+    }
+    const lifted = seed(OLD)
+    expect((await updateAgentPr(input, lifted.deps)).status).toBe(200)
+    expect(updates(lifted.calls)).toHaveLength(1)
+
+    const otherHead = seed(NEW)
+    const out = await updateAgentPr(input, otherHead.deps)
+    expect(out).toMatchObject({ status: 403, body: { ok: false, error: "parked" } })
+    expect(updates(otherHead.calls)).toHaveLength(0)
+  })
+
+  test("an approval never lifts a tainted human-merge park", async () => {
+    const w = world(open())
+    w.db.query("INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES (?, ?, ?)").run("abcd1234-0000", "jeremie", URL)
+    w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)")
+      .run("pr-shepherd", "pr:needs-human", URL, JSON.stringify({ url: URL, reason: "tainted (web) PR touches server/lib/auth.ts — human merge only" }))
+    const row = approvalRow({ taskId: null, url: URL, repo: "o/r", number: 7, headSha: OLD, reason: null, agent: "builder", via: "triage", host: "zettlab" })
+    w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)").run("builder", "pr:approved-merge", URL, row.meta)
+    const out = await updateAgentPr(input, w.deps)
+    expect(out).toMatchObject({ status: 403, body: { ok: false, error: "parked" } })
+    expect(updates(w.calls)).toHaveLength(0)
   })
 
   test("409 conflict when GitHub already reads it CONFLICTING: no update attempted", async () => {
