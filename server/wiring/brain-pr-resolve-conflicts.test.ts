@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { conflictTaskId } from "../lib/conflict-resolver"
+import { approvalRow } from "../lib/triage-pr"
 import type { GhFn } from "../lib/triage-pr"
 import type { ExecFn, Row } from "../lib/turso"
 import type { DispatchTaskInput } from "../lib/worker-supervisor"
@@ -149,6 +150,38 @@ describe("bin/pr-resolve-conflicts gate", () => {
       expect(w.events).toHaveLength(0)
     })
   }
+
+  test("a live pr:approved-merge ledger row on the head lifts a non-tainted park like a human ok; another head lifts nothing", async () => {
+    const seed = (headSha: string) => {
+      const w = world(open())
+      w.db.query("INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES (?, ?, ?)").run("abcd1234-0000", "jeremie", URL)
+      w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)")
+        .run("pr-shepherd", "pr:needs-human", URL, JSON.stringify({ url: URL, reason: "review verdict CHANGES after 2 fix runs — see the reviewer summary" }))
+      const row = approvalRow({ taskId: null, url: URL, repo: "r", number: 7, headSha, reason: null, agent: "builder", via: "triage", host: "zettlab" })
+      w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)").run("builder", "pr:approved-merge", URL, row.meta)
+      return w
+    }
+    const lifted = seed(HEAD)
+    expect((await resolveAgentPrConflicts(input, lifted.deps)).status).toBe(200)
+    expect(lifted.dispatched).toHaveLength(1)
+
+    const otherHead = seed("f".repeat(40))
+    const out = await resolveAgentPrConflicts(input, otherHead.deps)
+    expect(out).toMatchObject({ status: 403, body: { ok: false, error: "parked" } })
+    expect(otherHead.dispatched).toHaveLength(0)
+  })
+
+  test("an approval never lifts a tainted human-merge park", async () => {
+    const w = world(open())
+    w.db.query("INSERT INTO tasks (id, origin, dispatch_pr_url) VALUES (?, ?, ?)").run("abcd1234-0000", "jeremie", URL)
+    w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)")
+      .run("pr-shepherd", "pr:needs-human", URL, JSON.stringify({ url: URL, reason: "tainted (web) PR touches server/lib/auth.ts — human merge only" }))
+    const row = approvalRow({ taskId: null, url: URL, repo: "r", number: 7, headSha: HEAD, reason: null, agent: "builder", via: "triage", host: "zettlab" })
+    w.db.query("INSERT INTO agent_activity (agent_slug, action, target_id, meta) VALUES (?, ?, ?, ?)").run("builder", "pr:approved-merge", URL, row.meta)
+    const out = await resolveAgentPrConflicts(input, w.deps)
+    expect(out).toMatchObject({ status: 403, body: { ok: false, error: "parked" } })
+    expect(w.dispatched).toHaveLength(0)
+  })
 
   test("503 turso_unreachable refuses before dispatching", async () => {
     const w = world(open())

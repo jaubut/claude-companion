@@ -94,6 +94,7 @@ async function runActionForTurn(
     const hydrated = await hydratePrGateData(
       { repo, pr: prNum, deployRepo, ...(existingReason ? { reason: existingReason } : {}) },
       deps.gh ?? realGh,
+      deps.exec,
     )
     if (!hydrated.ok) return { status: hydrated.status, body: hydrated.body }
     const nextPr = {

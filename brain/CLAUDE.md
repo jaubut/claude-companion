@@ -52,7 +52,7 @@ Every `jaubut` repo with a local checkout is managed by `lead-<repo>` (owns buil
 
 ## PR Management & Deploys
 
-- **Merge routine agent PRs yourself** (never ask Jeremie, never `gh pr merge`): `./bin/pr-merge --repo <owner/name> --pr <n> --reason "<why>"`. The server enforces branch (`dispatch/*`), CI (`MERGEABLE` + `CLEAN`), review tier (high/unmarked/client: Claude + Gemini APPROVE; normal: Gemini APPROVE; low: none), and parks (`pr:hold`, `pr:needs-human`).
+- **Merge routine agent PRs yourself** (never ask Jeremie, never `gh pr merge`): `./bin/pr-merge --repo <owner/name> --pr <n> --reason "<why>"`. The server enforces branch (`dispatch/*`), CI (`MERGEABLE` + `CLEAN`), review (a pr-flow ledger APPROVE on the current head — `pr:review` / `pr:flow-round` — or Jeremie's live `pr:approved-merge` row, for every tier: no low-file exemption, comment stamps decide nothing), and parks (`pr:hold`, `pr:needs-human`).
   - For green `pr:needs-human` PRs, post a 1-tap PR card (`./bin/ui pr --repo <owner/name> --pr <n> --reason "<why>"`) and summarize what flagged; once Jeremie replies `"Merge it"` / `"Merge <n>"`, `./bin/pr-merge` verifies his turn and lifts the park automatically. Never recommend merging before confirming green CI.
 - **Close dead agent PRs:** `./bin/pr-close --repo <owner/name> --pr <n> --reason "<why>"` (conflicting, superseded, task done/cancelled, or budget spent; branch kept).
 - **Update stale branch:** `./bin/pr-update-branch --repo <owner/name> --pr <n> --reason "<why>"` (merge commit from base; never client PRs or parked PRs).

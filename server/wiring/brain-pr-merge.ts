@@ -1,15 +1,8 @@
-import { existsSync } from "node:fs"
-import {
-  CLAUDE_REVIEW_NORMAL_FLAG,
-  CLAUDE_REVIEW_PAUSED_FLAG,
-  KIMI_REVIEW_NORMAL_FLAG,
-  KIMI_REVIEW_PAUSED_FLAG,
-  resolveStatePath,
-} from "../lib/agents-home"
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
 import { companionLog } from "../lib/log"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
 import { type Turn, appendTurn, getThread } from "../lib/orchestrator-chat"
+import { headReview, hasLedgerApproval } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, prReadiness, prState, realGh } from "../lib/triage-pr"
 import { type ExecFn, TursoUnreachable } from "../lib/turso"
@@ -30,18 +23,18 @@ export { retiredPark } from "./brain-pr-park"
 //     sensitive-path review park (the MFA human-review policy, retired
 //     2026-10-31: money, origin and paths alone no longer gate a green,
 //     twice-approved agent PR) or non-tainted pr:needs-human parks when
-//     humanApproved is true. A tainted park that says `human merge` or a
+//     humanApproved is true — a live pr:approved-merge ledger row counts as
+//     human approval here. A tainted park that says `human merge` or a
 //     `pr:hold` row is never retired or lifted, including with a client-origin prefix.
 //   not_green (409): MERGEABLE + mergeStateStatus CLEAN + every check passed (≥ 1)
-//   not_approved (409):
-//     - low tier (allowlisted low files): 0 reviews required (any CHANGES still blocks)
-//     - normal tier (non-client): Gemini (or historical Codex) VERDICT: APPROVE
-//       stamped with the current head sha (or primary Auto-review / Kimi instead when
-//       claude-review-normal exists and neither kimi-review-paused nor claude-review-paused is set)
-//     - high tier, unmarked PRs, and client-origin PRs: BOTH primary (Auto-review / Kimi) AND Gemini
-//       (or Codex) VERDICT: APPROVE stamped with the current head sha
-//     - any VERDICT: CHANGES from Auto-review/Kimi/Gemini/Codex on the head or GitHub
-//       CHANGES_REQUESTED always blocks merge
+//   not_approved (409): review state comes from the pr-flow ledger
+//     (lib/pr-review-ledger.ts), never from PR comment stamps or flag files —
+//     for EVERY tier, no file-list exemption:
+//     - a pr:review / pr:flow-round APPROVE row on the current head (newest row
+//       id wins; UNVERIFIED/UNKNOWN and legacy verdict-less empty rounds settle
+//       nothing), or a live pr:approved-merge row (head-pinned, ≤ 7 days, newer
+//       than the newest park/hold row) satisfies the check
+//     - a CHANGES row on the head vetoes, unless a live approval overrides
 //   base read again (409 base_moved / gate_unavailable): the gate's reads are behind all of the above
 //   caller still there (409 client_gone): nobody would hear the answer, so nothing merges
 // Then `gh pr merge --squash --match-head-commit <checked sha>`: a head pushed
@@ -50,20 +43,6 @@ export { retiredPark } from "./brain-pr-park"
 
 export const PR_MERGE_ACTION = "brain:pr-merge"
 const REASON_MAX = 300
-
-const AUTO_REVIEW_HEADING = /^\s*🤖 \*\*Auto-review\*\*/u
-// Pinned, from the first character: a quote (`>`) or code indent never counts as the heading.
-const KIMI_HEADING = /^🌙️? \*\*Kimi review\*\* \(kimi\b/u
-const GEMINI_HEADING = /^♊️? \*\*Gemini review\*\* \(agy\b/u
-// TODO(gemini-cutover): drop once no open PR is waiting on a Codex review; until then a Codex
-// verdict on the current head stands in for the second reviewer.
-const CODEX_HEADING = /^\s*🧠 \*\*Codex review\*\*/u
-const isPrimaryReviewHeading = (body: string): boolean =>
-  AUTO_REVIEW_HEADING.test(body) || KIMI_HEADING.test(body)
-/** Files the marker's low tier may cover here: a comment is writable by any agent, so the server checks. Narrower than the shepherd's rule: agent instructions (.md) need a review. */
-const LOW_FILE = /^docs\/.+\.md$|^README\.md$|\.test\.ts$|^architecture\.(json|md)$/
-const LOW_FILE_LIMIT = 100
-const reviewedSha = (sha: string) => `<!-- reviewed-sha: ${sha} -->`
 
 interface PrMergeInput {
   repo: string
@@ -80,10 +59,6 @@ interface PrMergeDeps {
   exec: ExecFn
   event(text: string): void
   gate: MergeGateFn
-  pausedFlag?: string
-  kimiPausedFlag?: string
-  kimiNormalFlag?: string
-  claudeNormalFlag?: string
   humanApproved?(pr: number, repo: string): boolean
 }
 const HUMAN_APPROVAL_WINDOW_MS = 30 * 60_000
@@ -161,13 +136,12 @@ type Out = { status: number; body: Record<string, unknown> }
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}): Out => ({ status, body: { ok: false, error, ...extra } })
 
 interface Check { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string }
-interface Comment { body?: string; author?: { login?: string } | null }
 interface PrView {
   state: string; isDraft: boolean; headRefName: string; headRefOid: string; baseRefName: string; mergeable: string; mergeStateStatus: string
-  reviewDecision: string; url: string; title: string; author: { login?: string } | null; labels: Array<{ name?: string }>
-  statusCheckRollup: Check[]; comments: Comment[]; files: Array<{ path?: string }>
+  url: string; title: string; labels: Array<{ name?: string }>
+  statusCheckRollup: Check[]
 }
-const FIELDS = "state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,url,title,author,labels,statusCheckRollup,comments,files"
+const FIELDS = "state,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,url,title,labels,statusCheckRollup"
 
 async function view(gh: GhFn, p: PrMergeInput): Promise<PrView | Out> {
   let r: Awaited<ReturnType<GhFn>>
@@ -181,10 +155,9 @@ async function view(gh: GhFn, p: PrMergeInput): Promise<PrView | Out> {
     const v = JSON.parse(r.stdout) as Partial<PrView>
     return {
       state: String(v.state ?? ""), isDraft: v.isDraft !== false, headRefName: String(v.headRefName ?? ""), headRefOid: String(v.headRefOid ?? ""), baseRefName: String(v.baseRefName ?? ""),
-      mergeable: String(v.mergeable ?? ""), mergeStateStatus: String(v.mergeStateStatus ?? ""), reviewDecision: String(v.reviewDecision ?? ""),
-      url: String(v.url ?? ""), title: String(v.title ?? ""), author: v.author ?? null,
+      mergeable: String(v.mergeable ?? ""), mergeStateStatus: String(v.mergeStateStatus ?? ""),
+      url: String(v.url ?? ""), title: String(v.title ?? ""),
       labels: Array.isArray(v.labels) ? v.labels : [], statusCheckRollup: Array.isArray(v.statusCheckRollup) ? v.statusCheckRollup : [],
-      comments: Array.isArray(v.comments) ? v.comments : [], files: Array.isArray(v.files) ? v.files : [],
     }
   } catch {
     return fail(502, "gh_bad_json")
@@ -205,34 +178,6 @@ function notGreen(v: PrView): string[] {
   if (!v.statusCheckRollup.length) out.push("no CI checks")
   for (const c of v.statusCheckRollup) if (!checkPassed(c)) out.push(`check ${c.name ?? c.context ?? "?"}: ${c.conclusion || c.state || c.status || "?"}`)
   if (!v.statusCheckRollup.some((c) => c.conclusion === "SUCCESS" || c.state === "SUCCESS")) out.push("no passing check")
-  return out
-}
-
-/** Why the review cascade has not approved this head (empty = approved). */
-function notApproved(v: PrView, claudeNormal = false, clientOrigin = false, kimiPaused = false): string[] {
-  const out: string[] = []
-  const login = v.author?.login
-  if (!login || !v.headRefOid) return ["no PR author or head sha"]
-  const head = v.comments.filter((c) => c.author?.login === login && String(c.body ?? "").includes(reviewedSha(v.headRefOid))).map((c) => String(c.body))
-  const primary = head.filter(isPrimaryReviewHeading)
-  const second = head.filter((b) => GEMINI_HEADING.test(b) || CODEX_HEADING.test(b))
-  if ([...primary, ...second].some((b) => /VERDICT:\s*CHANGES/i.test(b))) out.push("CHANGES on this head")
-  if (v.reviewDecision === "CHANGES_REQUESTED") out.push("GitHub review CHANGES_REQUESTED")
-  // The shepherd's newest tier marker (claude-config PR 230); no marker counts as high.
-  const tier = v.comments.filter((c) => c.author?.login === login).map((c) => /<!-- review-tier: (\w+) -->/.exec(String(c.body))?.[1]).filter(Boolean).at(-1)
-  if (tier === "low" && v.files.length > 0 && v.files.length < LOW_FILE_LIMIT && v.files.every((f) => LOW_FILE.test(String(f.path)))) return out
-  // Normal non-client PRs require Gemini (or historical Codex) APPROVE by default; claude-review-normal
-  // opts back into primary-only normal-tier review (unless paused). High, unmarked, and client-origin PRs require both.
-  const normalPrimaryOnly = claudeNormal && tier === "normal" && !clientOrigin
-  const normalGeminiOnly = !claudeNormal && tier === "normal" && !clientOrigin
-  if (!normalGeminiOnly && !primary.some((b) => /VERDICT:\s*APPROVE/i.test(b))) {
-    out.push(
-      kimiPaused
-        ? `no Auto-review / Kimi APPROVE on this head (${KIMI_REVIEW_PAUSED_FLAG})`
-        : "no Auto-review / Kimi APPROVE on this head",
-    )
-  }
-  if (!normalPrimaryOnly && !second.some((b) => /VERDICT:\s*APPROVE/i.test(b))) out.push("no Gemini (or Codex) APPROVE on this head")
   return out
 }
 
@@ -262,13 +207,33 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   const cardApproved = p.humanApproved === true
   const humanApproved = cardApproved || fullDeps.humanApproved?.(p.pr, p.repo) === true
   const canCheckPark = !v.isDraft && /^dispatch\/[\w.-]+$/.test(v.headRefName)
-  const parkPromise = canCheckPark
-    ? parked(fullDeps.exec, v, humanApproved, cardApproved).then(
+  const readLedger = canCheckPark && !humanApproved
+  // The ledger review + approval reads join the park ∥ gate fan-out; a live
+  // approval also lifts the park exactly like a human ok (it is Jeremie's ok).
+  const approvalPromise = readLedger
+    ? hasLedgerApproval(fullDeps.exec, v.url, v.headRefOid).then(
         (ok) => ({ ok: true as const, value: ok }),
         (err: unknown) => ({ ok: false as const, err }),
       )
     : null
-  const [g, parkRes] = await Promise.all([
+  const reviewPromise = readLedger
+    ? headReview(fullDeps.exec, v.url, v.headRefOid).then(
+        (review) => ({ ok: true as const, value: review }),
+        (err: unknown) => ({ ok: false as const, err }),
+      )
+    : null
+  const parkPromise = canCheckPark
+    ? (approvalPromise ?? Promise.resolve(null))
+        .then(async (approval) => {
+          if (approval && !approval.ok) throw approval.err
+          return parked(fullDeps.exec, v, humanApproved || approval?.value === true, cardApproved)
+        })
+        .then(
+          (ok) => ({ ok: true as const, value: ok }),
+          (err: unknown) => ({ ok: false as const, err }),
+        )
+    : null
+  const [g, parkRes, reviewRes, approvalRes] = await Promise.all([
     fullDeps.gate(fullDeps, {
       url: v.url,
       approved: cardApproved,
@@ -277,6 +242,8 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
         : {}),
     }),
     parkPromise,
+    reviewPromise,
+    approvalPromise,
   ])
   if (!g.ok) return fail(g.status, g.error, g.extra)
   if (g.head !== v.headRefOid) return fail(409, "head_moved")
@@ -293,13 +260,19 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   const red = notGreen(v)
   if (red.length) return fail(409, "not_green", { reasons: red })
   if (!humanApproved) {
-    const kimiPaused = existsSync(fullDeps.kimiPausedFlag ?? resolveStatePath(KIMI_REVIEW_PAUSED_FLAG))
-    const claudePaused = existsSync(fullDeps.pausedFlag ?? resolveStatePath(CLAUDE_REVIEW_PAUSED_FLAG))
-    const kimiNormal = !kimiPaused && existsSync(fullDeps.kimiNormalFlag ?? resolveStatePath(KIMI_REVIEW_NORMAL_FLAG))
-    const claudeNormal =
-      kimiNormal || (!kimiPaused && !claudePaused && existsSync(fullDeps.claudeNormalFlag ?? resolveStatePath(CLAUDE_REVIEW_NORMAL_FLAG)))
-    const unapproved = notApproved(v, claudeNormal, park.clientOrigin, kimiPaused)
-    if (unapproved.length) return fail(409, "not_approved", { reasons: unapproved, head: v.headRefOid })
+    if (!reviewRes || !reviewRes.ok || !approvalRes || !approvalRes.ok) {
+      const err = reviewRes && !reviewRes.ok ? reviewRes.err : approvalRes && !approvalRes.ok ? approvalRes.err : null
+      companionLog(`[brain] pr-merge: turso ${err instanceof TursoUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+      return fail(503, "turso_unreachable")
+    }
+    const review = reviewRes.value
+    if (review?.verdict !== "APPROVE" && !approvalRes.value) {
+      const reasons =
+        review?.verdict === "CHANGES"
+          ? [`ledger review CHANGES on this head (${review.action})${review.summary ? `: ${review.summary.slice(0, 120)}` : ""}`]
+          : ["no ledger APPROVE on this head (pr:review / pr:flow-round) and no live pr:approved-merge row"]
+      return fail(409, "not_approved", { reasons, head: v.headRefOid })
+    }
   }
   // The head has --match-head-commit behind it. The base has only this read, so no answer means no merge.
   const last = await prReadiness(fullDeps.gh, v.url).catch(() => null)

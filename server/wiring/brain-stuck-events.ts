@@ -434,7 +434,7 @@ const PARSED_PR_URL_RE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+
 /** Auto-emit or update an A2UI PrGateCard for green stuck/parked PRs (skipping red or tainted PRs). */
 export async function emitStuckPrGateCard(
   m: Record<string, unknown>,
-  opts: { gh?: GhFn; engine?: A2UIEngineDeps; log?: (line: string) => void } = {},
+  opts: { gh?: GhFn; exec?: ExecFn; engine?: A2UIEngineDeps; log?: (line: string) => void } = {},
 ): Promise<void> {
   const log = opts.log ?? companionLog
   try {
@@ -460,6 +460,7 @@ export async function emitStuckPrGateCard(
     const hydrated = await hydratePrGateData(
       { repo: fullRepo, pr: prNum, deployRepo, reason: sanitizedReason },
       opts.gh ?? realGh,
+      opts.exec,
     )
     if (!hydrated.ok || hydrated.pr.state !== "open" || hydrated.pr.ciState !== "green") return
 
