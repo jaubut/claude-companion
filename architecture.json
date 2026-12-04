@@ -8859,10 +8859,13 @@
         },
         {
           "path": "routes/brain-sweeps.ts",
-          "lines": 49,
+          "lines": 79,
           "kind": "lib",
           "exports": [
             "SweepRouteDeps",
+            "JANITOR_GATES_MS",
+            "JanitorLoop",
+            "createJanitor",
             "createSweepRoute",
             "sweepRoute"
           ],
@@ -8876,7 +8879,9 @@
             "lib/ops-triage.ts",
             "lib/vault-guard.ts",
             "wiring/auto-deploy.ts",
-            "wiring/brain-stuck-events.ts"
+            "wiring/brain-stuck-events.ts",
+            "wiring/worker-blocked.ts",
+            "wiring/worker-mcp.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -11640,10 +11645,11 @@
         },
         {
           "path": "wiring/worker-blocked.ts",
-          "lines": 24,
+          "lines": 25,
           "kind": "lib",
           "exports": [
-            "workerBlocked"
+            "workerBlocked",
+            "runBlockedSweep"
           ],
           "state": [],
           "emits": [],
@@ -11658,23 +11664,23 @@
             "lib/worker-blocked.ts",
             "state.ts"
           ],
-          "listeners": [
-            "setInterval"
-          ],
+          "listeners": [],
           "sheets": 0,
           "externals": []
         },
         {
           "path": "wiring/worker-mcp.ts",
-          "lines": 213,
+          "lines": 214,
           "kind": "lib",
           "exports": [
             "syncWorkerTaskToTurso",
             "supervisorStateFile",
             "workerSupervisor",
+            "runWorktreeSweep",
             "startWorkerSessionPrune",
             "startDrawerArchive",
             "replayWorkerPrLinks",
+            "kickReceiptRelay",
             "startWorkerReceiptRelay",
             "workerMcp"
           ],
@@ -20030,6 +20036,24 @@
           "module": "lib/body-investigator.ts",
           "callers": [
             "routes/body.ts#POST /api/body/investigate"
+          ]
+        },
+        "runBlockedSweep": {
+          "module": "wiring/worker-blocked.ts",
+          "callers": [
+            "routes/brain-sweeps.ts"
+          ]
+        },
+        "runWorktreeSweep": {
+          "module": "wiring/worker-mcp.ts",
+          "callers": [
+            "routes/brain-sweeps.ts"
+          ]
+        },
+        "kickReceiptRelay": {
+          "module": "wiring/worker-mcp.ts",
+          "callers": [
+            "routes/brain-sweeps.ts"
           ]
         },
         "resolveVaultKey": {

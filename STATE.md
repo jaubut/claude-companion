@@ -213,6 +213,14 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
+### Change Plan — janitor-sweep (2026-12-04)
+**Request:** brain-as-flow slice 4 (`~/.agents/flows/brain-flow/DESIGN.md`): move the janitorial poll schedules to the weft `pr-watch` flow — receipt relay (10 s), blocked-worker sweep (60 s), worktree sweep (5 min). Companion keeps the passes and their state.
+**Finding (out of scope):** the brain-workers reaper's `start()` has no production caller — dormant since 2026-11-12 (no `reaper mode` log line at any boot since). NOT woken by this slice (mode env could make pokes destructive); revive-or-delete is a separate decision for Jeremie.
+**Done-when:** no `setInterval` for the three loops; `POST /hooks/brain/janitor-sweep` (loopback + `FLOW_INGRESS_KEY`) runs each pass at its own cadence (gates in a `createJanitor` factory: receipt 10 s, blocked 60 s, worktree 300 s); the receipt relay's event-driven kick on turn end stays; pr-watch pokes every 10 s.
+**Contracts touched:** NEW endpoint `POST /hooks/brain/janitor-sweep` (additive; sole consumer: pr-watch flow). `startWorkerReceiptRelay`/`startWorkerSessionPrune` lose their intervals (callers in cli.ts unchanged). No wire changes.
+**Files:** `server/wiring/worker-mcp.ts` (export `runReceiptRelay`, extract+export `runWorktreeSweep`, drop both intervals), `server/wiring/worker-blocked.ts` (drop top-level interval, export `runBlockedSweep`), `server/routes/brain-sweeps.ts` (`createJanitor` + route), `server/routes/brain.test.ts` (janitor gate + auth tests), `docs/brain-api.md` (row), `STATE.md` (this plan).
+**Verify:** targeted tests; tsc/lint/archmap; live: pr-watch `janitorTick` chain (`*/10 * * * * *`) → 200s in `weft runs`; receipts still land in the brain thread.
+
 ### Change Plan — deploy-sweep (2026-12-04) — ✅ shipped #405 (929e61b), zettlab deployed 2026-12-04; pr-watch deployTick live (first self-fired poke 200 at 15:23 UTC)
 **Request:** brain-as-flow slice 3 (`~/.agents/flows/brain-flow/DESIGN.md`): move the auto-deploy **poll schedule** to the weft `pr-watch` flow; companion keeps the deploy logic, debounce state, ledger rows and the restart itself. Side effect: the restarter no longer lives inside the process it restarts' schedule.
 **Done-when:** no `setInterval` drives auto-deploy; `POST /hooks/brain/deploy-sweep` (loopback + `FLOW_INGRESS_KEY`) runs one `createAutoDeploy.tick()` (both repos, debounce state intact); `startAutoDeploy` still creates the live instance + `confirmBoot`; the pr-watch flow pokes it every 60 s (offset from the stuck poke).
