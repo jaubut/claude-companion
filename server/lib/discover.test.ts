@@ -1,7 +1,6 @@
 import { test, expect } from "bun:test"
 import {
   codexCwdFromArgv,
-  herdrPaneFromEnv,
   processArgv,
   isIgnoredAgentProcess,
   isNoTty,
@@ -94,21 +93,19 @@ test("isIgnoredAgentProcess: a DISPATCH_WORKER=1 claude is skipped, a plain one 
   const { resetDispatchWorkerCache } = await import("./dispatch-worker")
   resetDispatchWorkerCache()
   const envs: Record<string, string[]> = {
-    "301": ["HOME=/h", "DISPATCH_WORKER=1", "DISPATCH_TASK_ID=abc"], // herdr pane worker, has a tty
+    "301": ["HOME=/h", "DISPATCH_WORKER=1", "DISPATCH_TASK_ID=abc"], // a worker, has a tty
     "302": ["HOME=/h", "TERM=xterm"],                                  // a human's claude
-    "303": ["COMPANION_SCRAPE=1"],                                     // the companion's own scrape claude
   }
-  const deps = { ownsTty: async () => true, envOf: async (pid: string) => envs[pid] ?? null }
+  const deps = { envOf: async (pid: string) => envs[pid] ?? null }
   expect(await isIgnoredAgentProcess("301", "/dev/pts/7", deps)).toBe(true)
   expect(await isIgnoredAgentProcess("302", "/dev/pts/8", deps)).toBe(false)
-  expect(await isIgnoredAgentProcess("303", "/dev/pts/9", deps)).toBe(true)
   expect(await isIgnoredAgentProcess("304", "/dev/pts/10", deps)).toBe(false) // env unreadable: listed, as before
 })
 
-// handoff-builder.sh --kind codex: `herdr agent start … -- codex --cd <clone> …` in a pane whose cwd is
+// handoff-builder.sh --kind codex: `codex --cd <clone> …` in a pane whose cwd is
 // ~/apps/wt-codex. The vendor binary IS matched (base name codex), but its process cwd is the pane's,
 // not the clone, so the Codex thread (cwd = clone) never matched and the row was an anonymous
-// "wt-codex · ptsN" with no herdr pane.
+// "wt-codex · ptsN".
 const BUILDER_ARGV = [
   "/home/aubut/.local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
   "--cd", "/home/aubut/apps/wt-codex/repo-t1", "--sandbox", "workspace-write", "--ask-for-approval", "never",
@@ -147,10 +144,4 @@ test("processArgv reads a real process's argv boundaries on Linux, null elsewher
   } finally {
     p.kill()
   }
-})
-
-test("herdrPaneFromEnv: the pane of a herdr-started agent", () => {
-  expect(herdrPaneFromEnv(["TERM_PROGRAM=herdr", "HERDR_PANE_ID=wA3:p1"])).toBe("wA3:p1")
-  expect(herdrPaneFromEnv(["HOME=/x"])).toBe("")
-  expect(herdrPaneFromEnv(null)).toBe("")
 })

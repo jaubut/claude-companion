@@ -13,12 +13,10 @@ import { homedir } from "node:os"
 import { Database } from "bun:sqlite"
 import { listSessions, recordSession } from "./sessions"
 import { drainRemovalCount } from "./session-removal-log"
-import { envHasScrapeVar, isScrapeTarget } from "./scrape-registry"
 import { isDispatchWorkerPid } from "./dispatch-worker"
 import { type PaneRef, mapTtysToPanes, tmuxSocketFromEnv } from "./tmux-pane"
 import { companionLog } from "./log"
 import { transcriptPath } from "./session-titles"
-import { validHerdrPane } from "./herdr"
 import { workerOwnsConvo } from "./worker-session"
 import {
   type AgyConversationSummary,
@@ -127,29 +125,14 @@ async function ttyOwnedByMe(tty: string): Promise<boolean> {
   }
 }
 
-export interface ScrapeProcessDeps {
-  ownsTty?: (tty: string) => Promise<boolean>
+export interface IgnoreProcessDeps {
   envOf?: (pid: string) => Promise<string[] | null>
 }
 
-// Is this the companion's own hidden /help enumeration claude? By its tty
-// (registered while the session lives, lib/scrape-registry.ts), else by a
-// scrape var in its ENVIRONMENT — read only for a tty this user owns (the
-// hidden session's pty always is). Never by its command line.
-export async function isScrapeProcess(pid: string, tty: string, deps: ScrapeProcessDeps = {}): Promise<boolean> {
-  if (isScrapeTarget({ tty })) return true
-  if (!(await (deps.ownsTty ?? ttyOwnedByMe)(tty))) return false
-  const env = await (deps.envOf ?? processEnvEntries)(pid)
-  return env ? envHasScrapeVar(env) : false
-}
-
-// A live claude the picker must not list: the companion's own hidden /help
-// enumeration claude (lib/command-offpane.ts) — by its registered tty, or by the
-// scrape var in its environment — or a dispatch worker. The herdr runner's worker
+// A live claude the picker must not list: a dispatch worker. A worker
 // has a tty (legacy `claude -p` has none and never got this far) but is no phone
 // conversation: DISPATCH_WORKER=1 in its env.
-export async function isIgnoredAgentProcess(pid: string, tty: string, deps: ScrapeProcessDeps = {}): Promise<boolean> {
-  if (await isScrapeProcess(pid, tty, deps)) return true
+export async function isIgnoredAgentProcess(pid: string, _tty: string, deps: IgnoreProcessDeps = {}): Promise<boolean> {
   return isDispatchWorkerPid(pid, deps.envOf ?? processEnvEntries)
 }
 
@@ -260,12 +243,6 @@ export function tmuxRefFromEnv(env: readonly string[] | null): PaneRef {
   return { socket, pane }
 }
 
-// $HERDR_PANE_ID from a process environment ("" when not in herdr).
-export function herdrPaneFromEnv(env: readonly string[] | null): string {
-  const e = env?.find((x) => x.startsWith("HERDR_PANE_ID="))
-  return validHerdrPane(e?.slice("HERDR_PANE_ID=".length))
-}
-
 export interface TmuxRefDeps {
   envOf?: (pid: string) => Promise<string[] | null>
   // tty → (socket, pane) across every tmux server; memoised per discovery tick.
@@ -317,7 +294,7 @@ export async function processArgv(pid: string, platform: NodeJS.Platform = proce
   }
 }
 
-// A Codex started as `codex --cd <dir>` (handoff-builder.sh --kind codex, in a herdr pane whose cwd is the
+// A Codex started as `codex --cd <dir>` (handoff-builder.sh --kind codex, in a pane whose cwd is the
 // clone's parent) keeps the PANE's cwd as its process cwd; the thread, the label and the work live in <dir>.
 // Exact argv only (a prompt is one element, never an option); unknown argv → the process cwd.
 export function codexCwdFromArgv(argv: readonly string[] | null, processCwd: string): string {
@@ -505,7 +482,6 @@ async function discoverOnce(): Promise<{ registered: number }> {
           termProgram,
           tmuxPane: ref.pane,
           tmuxSocket: ref.socket,
-          herdrPane: herdrPaneFromEnv(env),
           title: convo?.title,
           label: agyThreadLabel(convo, p.tty),
           firstSeenAt: startedAt || undefined,
@@ -516,8 +492,6 @@ async function discoverOnce(): Promise<{ registered: number }> {
       } else if (p.agent === "codex") {
         const codexCwd = codexCwdFromArgv(await processArgv(p.pid), cwd)
         const [thread, env] = await Promise.all([findCodexThreadForPid(p.pid, codexCwd, p.command), processEnvEntries(p.pid)])
-        // Same as the Claude branch: a Codex in tmux inside herdr also inherits HERDR_PANE_ID, and
-        // without its own tmux address an inject would land on the outer terminal's active pane.
         const ref = await resolveTmuxRef(p.pid, p.tty, "", { ttyMap, envOf: async () => env })
         recordSession({
           agent: p.agent,
@@ -528,23 +502,18 @@ async function discoverOnce(): Promise<{ registered: number }> {
           termProgram,
           tmuxPane: ref.pane,
           tmuxSocket: ref.socket,
-          herdrPane: herdrPaneFromEnv(env),
           label: thread ? codexThreadLabel(thread, p.tty) : undefined,
           lastActiveAt: thread?.updatedAtMs || undefined,
         }, { provisional: true })
       } else {
         const [file, env] = await Promise.all([readClaudeSessionFile(p.pid), processEnvEntries(p.pid)])
         const ref = await resolveTmuxRef(p.pid, p.tty, tmuxPaneFromSessionFile(file?.tmux), { ttyMap, envOf: async () => env })
-        // After a server restart the first phone message can beat every hook:
-        // a herdr session must already be routed through herdr by then.
-        const herdrPane = herdrPaneFromEnv(env)
         if (file) {
           recordSession(
             {
               agent: p.agent, cwd, sessionId: file.sessionId!, tty: p.tty, pid: p.pid, termProgram,
               tmuxPane: ref.pane,
               tmuxSocket: ref.socket,
-              herdrPane,
               firstSeenAt: file.startedAt || undefined,
               lastActiveAt: transcriptMtimeMs(cwd, file.sessionId!),
               agentStatus: file.status ?? "",
@@ -558,7 +527,7 @@ async function discoverOnce(): Promise<{ registered: number }> {
             {
               agent: p.agent, cwd, sessionId, tty: p.tty, pid: p.pid, termProgram, firstSeenAt: startedAt || undefined,
               lastActiveAt: sessionId ? transcriptMtimeMs(cwd, sessionId) : undefined,
-              tmuxPane: ref.pane, tmuxSocket: ref.socket, herdrPane,
+              tmuxPane: ref.pane, tmuxSocket: ref.socket,
             },
             { provisional: true, sessionIdConfirmed: false },
           )
