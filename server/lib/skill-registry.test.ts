@@ -173,7 +173,7 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     const tmpRoot = mkdtempSync(join(tmpdir(), "cc-skills-loader-"))
     try {
       const s1Dir = join(tmpRoot, "skills", "cso")
-      const s2Dir = join(tmpRoot, "skills", "turso-migrate")
+      const s2Dir = join(tmpRoot, "skills", "sqld-migrate")
       const cmdDir = join(tmpRoot, "commands")
       mkdirSync(s1Dir, { recursive: true })
       mkdirSync(s2Dir, { recursive: true })
@@ -185,7 +185,7 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
       )
       writeFileSync(
         join(s2Dir, "SKILL.md"),
-        `---\nname: turso-migrate\ndescription: Run parameterized libSQL schema migrations safely.\ndisable-model-invocation: true\n---\n\n# Turso Migrate\nCheck schema first.`,
+        `---\nname: sqld-migrate\ndescription: Run parameterized libSQL schema migrations safely.\ndisable-model-invocation: true\n---\n\n# Sqld Migrate\nCheck schema first.`,
       )
       writeFileSync(
         join(cmdDir, "git-commit.md"),
@@ -193,7 +193,7 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
       )
 
       const loaded = loadSkillManifests(join(tmpRoot, "skills"), { pinnedIds: new Set(["cso"]) })
-      expect(loaded.map((s) => s.id)).toEqual(["cso", "git-commit", "turso-migrate"])
+      expect(loaded.map((s) => s.id)).toEqual(["cso", "git-commit", "sqld-migrate"])
       expect(loaded[0]!.alwaysInclude).toBe(true)
       expect(loaded[0]!.triggers).toEqual(expect.arrayContaining(["/cso", "security audit", "threat model"]))
       expect(loaded[2]!.manualOnly).toBe(true)

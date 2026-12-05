@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { getAuthToken } from "../lib/auth"
 import { recordPeer } from "../lib/vault-guard"
 import type { Session } from "../lib/sessions"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 import type { DispatchWiring } from "../wiring/dispatch"
 
 // brain-v2 routes (routes/brain.ts): the propose hook's auth, dedupe and
@@ -20,8 +20,8 @@ const tempHome = mkdtempSync(join(tmpdir(), "cc-brain-home-"))
 mkdirSync(join(tempHome, ".claude", "agents"), { recursive: true })
 writeFileSync(join(tempHome, ".claude", "agents", "builder.md"), "---\n---\n")
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -38,8 +38,8 @@ turso.exec(`
 const hooks: { beforeExec: ((sql: string) => void) | null } = { beforeExec: null }
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
   hooks.beforeExec?.(sql)
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  return { rows: [], affected: turso.query(sql).run(...args).changes }
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  return { rows: [], affected: db.query(sql).run(...args).changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
 
@@ -98,8 +98,8 @@ afterAll(() => {
   else process.env.HOME = savedHome
 })
 beforeEach(() => {
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'TLS Dashboard', 'PRJ-WCLS', 'active')").run()
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'TLS Dashboard', 'PRJ-WCLS', 'active')").run()
   sqlite.exec("DELETE FROM brain_proposals; DELETE FROM brain_consent; DELETE FROM brain_outbox; DELETE FROM brain_handoffs; DELETE FROM brain_sync_outbox")
 })
 
@@ -136,7 +136,7 @@ describe("POST /hooks/brain/propose — auth", () => {
     expect((await propose(body(t), { headers: { ...AUTH, "x-companion-pid": "9999" } })).status).toBe(403)
     expect((await propose(body(t), { headers: { ...AUTH, "x-companion-pid": "6060" } })).status).toBe(403)
     expect((await propose(body(t), { headers: { "x-companion-pid": "5150" } })).status).toBe(403)
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
   })
   test("a sandbox-runtime caller (namespace pid + X-Companion-Sandbox) is accepted; the header alone without the task id is not", async () => {
     const sandboxed = { "x-companion-task-id": "brain", "x-companion-pid": "2", "x-companion-sandbox": "1" }
@@ -153,7 +153,7 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
   const outbox = (id: string, state: string) => sqlite.query("INSERT OR REPLACE INTO brain_outbox (turn_id, state, created_at, updated_at) VALUES (?, ?, 0, 0)").run(id, state)
   const openTurn = () => { const t = voiceTurn(); outbox(t.id, "typed"); return t }
   const handoff = (turnId: string, extra: Record<string, unknown> = {}, opts?: { headers: Record<string, string> }) => propose({ ...body(turnId), handoff: true, ...extra }, opts)
-  const row = (id: unknown) => turso.query("SELECT origin, assignee, dispatch_status, dispatch_owner FROM tasks WHERE id = ?").get(String(id))
+  const row = (id: unknown) => db.query("SELECT origin, assignee, dispatch_status, dispatch_owner FROM tasks WHERE id = ?").get(String(id))
 
   test("Jeremie's open turn files origin jeremie, queues nothing, and the id can be a TASK id", async () => {
     const r = await handoff(openTurn().id)
@@ -169,18 +169,18 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
     sqlite.query("DELETE FROM brain_outbox WHERE turn_id = ?").run(t.id)
     const again = await handoff(t.id)
     expect(again.json).toEqual({ ok: true, taskId: first.json.taskId, origin: "jeremie", replay: true })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
   })
   test("the same prompt for two projects files two rows; a retry replays its own", async () => {
-    turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/site', 'projects', 'Site', 'PRJ-SITE', 'active')").run()
+    db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/site', 'projects', 'Site', 'PRJ-SITE', 'active')").run()
     const t = openTurn()
     const dash = await handoff(t.id)
     const site = await handoff(t.id, { noteId: "projects/site" })
     expect(site.json.taskId).not.toBe(dash.json.taskId)
-    expect(turso.query("SELECT note_id FROM tasks ORDER BY note_id").all()).toEqual([{ note_id: "projects/dash" }, { note_id: "projects/site" }])
+    expect(db.query("SELECT note_id FROM tasks ORDER BY note_id").all()).toEqual([{ note_id: "projects/dash" }, { note_id: "projects/site" }])
     const again = await handoff(t.id, { noteId: "projects/site" })
     expect(again.json).toMatchObject({ taskId: site.json.taskId, replay: true })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 2 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 2 })
   })
   test("a moved handoff shows in the pipeline and PR triage, and nothing can send it back to queued", async () => {
     const { detectColumns, listDispatchTasks, requeueTask, unblockTask } = await import("../lib/dispatch-tasks")
@@ -190,7 +190,7 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
     const url = "https://github.com/x/y/pull/7"
     expect(await listDispatchTasks(query, cols)).toEqual([]) // not ACKed yet: no status, nothing to show
 
-    turso.query("UPDATE tasks SET dispatch_status = 'blocked', dispatch_blocker = 'handoff ABORTED' WHERE id = ?").run(id)
+    db.query("UPDATE tasks SET dispatch_status = 'blocked', dispatch_blocker = 'handoff ABORTED' WHERE id = ?").run(id)
     const listed = await listDispatchTasks(query, cols)
     expect(listed.map((t) => [t.id, t.agent, t.status])).toEqual([[id, "handoff", "blocked"]])
     expect(taskSources(listed, () => null)).toEqual([])
@@ -199,8 +199,8 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
     expect(await unblockTask(ctx, id, "try again")).toMatchObject({ ok: false, error: "conflict" })
     expect(row(id)).toMatchObject({ dispatch_status: "blocked" })
 
-    turso.query("UPDATE tasks SET dispatch_status = 'completed', dispatch_pr_url = ? WHERE id = ?").run(url, id)
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', ?, 'task', ?, ?)").run(NEEDS_HUMAN, id, JSON.stringify({ url, reason: "origin unknown" }))
+    db.query("UPDATE tasks SET dispatch_status = 'completed', dispatch_pr_url = ? WHERE id = ?").run(url, id)
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', ?, 'task', ?, ?)").run(NEEDS_HUMAN, id, JSON.stringify({ url, reason: "origin unknown" }))
     const prs = await queryPrRows(query, cols)
     expect(prs.tasks.map((t) => t.id)).toEqual([id])
     expect(prSources(prs, Date.now()).map((s) => s.refId)).toEqual(["x/y#7"])
@@ -208,7 +208,7 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
   test("no origin column: nothing stored, so both filing and retry answer unknown", async () => {
     const { addBrainHandoff } = await import("../wiring/brain-handoff")
     const { detectColumns } = await import("../lib/dispatch-tasks")
-    const old = Database.deserialize(turso.serialize())
+    const old = Database.deserialize(db.serialize())
     old.exec("ALTER TABLE tasks DROP COLUMN origin")
     const oldExec: ExecFn = async (sql, args) => /^\s*SELECT/i.test(sql)
       ? { rows: old.query(sql).all(...args) as Row[], affected: 0 } : { rows: [], affected: old.query(sql).run(...args).changes }
@@ -254,7 +254,7 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
     sqlite.query("DELETE FROM brain_outbox WHERE turn_id = ?").run(t.id)
     const again = await handoff(t.id, { repo: "claude-companion" })
     expect(again.json).toMatchObject({ taskId: r.json.taskId, replay: true, claim })
-    const meta = JSON.parse(String((turso.query("SELECT meta FROM agent_activity WHERE target_id = ?").get(String(r.json.taskId)) as { meta: string }).meta))
+    const meta = JSON.parse(String((db.query("SELECT meta FROM agent_activity WHERE target_id = ?").get(String(r.json.taskId)) as { meta: string }).meta))
     expect(meta).toMatchObject({ op: "file", origin: "jeremie", repo: "claude-companion", turnId: t.id, kid: claim.split(".")[1] })
     expect(JSON.stringify(meta)).not.toContain(claim.split(".")[3]!)
   })
@@ -281,12 +281,12 @@ describe("POST /hooks/brain/propose — handoff: a row for the relay, origin set
   test("only the brain session may file one", async () => {
     const r = await handoff(openTurn().id, {}, { headers: { ...AUTH, "x-companion-pid": "6060" } })
     expect(r.status).toBe(403)
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
   })
   test("no such note: 404, nothing filed", async () => {
     const r = await handoff(openTurn().id, { noteId: "projects/gone" })
     expect(r.status).toBe(404)
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
   })
 })
 
@@ -298,7 +298,7 @@ describe("POST /hooks/brain/propose — the brain hands off, no Approve card", (
     expect(r.json).toMatchObject({ ok: true, status: "queued" })
     expect(chat.getTask(String(r.json.proposalId))!.status).not.toBe("proposed")
     expect((await propose(body(voiceTurn(11 * 60_000).id))).json).toMatchObject({ status: "queued" })
-    const rows = turso.query("SELECT dispatch_status, origin FROM tasks").all() as Array<Record<string, unknown>>
+    const rows = db.query("SELECT dispatch_status, origin FROM tasks").all() as Array<Record<string, unknown>>
     expect(rows).toEqual([{ dispatch_status: "queued", origin: "jeremie" }, { dispatch_status: "queued", origin: "jeremie" }])
     expect(chat.getThread("brain").some((t) => t.text.startsWith("Proposal [") || t.text.startsWith("filed ["))).toBe(false)
   })
@@ -307,7 +307,7 @@ describe("POST /hooks/brain/propose — the brain hands off, no Approve card", (
     const a = await propose(body(t))
     const b = await propose(body(t))
     expect(b.json).toMatchObject({ ok: true, proposalId: a.json.proposalId, replay: true })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
   })
   test("the resolver never takes it: handed off while filing and once queued; a failed filing stays a card", async () => {
     const seen: boolean[] = []
@@ -316,7 +316,7 @@ describe("POST /hooks/brain/propose — the brain hands off, no Approve card", (
       if (!/INSERT\s+(OR\s+\w+\s+)?INTO tasks/i.test(sql)) return
       const id = (sqlite.query("SELECT task_id FROM orchestrator_tasks ORDER BY created_at DESC LIMIT 1").get() as { task_id: string }).task_id
       seen.push(wiringMod.proposalHandedOff(id))
-      if (fail) throw new Error("turso down")
+      if (fail) throw new Error("db down")
     }
     hooks.beforeExec = watch
     try {
@@ -336,7 +336,7 @@ describe("POST /hooks/brain/propose — the brain hands off, no Approve card", (
     const v = voiceTurn().id
     expect((await propose(body(v, "first prompt"))).json).toMatchObject({ status: "queued" })
     expect((await propose(body(v, "a different second prompt"))).json).toMatchObject({ status: "queued" })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 2 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 2 })
   })
 })
 
@@ -443,7 +443,7 @@ describe("POST /hooks/brain/todo", () => {
     expect(a.json).toMatchObject({ ok: true, replay: false })
     const b = await call("POST", "/hooks/brain/todo", req, { headers: AUTH })
     expect(b.json).toMatchObject({ ok: true, taskId: a.json.taskId, replay: true })
-    const rows = turso.query("SELECT note_id, text, due_date, assignee, dispatch_status, done FROM tasks").all()
+    const rows = db.query("SELECT note_id, text, due_date, assignee, dispatch_status, done FROM tasks").all()
     expect(rows).toEqual([{ note_id: "projects/dash", text: "Call the cousin about Le Brouemont", due_date: "2026-11-02", assignee: "human:jeremie", dispatch_status: null, done: 0 }])
   })
 
@@ -454,7 +454,7 @@ describe("POST /hooks/brain/todo", () => {
     expect((await call("POST", "/hooks/brain/todo", { ...ok, due: "tomorrow" }, { headers: AUTH })).status).toBe(400)
     expect((await call("POST", "/hooks/brain/todo", { ...ok, noteId: "projects/nope" }, { headers: AUTH })).status).toBe(404)
     expect((await call("POST", "/hooks/brain/todo", { ...ok, text: "" }, { headers: AUTH })).status).toBe(400)
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
   })
 })
 
@@ -880,10 +880,10 @@ describe("POST /hooks/brain/dispatch & atomic <20ms local handoff + async tls-sq
     })
     expect(dispatchedCalls).toHaveLength(1)
 
-    // Wait for background sync to finish and verify row landed in turso
+    // Wait for background sync to finish and verify row landed in db
     await Bun.sleep(600)
     await flushBrainSyncOutbox(slowDispatch)
-    const syncedRow = turso.query("SELECT id, origin, assignee FROM tasks WHERE id = ?").get(String(json1.taskId))
+    const syncedRow = db.query("SELECT id, origin, assignee FROM tasks WHERE id = ?").get(String(json1.taskId))
     expect(syncedRow).toEqual({
       id: String(json1.taskId),
       origin: "jeremie",
@@ -929,12 +929,12 @@ describe("POST /hooks/brain/dispatch & atomic <20ms local handoff + async tls-sq
       replay: false,
       sync: "pending",
     })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks WHERE id = 'custom-task-id-0001'").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks WHERE id = 'custom-task-id-0001'").get()).toEqual({ n: 0 })
 
     // Flushing the outbox after transient error clears syncs the row to tls-sqld
     const syncedCount = await flushBrainSyncOutbox(flakyDispatch, Date.now() + 5_000)
     expect(syncedCount).toBe(1)
-    expect(turso.query("SELECT id, origin, assignee FROM tasks WHERE id = 'custom-task-id-0001'").get()).toEqual({
+    expect(db.query("SELECT id, origin, assignee FROM tasks WHERE id = 'custom-task-id-0001'").get()).toEqual({
       id: "custom-task-id-0001",
       origin: "jeremie",
       assignee: "handoff",

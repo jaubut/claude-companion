@@ -6,7 +6,7 @@ import { appendTurn, countLiveTasks, getTaskByDispatchId, listQueued } from "../
 import { getChannel, linkedNotes } from "../lib/orchestrator-channels"
 import { GENERAL_CHANNEL } from "../lib/orchestrator-db"
 import { pushToAll } from "../lib/push"
-import { tursoExec, tursoQuery } from "../lib/turso"
+import { sqldExec, sqldQuery } from "../lib/tls-sqld"
 import { broadcast } from "../state"
 import { BRAIN_THREAD, brainEnabled, isBrainInternalEvent } from "../lib/brain"
 import { traceForDispatch } from "../lib/brain-trace"
@@ -32,8 +32,8 @@ export function onDispatchPolled(fn: () => void): () => void {
 }
 
 export const dispatchWiring: DispatchWiring = createDispatchWiring({
-  query: tursoQuery,
-  exec: tursoExec,
+  query: sqldQuery,
+  exec: sqldExec,
   broadcast: (frame) => {
     if (frame.type === "orchestrator" && frame.turn && isBrainInternalEvent(frame.turn as Parameters<typeof isBrainInternalEvent>[0])) return
     broadcast(frame)

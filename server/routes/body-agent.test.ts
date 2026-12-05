@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 import type { BodyComponentDetail } from "../lib/body"
 import type { InvestigationRecord } from "../lib/body-investigate"
 import { agentFor, buildAgentPrompt, parseAgentBody } from "../lib/body-agent"
@@ -35,8 +35,8 @@ let prevAgentDeps: import("../wiring/body-agent").BodyAgentDeps
 
 // ── fake notes DB ───────────────────────────────────────────────────────────────
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -53,14 +53,14 @@ turso.exec(`
 `)
 let insertFails = false
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (insertFails && /^\s*INSERT OR IGNORE INTO tasks/i.test(sql)) throw new Error("turso down")
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  const res = turso.query(sql).run(...args)
+  if (insertFails && /^\s*INSERT OR IGNORE INTO tasks/i.test(sql)) throw new Error("sqld down")
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
-const tursoRows = () => turso.query("SELECT * FROM tasks").all() as Record<string, any>[]
-const activity = () => turso.query("SELECT * FROM agent_activity WHERE action = 'body:agent'").all() as Record<string, any>[]
+const dbRows = () => db.query("SELECT * FROM tasks").all() as Record<string, any>[]
+const activity = () => db.query("SELECT * FROM agent_activity WHERE action = 'body:agent'").all() as Record<string, any>[]
 
 let w: ReturnType<typeof makeWiring>
 
@@ -135,7 +135,7 @@ beforeAll(async () => {
     store: agentLib.createBodyAgentStore(sqlite),
     localHost: () => "zettlab",
     detail: async (id) => {
-      if (id.includes("turso-down")) throw new Error("turso down")
+      if (id.includes("sqld-down")) throw new Error("sqld down")
       return components.get(id) ?? null
     },
     investigation: (id) => investigations.get(id) ?? null,
@@ -156,8 +156,8 @@ afterAll(() => {
 
 beforeEach(() => {
   insertFails = false
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Companion Orchestrator', 'PRJ-OR1T', 'active')").run()
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Companion Orchestrator', 'PRJ-OR1T', 'active')").run()
 })
 
 // ── pure parts ───────────────────────────────────────────────────────────────
@@ -226,7 +226,7 @@ describe("POST /api/body/component/:id/agent", () => {
     const { taskId, dispatchTaskId } = r.body
     expect(r.body.approveUrl).toBeUndefined()
 
-    const rows = tursoRows()
+    const rows = dbRows()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       id: dispatchTaskId, dispatch_status: "queued", origin: "jeremie", dispatch_owner: null, requires_host: "zettlab", assignee: "agent:inbox-processor", note_id: "projects/dash",
@@ -242,10 +242,10 @@ describe("POST /api/body/component/:id/agent", () => {
     // One open run per component: a second tap names the open one.
     const again = await json(await start(id))
     expect(again).toMatchObject({ status: 409, body: { ok: false, error: "already_running", taskId, dispatchTaskId } })
-    expect(tursoRows()).toHaveLength(1)
+    expect(dbRows()).toHaveLength(1)
 
     // Once that run is finished, a new tap files a new one.
-    turso.query("UPDATE tasks SET dispatch_status = 'completed' WHERE id = ?").run(dispatchTaskId)
+    db.query("UPDATE tasks SET dispatch_status = 'completed' WHERE id = ?").run(dispatchTaskId)
     const third = await json(await start(id))
     expect(third.status).toBe(200)
     expect(third.body.dispatchTaskId).not.toBe(dispatchTaskId)
@@ -255,7 +255,7 @@ describe("POST /api/body/component/:id/agent", () => {
     const id = uid("zettlab:systemd-service:runner")
     component(id, "systemd-service", "dead")
     expect((await start(id)).status).toBe(200)
-    expect(tursoRows()[0]!.description).not.toMatch(/^dispatch-runner:/m)
+    expect(dbRows()[0]!.description).not.toMatch(/^dispatch-runner:/m)
   })
 
   test("a concurrent double tap files one row", async () => {
@@ -263,17 +263,17 @@ describe("POST /api/body/component/:id/agent", () => {
     component(id, "systemd-service", "dead")
     const [a, b] = await Promise.all([start(id), start(id)])
     expect([a.status, b.status].sort()).toEqual([200, 409])
-    expect(tursoRows()).toHaveLength(1)
+    expect(dbRows()).toHaveLength(1)
   })
 
   test("state ok: refused without an instruction, filed with one", async () => {
     const id = uid("zettlab:systemd-timer:t")
     component(id, "systemd-timer", "ok")
     expect(await json(await start(id))).toMatchObject({ status: 409, body: { error: "component_ok" } })
-    expect(tursoRows()).toHaveLength(0)
+    expect(dbRows()).toHaveLength(0)
     const r = await json(await start(id, "rotate the logs"))
     expect(r).toMatchObject({ status: 200, body: { ok: true, agent: "claude", host: "zettlab" } })
-    expect(tursoRows()[0]!.description).toContain("Instruction from Jeremie: rotate the logs")
+    expect(dbRows()[0]!.description).toContain("Instruction from Jeremie: rotate the logs")
     expect(JSON.parse(activity()[0]!.meta).instruction).toBe("rotate the logs")
   })
 
@@ -284,7 +284,7 @@ describe("POST /api/body/component/:id/agent", () => {
     const r = await json(await start(id))
     expect(r.status).toBe(200)
     expect(r.body).toMatchObject({ ok: true, host: "mac", agent: "claude", status: "queued" })
-    const rows = tursoRows()
+    const rows = dbRows()
     expect(rows).toEqual([expect.objectContaining({ id: r.body.dispatchTaskId, dispatch_status: "queued", origin: "jeremie", requires_host: "mac", dispatch_owner: null })])
     expect(rows[0]!.description).toContain(fixCwd)
     expect(activity()).toHaveLength(1)
@@ -295,7 +295,7 @@ describe("POST /api/body/component/:id/agent", () => {
 
   test("404 unknown component, 503 when notes DB is down", async () => {
     expect(await json(await start("zettlab:docker:nope"))).toMatchObject({ status: 404, body: { error: "no such component" } })
-    expect(await json(await start("zettlab:docker:turso-down"))).toMatchObject({ status: 503, body: { error: "turso_unreachable" } })
+    expect(await json(await start("zettlab:docker:sqld-down"))).toMatchObject({ status: 503, body: { error: "tls_sqld_unreachable" } })
   })
 
   test("a failed file leaves no stray #Body card and records nothing", async () => {
@@ -303,9 +303,24 @@ describe("POST /api/body/component/:id/agent", () => {
     component(id, "docker", "dead")
     insertFails = true
     const r = await json(await start(id))
-    expect(r).toMatchObject({ status: 503, body: { error: "turso_unreachable", host: "zettlab" } })
+    expect(r).toMatchObject({ status: 503, body: { error: "tls_sqld_unreachable", host: "zettlab" } })
     expect(chat.listTasks("body").filter((t) => t.prompt.includes(id) && t.status === "proposed")).toHaveLength(0)
-    expect(tursoRows()).toHaveLength(0)
+    expect(dbRows()).toHaveLength(0)
     expect(activity()).toHaveLength(0)
+  })
+
+  test("a peer's 503 code passes through verbatim — the legacy and current literals alike (fleet rollout window)", async () => {
+    const orch = await import("../wiring/orchestrator")
+    const spy = spyOn(orch, "fileProposal")
+    try {
+      for (const code of ["turso_unreachable", "tls_sqld_unreachable"]) {
+        const id = uid("mac:launchd:relay")
+        component(id, "launchd", "failing")
+        spy.mockResolvedValue({ ok: false, status: 503, error: code })
+        expect(await json(await start(id))).toMatchObject({ status: 503, body: { error: code, host: "mac" } })
+      }
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

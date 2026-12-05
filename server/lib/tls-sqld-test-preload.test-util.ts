@@ -2,19 +2,26 @@ import { Database } from "bun:sqlite"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { guardFetch, testDbUrl } from "./turso-test-guard.test-util"
+import { tlsSqldEnv } from "./tls-sqld"
+import { guardFetch, testDbUrl } from "./tls-sqld-test-guard.test-util"
 
 // bunfig.toml [test] preload: runs before any test file evaluates, for every file under --isolate. A throw
 // here fails the run with no test file loaded. Bypass ceiling: the wrap covers globalThis.fetch, the only
-// transport turso.ts uses (pinned by a test). Bun.fetch is read-only, so it can't be wrapped; it, node:https
+// transport tls-sqld.ts uses (pinned by a test). Bun.fetch is read-only, so it can't be wrapped; it, node:https
 // or a spawned curl would go around this, and CI holds no production credential.
 
-const { TURSO_TEST_URL: url, TURSO_TEST_AUTH_TOKEN: token, TURSO_TEST_REQUIRED: required } = process.env
+const url = tlsSqldEnv("testUrl")
+const token = tlsSqldEnv("testToken")
+const required = tlsSqldEnv("testRequired")
 if (url) testDbUrl(url)
-if (required && (!url || !token)) throw new Error("refused: TURSO_TEST_URL and TURSO_TEST_AUTH_TOKEN are missing; the PR that added the integration job has the commands that set them")
+if (required && (!url || !token)) throw new Error("refused: TLS_SQLD_TEST_URL and TLS_SQLD_TEST_AUTH_TOKEN (or the legacy TURSO_TEST_URL / TURSO_TEST_AUTH_TOKEN) are missing; the PR that added the integration job has the commands that set them")
 
-// Production's env never reaches a test or its children, and a set token keeps turso.ts off the agent token file.
-process.env.TURSO_AUTH_TOKEN = "test-token"
+// Production's env never reaches a test or its children, and a set token keeps tls-sqld.ts off the agent
+// token file. The new name is pinned and BOTH url names plus the legacy token name are deleted, so neither
+// an ambient production value nor the legacy fallback can leak into a test.
+process.env.TLS_SQLD_AUTH_TOKEN = "test-token"
+delete process.env.TURSO_AUTH_TOKEN
+delete process.env.TLS_SQLD_DATABASE_URL
 delete process.env.TURSO_DATABASE_URL
 globalThis.fetch = guardFetch(globalThis.fetch)
 

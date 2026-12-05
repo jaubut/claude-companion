@@ -29,7 +29,7 @@ import { approveProposal, filedStatus, rejectProposal } from "../wiring/proposal
 import { frontDoor } from "../wiring/front-door"
 import { withIdempotency } from "../lib/idempotency"
 import { bodySnapshot } from "../wiring/body"
-import { TursoUnreachable } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { type DispatchWiring, dispatchWiring } from "../wiring/dispatch"
 import { handleKeyCommand, isKeyCommand } from "../lib/secret-store"
 import { BODY_CHANNEL, type BodySnapshot, type BodyVitals, vitalsHeader } from "../lib/body"
@@ -43,15 +43,15 @@ import { checked, jsonObject } from "../lib/json-body"
 // (P1); approve files to the notes DB, cancel / requeue / unblock through the guarded
 // writes in lib/dispatch-tasks.ts, #Body vitals header (P2/P3). Contract:
 // docs/orchestrator-dispatch-api.md. Returns null for any other path. Notes DB (GCP tls-sqld)
-// failures → 503 {ok:false, error:"turso_unreachable"}.
+// failures → 503 {ok:false, error:TLS_SQLD_UNREACHABLE}.
 
 const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/
 const NOTE_ID_MAX = 300
 
 function unreachable(err: unknown): Response {
-  const what = err instanceof TursoUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
   companionLog(`[orchestrator] ${what}`)
-  return Response.json({ ok: false, error: "turso_unreachable" }, { status: 503 })
+  return Response.json({ ok: false, error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }
 
 // Resolve a channel id from a request (query param or body field), defaulting to

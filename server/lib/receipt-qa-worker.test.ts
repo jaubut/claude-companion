@@ -306,7 +306,7 @@ test("Jev pass: HTTP error → to_review / jev_unavailable; a missing key too", 
 test("Jev pass: duplicate check down → retried with backoff, then reviewed", async () => {
   sonnetText = null
   seed()
-  workerDeps.dupQuery = async () => { throw new Error("turso down") }
+  workerDeps.dupQuery = async () => { throw new Error("sqld down") }
   await drainReceiptQa()
   let row = getQaRow(ID)!
   expect(row).toMatchObject({ status: "queued", attempts: 1 })

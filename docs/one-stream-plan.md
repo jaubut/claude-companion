@@ -16,7 +16,7 @@ Line numbers are for `main` at 07b190c (claude-companion) and claude-config `mai
 
 `tasks.origin` defaults to `'unknown'` (NOT NULL). The notes DB trigger `tasks_queue_guard_ins` aborts any INSERT with `dispatch_status='queued'` when origin ∉ {jeremie, system, client} and the row has no `release` stamp. That has two consequences:
 
-1. Companion's `fileTask` (`server/lib/dispatch-tasks.ts:400-405`) inserts `queued` and sets no origin. Every headless approve and every `POST /dispatch` is refused by the trigger, which the route reports as a 503 `turso_unreachable`. In the last 30 days no Companion-filed row (`Filed from Companion` in the description) is in `queued` or `pending`: 9 are cancelled and 10 completed, all `origin='unknown'`.
+1. Companion's `fileTask` (`server/lib/dispatch-tasks.ts:400-405`) inserts `queued` and sets no origin. Every headless approve and every `POST /dispatch` is refused by the trigger, which the route reports as a 503 `tls_sqld_unreachable`. In the last 30 days no Companion-filed row (`Filed from Companion` in the description) is in `queued` or `pending`: 9 are cancelled and 10 completed, all `origin='unknown'`.
 2. `claimLive` (`server/lib/dispatch-live.ts:19-28`) inserts `running` directly. The trigger only checks `queued`, so a live run is the one Companion path that still starts work, and it skips the release stamp entirely.
 
 So "approve files a tasks row and nothing else" means: Companion files the row as **`pending`**, and the dashboard `/tasks` stamp releases it to `queued`. Companion never writes `queued` or `running`. The phone shows the row as `pending-approval`, with a deep link to the dashboard.

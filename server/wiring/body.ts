@@ -7,14 +7,14 @@ import { companionLog } from "../lib/log"
 import { type Turn, appendTurn } from "../lib/orchestrator-chat"
 import { type Channel, ensureChannel } from "../lib/orchestrator-channels"
 import { pushToAll } from "../lib/push"
-import { tursoQuery } from "../lib/turso"
+import { sqldQuery } from "../lib/tls-sqld"
 import { broadcast } from "../state"
 
 // Body monitor wiring: the live 30 s snapshot (route + brain share it) and the
 // alert sink — Body-channel turn, `body_alert` WS frame, gated APNs push.
 
-export const bodySnapshot: BodySnapshot = createBodySnapshot(tursoQuery)
-export const tokensSnapshot: TokensSnapshot = createTokensSnapshot(tursoQuery)
+export const bodySnapshot: BodySnapshot = createBodySnapshot(sqldQuery)
+export const tokensSnapshot: TokensSnapshot = createTokensSnapshot(sqldQuery)
 
 export interface BodyAlertSinkDeps {
   appendTurn: (text: string) => Turn

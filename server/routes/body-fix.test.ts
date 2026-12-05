@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 
 // Mac body fixes in the one work stream (docs/one-stream-plan.md, Q1): approving
 // a Mac card files ONE `pending` notes DB row tagged requires_host=mac, so only the
@@ -26,7 +26,7 @@ let channels: typeof import("../lib/orchestrator-channels")
 let store: import("../lib/body-fix").BodyFixStore
 let sqlite: typeof import("../lib/orchestrator-db")["db"]
 
-const turso = new Database(":memory:")
+const db = new Database(":memory:")
 const TASKS = (extra: string) => `
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -35,7 +35,7 @@ const TASKS = (extra: string) => `
     dispatch_status TEXT, dispatch_run_id TEXT, dispatch_started_at TEXT, dispatch_completed_at TEXT,
     dispatch_blocker TEXT, dispatch_owner TEXT, dispatch_result_ref TEXT, dispatch_pr_url TEXT${extra}
   );`
-turso.exec(`
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE agent_activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT NOT NULL, action TEXT NOT NULL, target_kind TEXT,
@@ -43,12 +43,12 @@ turso.exec(`
   );
 `)
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  const res = turso.query(sql).run(...args)
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
-const rows = () => turso.query("SELECT * FROM tasks").all() as Record<string, any>[]
+const rows = () => db.query("SELECT * FROM tasks").all() as Record<string, any>[]
 
 let fetched = 0
 const realFetch = globalThis.fetch
@@ -106,15 +106,15 @@ afterAll(() => {
   else process.env.HOME = savedHome
 })
 
-function resetTurso(withHostColumn: boolean, withOriginColumn = false) {
-  turso.exec("DROP TABLE IF EXISTS tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.exec(TASKS((withHostColumn ? ", requires_host TEXT NOT NULL DEFAULT 'any'" : "") + (withOriginColumn ? ", origin TEXT" : "")))
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Companion Orchestrator', 'PRJ-OR1T', 'active')").run()
+function resetDb(withHostColumn: boolean, withOriginColumn = false) {
+  db.exec("DROP TABLE IF EXISTS tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.exec(TASKS((withHostColumn ? ", requires_host TEXT NOT NULL DEFAULT 'any'" : "") + (withOriginColumn ? ", origin TEXT" : "")))
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Companion Orchestrator', 'PRJ-OR1T', 'active')").run()
 }
 
 beforeEach(() => {
   fetched = 0
-  resetTurso(true)
+  resetDb(true)
 })
 
 describe("approving a Mac body fix", () => {
@@ -136,7 +136,7 @@ describe("approving a Mac body fix", () => {
   })
 
   test("before the requires_host column exists (slice G): still one pending row, the tag is skipped", async () => {
-    resetTurso(false)
+    resetDb(false)
     const r = await approve(card("mac").taskId)
     expect(r.status).toBe(200)
     expect(rows()).toHaveLength(1)
@@ -145,7 +145,7 @@ describe("approving a Mac body fix", () => {
   })
 
   test("with the origin column, the tap is the approval: ONE queued row, origin jeremie", async () => {
-    resetTurso(true, true)
+    resetDb(true, true)
     const r = await approve(card("mac").taskId)
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ ok: true, status: "queued" })

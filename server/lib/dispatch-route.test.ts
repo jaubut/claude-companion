@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
 import { beforeEach, describe, expect, test } from "bun:test"
 import { type WriteCtx, routeTask } from "./dispatch-tasks"
-import type { ExecFn, Row, SqlArg } from "./turso"
+import type { ExecFn, Row, SqlArg } from "./tls-sqld"
 
 // routeTask (Opus `route` action) against real SQLite: the guard is the SQL, so
 // the compare-and-set and the marker prefix are exercised as on libSQL.

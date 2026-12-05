@@ -24,8 +24,8 @@ import { type WorkSeams, createResolverWork } from "../lib/resolver-work"
 import type { SourceItem, TriageAction, TriageOption } from "../lib/triage"
 import type { ExecOutcome } from "../lib/triage-engine"
 import type { GhFn } from "../lib/triage-pr"
-import { tursoQuery } from "../lib/turso"
-import type { QueryFn } from "../lib/turso"
+import { sqldQuery } from "../lib/tls-sqld"
+import type { QueryFn } from "../lib/tls-sqld"
 import { bodyReportApplier, investigationStore } from "./body-investigate"
 import { proposalHandedOff } from "./brain"
 import { orchEmit } from "./orchestrator"
@@ -187,7 +187,7 @@ export function liveSeams(o: LiveResolverOpts): WorkSeams {
       runReadonlyClaude(prompt, resolverSpec(model, ctx.readableDirs), { timeoutMs, cwd: ctx.repo ?? readonlyCwd() }),
     async investigate(src, model, timeoutMs) {
       if (src.ref.source !== "body") return { ok: false, error: "not a body item" }
-      const detail = await buildComponentDetail(tursoQuery, src.ref.componentId).catch(() => null)
+      const detail = await buildComponentDetail(sqldQuery, src.ref.componentId).catch(() => null)
       if (!detail) return { ok: false, error: "component record unavailable (notes DB)" }
       const paths = knownPaths(detail.component)
       bodyPaths.set(src.ref.componentId, { state: detail.vitals?.state ?? "unknown", cwd: paths.repo ?? paths.cwd, repo: !!paths.repo })

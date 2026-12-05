@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs"
 import { agentProfilesDir } from "./agents-home"
 import { dashboardBase } from "./dashboard-client"
 import type { Task, TaskStatus } from "./orchestrator-chat"
-import type { ExecFn, QueryFn, Row, SqlArg } from "./turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "./tls-sqld"
 
 // Notes DB `tasks` as the one work queue (orchestrator-one-queue). P1 = read path:
 // the dispatch task model, the shared task DTO (local + notes DB), and the named
@@ -202,7 +202,7 @@ export function toTaskDto(t: Task): TaskDto {
 
 // ── reads ────────────────────────────────────────────────────────────────────
 
-/** Which optional columns exist. Throws TursoUnreachable like any query. */
+/** Which optional columns exist. Throws TlsSqldUnreachable like any query. */
 export async function detectColumns(query: QueryFn): Promise<DispatchColumns> {
   const rows = await query("SELECT name FROM pragma_table_info('tasks')", [])
   const names = new Set(rows.map((r) => String(r.name)))

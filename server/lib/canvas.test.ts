@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import type { Activity } from "./activity"
 import { type CanvasNode, PROMPT_MAX, contextPrompt, createCanvasStore, oneLine, sessionStatuses } from "./canvas"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 import type { Session } from "./sessions"
 import type { WaitingKind } from "./waiting"
 

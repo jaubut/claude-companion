@@ -1,6 +1,6 @@
 import { type ShepherdState, type TaskStage, listPrLedger, stageFields } from "./dispatch-stage"
 import { type DispatchColumns, type DispatchTask, approveUrl, listDispatchTasks } from "./dispatch-tasks"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // One pipeline list (one work stream, docs/one-stream-plan.md slice D): every
 // agent task, open or touched in the last 7 days, as ONE state. Read-only; the
@@ -55,7 +55,7 @@ export function pipelineItem(t: DispatchTask, ledger: Row[], now: number): Pipel
   }
 }
 
-/** The list, newest first: two notes DB reads (tasks, then the PR ledger). Throws TursoUnreachable like any query. */
+/** The list, newest first: two notes DB reads (tasks, then the PR ledger). Throws TlsSqldUnreachable like any query. */
 export async function listPipeline(query: QueryFn, cols: DispatchColumns, now: number): Promise<PipelineItem[]> {
   const tasks = await listDispatchTasks(query, cols)
   const ledger = await listPrLedger(query, tasks)

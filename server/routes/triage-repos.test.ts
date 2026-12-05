@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 import type { GhFn } from "../lib/triage-pr"
 
 // Repo cards, route level (needs-you-repo-yes-no, 2026-10-15; moved out of
@@ -37,8 +37,8 @@ let channelId: string
 
 // ── fake notes DB ───────────────────────────────────────────────────────────────
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -53,8 +53,8 @@ turso.exec(`
   );
 `)
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  const res = turso.query(sql).run(...args)
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
@@ -63,7 +63,7 @@ let seq = 0
 const hex = () => (++seq).toString(16).padStart(32, "e")
 function turTask(status: string, blocker: string | null, over: Record<string, unknown> = {}): string {
   const id = hex()
-  turso.query(
+  db.query(
     "INSERT INTO tasks (id, note_id, text, description, assignee, dispatch_status, dispatch_blocker, dispatch_pr_url, done) VALUES (?, 'projects/dash', ?, 'Original brief', 'agent:builder', ?, ?, ?, ?)",
   ).run(id, String(over.text ?? `Task ${id.slice(-4)}`), status, blocker, (over.pr as string) ?? null, Number(over.done ?? 0))
   return id
@@ -140,8 +140,8 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Dashboard', 'PRJ-WCLS', 'active')").run()
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Dashboard', 'PRJ-WCLS', 'active')").run()
   sqlite.query("UPDATE orchestrator_tasks SET status = 'rejected' WHERE thread_id = ? AND status = 'proposed'").run(channelId)
   ghCalls.length = 0
   frames.length = 0
@@ -160,7 +160,7 @@ describe("repo cards: Yes / No (needs-you-repo-yes-no, 2026-10-15)", () => {
   }
 
   function park(id: string, url: string, reason: string) {
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
       .run(id, JSON.stringify({ reason, repo: "yes-dash", url }))
   }
 
@@ -199,16 +199,16 @@ describe("repo cards: Yes / No (needs-you-repo-yes-no, 2026-10-15)", () => {
     expect(r.status).toBe(202)
     expect(r.json).toMatchObject({ ok: true, repo: "yes-dash", result: "running", skipped: [{ id: "pr:jaubut/yes-dash#22", reason: "held" }] })
     await harness.runner.idle()
-    const rows = turso.query("SELECT agent_slug, target_kind, target_id, meta FROM agent_activity WHERE action = 'pr:unpark'").all() as Record<string, string>[]
+    const rows = db.query("SELECT agent_slug, target_kind, target_id, meta FROM agent_activity WHERE action = 'pr:unpark'").all() as Record<string, string>[]
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ target_kind: "task", target_id: t21 })
     expect(JSON.parse(rows[0]!.meta!)).toMatchObject({ url: u21, by: "manual", via: "companion-repo-yes" })
-    expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE target_id = ? AND action = 'pr:unpark'").get(t22)).toEqual({ n: 0 })
-    expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:approved-merge'").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE target_id = ? AND action = 'pr:unpark'").get(t22)).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:approved-merge'").get()).toEqual({ n: 0 })
     expect(ghCalls.some((c) => c[1] === "merge")).toBe(false)
     const replay = await repoPost("yes-dash", "yes", { version: dash.version, members }, "repo-yes-1")
     expect(replay).toMatchObject({ status: 200, replayed: "true", json: { ok: true, result: "replay", runId: r.json.runId, run: { status: "done" } } })
-    expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:unpark'").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:unpark'").get()).toEqual({ n: 1 })
     const after = (await get() as any).repos.find((c: any) => c.repo === "yes-dash")
     expect(after.run).toMatchObject({ id: r.json.runId, decision: "yes", status: "done", results: [{ id: "pr:jaubut/yes-dash#21", result: "handed_back" }] })
     // The shared fixture (iOS decode test): a real frame with a repo card that carries a finished run.

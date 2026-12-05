@@ -73,7 +73,7 @@ export {
 export function scrubAgentEnv(baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv }
   for (const key of Object.keys(env)) {
-    if (/^COMPANION_(AUTH_|PEER_|TOKEN)|^COMPANION_.*(TOKEN|SECRET|KEY)|^(TURSO|LIBSQL|PHASE)_|^(DATABASE_URL|BROKER_TOKEN|GITHUB_WEBHOOK_SECRET|OP_SERVICE_ACCOUNT_TOKEN)$/i.test(key)) delete env[key]
+    if (/^COMPANION_(AUTH_|PEER_|TOKEN)|^COMPANION_.*(TOKEN|SECRET|KEY)|^(TURSO|TLS_SQLD|LIBSQL|PHASE)_|^(DATABASE_URL|BROKER_TOKEN|GITHUB_WEBHOOK_SECRET|OP_SERVICE_ACCOUNT_TOKEN)$/i.test(key)) delete env[key]
   }
   env.CLAUDE_NO_AGENT_ENV = "1"
   return env

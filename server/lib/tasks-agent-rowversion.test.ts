@@ -7,7 +7,7 @@ import { ROW_COLUMNS, type RowRaw, readTask, rowGuard, rowVersion } from "./task
 import { parseAssignRules } from "./tasks-agent-rules"
 import { createTasksAgentStore } from "./tasks-agent-store"
 import { testDb, txOver } from "./tasks-agent-testdb.test-util"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 
 // The class guard: every Tasks-agent write is pinned to the WHOLE row it decided on. For each write path and each
 // tracked field, an edit of that field (before the write reads the row, or between that read and the commit) must

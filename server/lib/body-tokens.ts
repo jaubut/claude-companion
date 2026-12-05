@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { BODY_CACHE_TTL_MS } from "./body"
 import { addDays, localDay as zonedDay } from "./my-tasks"
 import { PRICING_AS_OF, unpricedRowSql, usdRowSql } from "./model-prices"
-import type { QueryFn, Row, SqlArg } from "./turso"
+import type { QueryFn, Row, SqlArg } from "./tls-sqld"
 
 // Fleet token view (GET /api/body/tokens). The token-burn collector (claude-config
 // tools/body/, every 5 min per host) upserts daily rollups into the notes DB; this

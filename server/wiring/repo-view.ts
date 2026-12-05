@@ -7,6 +7,7 @@ import type { TriageItem } from "../lib/triage"
 import { type GhFn, realGh } from "../lib/triage-pr"
 import { prSources, queryPrRows } from "../lib/triage-sources"
 import { type RepoEntry, githubName, isDir, repoEntriesSafe } from "../lib/live-repo"
+import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 import { HOST_INFO } from "../state"
 import { type DispatchWiring, dispatchWiring } from "./dispatch"
 import { fileProposal } from "./orchestrator"
@@ -173,8 +174,8 @@ export function createRepoView(deps: RepoViewDeps): RepoView {
         if (open) return { status: 200, body: { ok: true, repo: r.name, result: "existing", agent: open } }
         noteId = await noteOf(r)
       } catch (e) {
-        companionLog(`[repo-view] turso: ${(e as Error)?.message ?? e}`)
-        return fail(503, "turso_unreachable")
+        companionLog(`[repo-view] tls-sqld: ${(e as Error)?.message ?? e}`)
+        return fail(503, TLS_SQLD_UNREACHABLE)
       }
       // Fresh from GitHub: the brief names exactly what is blocked now.
       const prs = await prsOf(r, true)

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { join } from "node:path"
-import { type Obj, PROD_READ, keepObjects, parseTable, readTest, subsetSql, syncPlan, testDbExec } from "./turso-test-schema"
-import { TEST_HOST } from "../server/lib/turso-test-guard.test-util"
+import { type Obj, PROD_READ, keepObjects, parseTable, readTest, subsetSql, syncPlan, testDbExec } from "./tls-sqld-test-schema"
+import { TEST_HOST } from "../server/lib/tls-sqld-test-guard.test-util"
 
 const obj = (type: string, name: string, tbl: string, sql: string): Obj => ({ type, name, tbl, sql })
 const T = obj("table", "t", "t", "CREATE TABLE t (a)")
@@ -69,10 +69,12 @@ test("subsetSql: canvas_room_secret stays out of the public repo, the columns ar
 
 describe("the write path", () => {
   const realFetch = globalThis.fetch
-  const savedEnv = { url: process.env.TURSO_DATABASE_URL, token: process.env.TURSO_AUTH_TOKEN }
+  const ENV_KEYS = ["TLS_SQLD_DATABASE_URL", "TURSO_DATABASE_URL", "TLS_SQLD_AUTH_TOKEN", "TURSO_AUTH_TOKEN"] as const
+  const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
   afterEach(() => {
     globalThis.fetch = realFetch
-    for (const [k, v] of [["TURSO_DATABASE_URL", savedEnv.url], ["TURSO_AUTH_TOKEN", savedEnv.token]] as const) {
+    for (const k of ENV_KEYS) {
+      const v = savedEnv[k]
       if (v === undefined) delete process.env[k]
       else process.env[k] = v
     }
@@ -101,8 +103,27 @@ describe("the write path", () => {
     expect(seen).toEqual([`https://${TEST_HOST}/v2/pipeline Bearer tok`, `https://${TEST_HOST}/v2/pipeline Bearer tok`])
   })
 
+  test("an ambient NEW-name production URL is overwritten too — the H3 shadow can't redirect the sync (H3)", async () => {
+    const seen: string[] = []
+    globalThis.fetch = (async (u: string, init: RequestInit) => {
+      seen.push(`${u} ${new Headers(init.headers).get("authorization")}`)
+      return new Response(JSON.stringify({ results: [{ type: "ok", response: { result: { cols: [], rows: [] } } }] }))
+    }) as unknown as typeof fetch
+    // Post-migration shell: the new names are ambient and point at production. The redirect writes the
+    // new names (a legacy-name write would lose to the fallback) and deletes the legacy ones.
+    process.env.TLS_SQLD_DATABASE_URL = "https://tls-sqld-1016439101738.northamerica-northeast1.run.app"
+    process.env.TLS_SQLD_AUTH_TOKEN = "ambient-production-token"
+    process.env.TURSO_DATABASE_URL = "https://tls-dashboard-jaubut.aws-us-east-1.turso.io"
+    expect(await readTest(testDbExec(`libsql://${TEST_HOST}`, "tok"))).toEqual([])
+    expect(seen).toEqual([`https://${TEST_HOST}/v2/pipeline Bearer tok`])
+    // …and the ambient values come back afterwards, exactly as they were.
+    expect(process.env.TLS_SQLD_DATABASE_URL).toBe("https://tls-sqld-1016439101738.northamerica-northeast1.run.app")
+    expect(process.env.TLS_SQLD_AUTH_TOKEN).toBe("ambient-production-token")
+    expect(process.env.TURSO_DATABASE_URL).toBe("https://tls-dashboard-jaubut.aws-us-east-1.turso.io")
+  })
+
   test("production appears once in the script, as the fixed read; it can't take a second statement", async () => {
-    const src = await Bun.file(join(import.meta.dir, "turso-test-schema.ts")).text()
+    const src = await Bun.file(join(import.meta.dir, "tls-sqld-test-schema.ts")).text()
     expect(PROD_READ).toBe("SELECT type,name,tbl_name,sql FROM sqlite_master")
     expect(src.match(/\bPROD_URL\b/g)).toHaveLength(2)
     expect(src.match(/tls-sqld-1016439101738\.northamerica-northeast1\.run\.app/g)).toHaveLength(1)

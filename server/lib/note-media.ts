@@ -3,7 +3,7 @@ import type { ReferencedNote } from "./canvas"
 import { fetchNoteImage } from "./dashboard-client"
 import { isMediaId, mediaPath, storeImageFile } from "./media"
 import { sentFilePath } from "./sent-files"
-import type { QueryFn } from "./turso"
+import type { QueryFn } from "./tls-sqld"
 import { deviceTranscript, transcriptOf, VOICE_HINT } from "./voice-memo"
 
 // Rich notes as context (PRJ-FL49 Phase 2): a linked note's attachments, resolved at read time

@@ -33,7 +33,7 @@ import { tasksAgent, tasksChat } from "./wiring/tasks-agent"
 import { createCanvasRoute } from "./routes/canvas"
 import { handleCanvasEventLogRoute, matchLaneWsPath, WS_LANES_PREFIX } from "./routes/canvas-event-log"
 import { handleDesignStateRoute } from "./routes/design-state"
-import { tursoQuery } from "./lib/turso"
+import { sqldQuery } from "./lib/tls-sqld"
 import { canvasPickNotify, canvasSend, canvasStatus, canvasStore, referencesFor, setCanvasDeliver } from "./wiring/canvas"
 import { startDesignStateWatcher, syncDesignStateFromCanvasPick } from "./wiring/design-state"
 import { keyCommandGate, originLabel, recordPeer } from "./lib/vault-guard"
@@ -77,7 +77,7 @@ const handleCanvasRoute = createCanvasRoute({
   references: referencesFor,
   pickNotify: canvasPickNotify,
   onPick: (node) => { void syncDesignStateFromCanvasPick(node) },
-  query: tursoQuery,
+  query: sqldQuery,
 })
 
 export function createCompanionServer(port: number) {

@@ -23,7 +23,7 @@ import { investigationDigestFor } from "./body-investigate"
 import {
   DEFAULT_AGENT, type ProjectRef, type RequiresHost, type WriteCtx, agentAllowlist, fileTask, getDispatchTask, getNote, newDispatchId, resolveAgent, toTaskDto,
 } from "../lib/dispatch-tasks"
-import { TursoUnreachable } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { type DispatchWiring, dispatchWiring } from "./dispatch"
 
 // Orchestrator wiring (PRJ-OR1T): emit helpers, filing a proposal to the one
@@ -134,9 +134,9 @@ export async function fileProposal(
       requiresHost: opts.requiresHost ?? null,
     })).status === "queued"
   } catch (err) {
-    const what = err instanceof TursoUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+    const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
     companionLog(`[orchestrator] file [${task.taskId}] failed: ${what}`)
-    return { ok: false, status: 503, error: "turso_unreachable" }
+    return { ok: false, status: 503, error: TLS_SQLD_UNREACHABLE }
   }
   if (!markFiled(task.taskId, { noteId, agent })) return fileProposalReplay(task.taskId, queued)
   emitTask(task.taskId)

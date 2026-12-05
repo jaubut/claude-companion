@@ -7,7 +7,7 @@ import { toolsDir } from "../lib/live-repo"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
 import { writeStubTools } from "../lib/merge-gate.test-util"
 import { type GhFn, GhUnreachable, mergePr } from "../lib/triage-pr"
-import type { ExecFn, Row } from "../lib/turso"
+import type { ExecFn, Row } from "../lib/tls-sqld"
 
 // The acceptance matrix: bin/pr-merge and the Companion tap call one gate, loaded by the real loader. gh is faked at
 // the process boundary, notes DB is a real sqlite with the prod columns. It runs on stub tools (CI has no
@@ -24,7 +24,7 @@ const TASK = "abcd1234-0000"
 
 interface PrShape { files?: Array<string | [string, string]>; labels?: string[]; head?: string; draft?: boolean; state?: string; mergeable?: string; mergeState?: string; afterMerge?: { mergeable: string; head: string } | null; moved?: string; retarget?: "during-gate" | "after-gate" | "blind"; leaves?: boolean }
 
-function world(shape: PrShape, origin: string | null = "jeremie", opts: { tursoDown?: boolean; ghThrows?: boolean } = {}) {
+function world(shape: PrShape, origin: string | null = "jeremie", opts: { dbDown?: boolean; ghThrows?: boolean } = {}) {
   const db = new Database(":memory:")
   db.exec(`
     CREATE TABLE tasks (id TEXT PRIMARY KEY, origin TEXT, assignee TEXT, done INTEGER DEFAULT 0, dispatch_status TEXT, dispatch_pr_url TEXT, updated_at TEXT DEFAULT (datetime('now')));
@@ -35,7 +35,7 @@ function world(shape: PrShape, origin: string | null = "jeremie", opts: { tursoD
   db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:review', 'pr', ?, ?)")
     .run(URL, JSON.stringify({ url: URL, sha: shape.head ?? SHA, verdict: "APPROVE", tag: "claude+gemini", summary: "two lanes agree", trigger: "re-review" }))
   const exec: ExecFn = async (sql, args) => {
-    if (opts.tursoDown) throw new Error("down")
+    if (opts.dbDown) throw new Error("down")
     return /^\s*SELECT/i.test(sql) ? { rows: db.query(sql).all(...args) as Row[], affected: 0 } : { rows: [], affected: db.query(sql).run(...args).changes }
   }
   const files = (shape.files ?? ["server/lib/feed.ts"]).map((f) => (typeof f === "string" ? [f, ""] as const : f))
@@ -155,7 +155,7 @@ function matrix(toolsFor: () => string): void {
         expect(merges(w)).toHaveLength(0)
       })
       test("fail-closed: Notes DB down inside the gate", async () => {
-        const w = world({}, "jeremie", { tursoDown: true })
+        const w = world({}, "jeremie", { dbDown: true })
         expect(await run(w, gate)).toMatchObject({ status: 409, error: "gate_unavailable" })
         expect(merges(w)).toHaveLength(0)
       })

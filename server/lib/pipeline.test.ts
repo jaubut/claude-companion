@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { fromRow } from "./dispatch-tasks"
 import { NEEDS_HUMAN } from "./triage-sources"
 import { type PipelineState, pipelineItem, pipelineState } from "./pipeline"
-import type { Row } from "./turso"
+import type { Row } from "./tls-sqld"
 
 // One-stream slice D: every tasks-row fixture through the one state mapper.
 

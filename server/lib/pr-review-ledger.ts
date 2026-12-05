@@ -1,4 +1,4 @@
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 
 // The brain PR gates' read side of the pr-flow ledger (notes DB `agent_activity`):
 // weft pr-flow (`pr:flow-round`), the shepherd (`pr:review`, parks/holds) and

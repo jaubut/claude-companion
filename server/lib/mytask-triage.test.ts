@@ -3,7 +3,7 @@ import type { TaskRow } from "./my-tasks"
 import { BATCH_MIN, createMyTaskTriage, overdueItems } from "./mytask-triage"
 import { allowedActions, fallbackPhrase, heuristicSeverity, withAskOpus, type TriageItem } from "./triage"
 import { routable } from "./resolver"
-import type { ExecFn, QueryFn, Row, SqlArg } from "./turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "./tls-sqld"
 
 const TODAY = "2026-10-06"
 const NOW = Date.parse("2026-10-06T15:00:00Z")

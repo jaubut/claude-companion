@@ -3,7 +3,7 @@ import { companionLog } from "../lib/log"
 import { rowId, upsertRow } from "../lib/brain-trace"
 import { getNote } from "../lib/dispatch-tasks"
 import { addTodo } from "../lib/my-tasks"
-import { TursoUnreachable } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { type DispatchWiring, dispatchWiring } from "./dispatch"
 import { emitTrace } from "./brain"
 
@@ -19,7 +19,7 @@ export async function addBrainTodo(p: TodoInput, dispatch: DispatchWiring = disp
     const byRef = /^[A-Z]{3}-[A-Z0-9]{4}$/.test(p.noteId) ? (await dispatch.query("SELECT id FROM notes WHERE ref_code = ?", [p.noteId]))[0]?.id : null
     note = await getNote(dispatch.query, byRef ? String(byRef) : p.noteId)
   } catch {
-    return { status: 503, body: { ok: false, error: "turso_unreachable" } }
+    return { status: 503, body: { ok: false, error: TLS_SQLD_UNREACHABLE } }
   }
   if (!note) return { status: 404, body: { ok: false, error: "no such note" } }
   // Stable per (turn, text): a retried call adds the to-do once.
@@ -33,7 +33,7 @@ export async function addBrainTodo(p: TodoInput, dispatch: DispatchWiring = disp
     if (row) emitTrace([row])
     return { status: 200, body: { ok: true, taskId: id, replay: !inserted } }
   } catch (err) {
-    companionLog(`[brain] todo failed: ${err instanceof TursoUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
-    return { status: 503, body: { ok: false, error: "turso_unreachable" } }
+    companionLog(`[brain] todo failed: ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+    return { status: 503, body: { ok: false, error: TLS_SQLD_UNREACHABLE } }
   }
 }

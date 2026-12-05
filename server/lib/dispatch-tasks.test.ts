@@ -22,7 +22,7 @@ import {
 } from "./dispatch-tasks"
 import type { Task } from "./orchestrator-chat"
 import { ANSWER_TEXT_MAX } from "./triage"
-import type { ExecFn, QueryFn, Row, SqlArg } from "./turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "./tls-sqld"
 
 // Pure mapping + the read queries against a fake QueryFn (no network).
 

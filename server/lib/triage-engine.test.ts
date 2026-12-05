@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { type SourceItem, type TriageOption, expiredDigest } from "./triage"
 import { CARD_TTL_MS, type ExecOutcome, HOUR_MS, createTriageEngine } from "./triage-engine"
 import { FALLBACK_RETRY_MS, createTriageStore } from "./triage-store"
-import { TursoUnreachable } from "./turso"
+import { TlsSqldUnreachable } from "./tls-sqld"
 
 // The triage loop over fakes: phrase once per (id, version), cache
 // invalidation, fallback, frame once per change, ordering, snooze, choose
@@ -197,8 +197,8 @@ describe("choose", () => {
 
   test("503 when notes DB is unreachable; executor errors keep their status", async () => {
     const e = await ready()
-    currentThrows = new TursoUnreachable("timeout")
-    expect(await e.choose({ id: "task:t1", optionId: "a" })).toMatchObject({ status: 503, body: { error: "turso_unreachable" } })
+    currentThrows = new TlsSqldUnreachable("timeout")
+    expect(await e.choose({ id: "task:t1", optionId: "a" })).toMatchObject({ status: 503, body: { error: "tls_sqld_unreachable" } })
     currentThrows = null
     execOut = { kind: "error", status: 503, error: "gh_unreachable" }
     expect(await e.choose({ id: "task:t1", optionId: "a" })).toMatchObject({ status: 503, body: { error: "gh_unreachable" } })
@@ -327,7 +327,7 @@ describe("card TTL (2026-10-14)", () => {
       collect: async () => sources, phrase: async () => null, current: async (s) => s,
       execute: async () => execOut, store, broadcast: () => {}, now: () => clock,
       expire: async (src, idle) => {
-        if (src.refId === "p-old" && failOnce) { failOnce = false; throw new Error("turso down") }
+        if (src.refId === "p-old" && failOnce) { failOnce = false; throw new Error("sqld down") }
         logged.push({ id: src.refId, days: Math.floor(idle / day) })
       },
     })

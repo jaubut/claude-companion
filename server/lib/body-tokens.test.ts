@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 import { PRICING_AS_OF } from "./model-prices"
 import { buildTokens, createTokensSnapshot, liveSessionNames, localDay, parseRange, rangeSince } from "./body-tokens"
 

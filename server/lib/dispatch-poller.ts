@@ -19,7 +19,7 @@ import { listPrLedger, stageFields } from "./dispatch-stage"
 import { localDay } from "./my-tasks"
 import type { Channel } from "./orchestrator-channels"
 import type { Turn, TurnCard } from "./orchestrator-chat"
-import { type ExecFn, type QueryFn, type Row, TursoUnreachable } from "./turso"
+import { type ExecFn, type QueryFn, type Row, TlsSqldUnreachable } from "./tls-sqld"
 
 // Notes DB dispatch poller core (orchestrator-one-queue P1). Status flows from the
 // record: every 20 s (or on a /hooks/dispatch-event nudge) read the agent
@@ -46,7 +46,7 @@ export interface Mirror {
 
 export interface DispatchWiringDeps {
   query: QueryFn
-  /** Guarded writes (P2). Absent → every write fails as turso_unreachable (GCP tls-sqld). */
+  /** Guarded writes (P2). Absent → every write fails as tls_sqld_unreachable (GCP tls-sqld). */
   exec?: ExecFn
   broadcast: (frame: Record<string, unknown>) => void
   appendTurn: (text: string, taskId: string | null, channelId: string, card?: TurnCard) => Turn
@@ -84,7 +84,7 @@ const zero = (): DispatchCounts => ({ queued: 0, running: 0, blocked: 0, pr: 0, 
 const DIGEST_MAX = 800
 const DIGEST_BLOCKED = 5
 
-const noExec: ExecFn = async () => { throw new TursoUnreachable("no writer configured") }
+const noExec: ExecFn = async () => { throw new TlsSqldUnreachable("no writer configured") }
 
 /**
  * The brain's dispatch context (P2/P3): counts, then the top blocked tasks with

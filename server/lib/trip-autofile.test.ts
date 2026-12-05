@@ -5,7 +5,7 @@ import type { ClassifyInput, ClassifyResult } from "./trip-classify"
 import { readBandCounts, readTrip } from "./trip-dashboard"
 import { createTripService } from "./trip-service"
 import { createTripStore } from "./trip-store"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // The background auto-file sweep against a real sqlite `trip_entries` (notes DB's
 // shape) and a real companion.db store; the dashboard PATCH is a fake that
@@ -20,17 +20,17 @@ interface Reply { status: number; json: Record<string, unknown> | null }
 
 function rig(opts: { approvalColumn?: boolean; echo?: boolean } = {}) {
   let clock = Date.parse("2026-10-15T12:00:00Z")
-  const turso = new Database(":memory:")
-  turso.exec(`CREATE TABLE trip_entries (
+  const db = new Database(":memory:")
+  db.exec(`CREATE TABLE trip_entries (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, start_lat REAL, start_lon REAL, end_lat REAL, end_lon REAL,
     start_label TEXT, end_label TEXT, km REAL, duration_min INTEGER, classification TEXT DEFAULT 'unclassified', client_slug TEXT,
     status TEXT DEFAULT 'closed', updated_at TEXT, classifier_confidence REAL, classified_by TEXT${opts.approvalColumn === false ? "" : ", approval_id TEXT"}
   )`)
-  const query: QueryFn = async (sql, args) => turso.query(sql).all(...args) as Row[]
+  const query: QueryFn = async (sql, args) => db.query(sql).all(...args) as Row[]
   const add = (id: string, startedAt = "2026-08-01T09:00:00-04:00", extra: Record<string, string | number | null> = {}) => {
     const row: Record<string, string | number | null> = { id, started_at: startedAt, ended_at: startedAt, start_lat: 45.4, start_lon: -72.7, end_lat: 45.5, end_lon: -73.6, km: 80, duration_min: 50, ...extra }
     const cols = Object.keys(row)
-    turso.query(`INSERT INTO trip_entries (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...Object.values(row))
+    db.query(`INSERT INTO trip_entries (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...Object.values(row))
   }
 
   const store = createTripStore(new Database(":memory:"))
@@ -44,7 +44,7 @@ function rig(opts: { approvalColumn?: boolean; echo?: boolean } = {}) {
       patched.push({ id, body })
       const f = forced.get(id)
       if (f) return f
-      turso.query("UPDATE trip_entries SET classification = ?, classified_by = ?, classifier_confidence = ?, updated_at = ? WHERE id = ? AND classification = 'unclassified'")
+      db.query("UPDATE trip_entries SET classification = ?, classified_by = ?, classifier_confidence = ?, updated_at = ? WHERE id = ? AND classification = 'unclassified'")
         .run(String(body.classification), String(body.classifiedBy), Number(body.classifierConfidence), sqlTime(clock), id)
       return { status: 200, json: { ok: true, id, ...(opts.echo === false ? {} : { classifiedBy: body.classifiedBy }) } }
     },
@@ -63,8 +63,8 @@ function rig(opts: { approvalColumn?: boolean; echo?: boolean } = {}) {
     },
   })
   const flip = (id: string, classification: string) =>
-    turso.query("UPDATE trip_entries SET classification = ?, classified_by = 'human', updated_at = ? WHERE id = ?").run(classification, sqlTime(clock), id)
-  return { autofile, store, turso, add, answers, classified, patched, forced, logs, flip, tick: (ms: number) => { clock += ms } }
+    db.query("UPDATE trip_entries SET classification = ?, classified_by = 'human', updated_at = ? WHERE id = ?").run(classification, sqlTime(clock), id)
+  return { autofile, store, db, add, answers, classified, patched, forced, logs, flip, tick: (ms: number) => { clock += ms } }
 }
 
 test("a 0.55 business guess is PATCHed as the machine: classifiedBy jev, its confidence, no client", async () => {
@@ -177,6 +177,6 @@ test("readBandCounts counts imports, human and approved rows, and sure machine g
   r.add("j1", undefined, { classification: "business", classified_by: "jev", classifier_confidence: 0.6 }) // dropped
   r.add("j2", undefined, { classification: "business", classified_by: "jev", classifier_confidence: 0.6, approval_id: "q3" })
   r.add("j3", undefined, { classification: "personal", classified_by: "rules", classifier_confidence: 0.9 })
-  const bands = await readBandCounts((sql, args) => Promise.resolve(r.turso.query(sql).all(...args) as Row[]))
+  const bands = await readBandCounts((sql, args) => Promise.resolve(r.db.query(sql).all(...args) as Row[]))
   expect(bands).toEqual([{ minKm: 40, maxKm: 100_000, business: 2, personal: 2 }])
 })

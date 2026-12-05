@@ -5,7 +5,7 @@ import { join } from "node:path"
 import type { ApnsPayload } from "../lib/apns"
 import type { BodyResponse, BodySnapshot } from "../lib/body"
 import type { TokenRange, TokensResponse, TokensSnapshot } from "../lib/body-tokens"
-import { type QueryFn, TursoUnreachable } from "../lib/turso"
+import { type QueryFn, TlsSqldUnreachable } from "../lib/tls-sqld"
 
 // Route level: real orchestrator store (isolated sqlite), fake push sender,
 // captured WS frames, fake notes DB through the QueryFn seam. The 401 lives in
@@ -205,13 +205,13 @@ describe("GET /api/body + /api/body/component/:id", () => {
     expect((await call(handler, "GET", "/api/body/component/%E0%A4%A"))?.status).toBe(400)
   })
 
-  test("Notes DB down → 503 turso_unreachable", async () => {
-    const down: QueryFn = async () => { throw new TursoUnreachable("network") }
-    const handler = routes.createBodyHandler({ query: down, snapshot: { get: async () => { throw new TursoUnreachable("network") } } })
+  test("Notes DB down → 503 tls_sqld_unreachable", async () => {
+    const down: QueryFn = async () => { throw new TlsSqldUnreachable("network") }
+    const handler = routes.createBodyHandler({ query: down, snapshot: { get: async () => { throw new TlsSqldUnreachable("network") } } })
     for (const path of ["/api/body", "/api/body/component/a:b"]) {
       const res = await call(handler, "GET", path)
       expect(res?.status).toBe(503)
-      expect(await res!.json()).toEqual({ ok: false, error: "turso_unreachable" })
+      expect(await res!.json()).toEqual({ ok: false, error: "tls_sqld_unreachable" })
     }
   })
 })
@@ -240,14 +240,14 @@ describe("GET /api/body/tokens", () => {
   })
 
   test("bad range → 400; Notes DB down → 503; POST → null", async () => {
-    const tokens: TokensSnapshot = { get: async () => { throw new TursoUnreachable("network") } }
+    const tokens: TokensSnapshot = { get: async () => { throw new TlsSqldUnreachable("network") } }
     const handler = routes.createBodyHandler({ tokens, query: async () => [] })
     const bad = await call(handler, "GET", "/api/body/tokens?range=1y")
     expect(bad?.status).toBe(400)
     expect(((await bad!.json()) as { ok: boolean }).ok).toBe(false)
     const down = await call(handler, "GET", "/api/body/tokens?range=7d")
     expect(down?.status).toBe(503)
-    expect(await down!.json()).toEqual({ ok: false, error: "turso_unreachable" })
+    expect(await down!.json()).toEqual({ ok: false, error: "tls_sqld_unreachable" })
     expect(await call(handler, "POST", "/api/body/tokens")).toBeNull()
   })
 })
@@ -274,7 +274,7 @@ describe("brain digest wiring", () => {
   })
 
   test("unreachable notes DB becomes a one-line note, never a throw", async () => {
-    const bad: BodySnapshot = { get: async () => { throw new TursoUnreachable("network") } }
+    const bad: BodySnapshot = { get: async () => { throw new TlsSqldUnreachable("network") } }
     expect(await wiring.bodyDigestFor("body", "system status", bad)).toStartWith("Body monitor: unreachable")
   })
 })

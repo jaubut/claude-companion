@@ -12,7 +12,7 @@ import { startGoneSessionPrune } from "../lib/session-prune-gone"
 import { listSessions } from "../lib/sessions"
 import { ensureFolderTrusted } from "../lib/spawn-session"
 import { realGh } from "../lib/triage-pr"
-import { tursoExec } from "../lib/turso"
+import { sqldExec } from "../lib/tls-sqld"
 import { createWorkerMcpHandler, defaultResolvePeer, isLocalTarget, relayWorkerReceipts } from "../lib/worker-mcp"
 import { DEFAULT_GEMINI_WORKER_MODEL } from "../lib/worker-invocation"
 import { backfillWorkerPrLinks, bindWorkerTask, linkWorkerPr } from "../lib/worker-pr-link"
@@ -37,7 +37,7 @@ const DEFAULT_FAMILY_MODELS = {
 const LINK_DEADLINE_MS = 20_000
 
 /** Track last synced notes DB state per taskId so we don't spam identical SQL updates on every progress event. */
-const lastTursoSync = new Map<string, string>()
+const lastSqldSync = new Map<string, string>()
 
 /**
  * Keep the notes DB `tasks` row's dispatch status in sync when a headless worker starts or finishes. Only a task bound by
@@ -45,15 +45,15 @@ const lastTursoSync = new Map<string, string>()
  * written here: `dispatch_pr_url` is what pr-shepherd and merge-gate read origin through, so only the claim-checked
  * link (lib/worker-pr-link.ts) sets it.
  */
-export async function syncWorkerTaskToTurso(
+export async function syncWorkerTaskToSqld(
   task: Pick<SupervisedTaskSnapshot, "taskId" | "status" | "prUrl" | "error">,
   linkBound: boolean,
   exec: typeof dispatchWiring.exec = (sql, args) => dispatchWiring.exec(sql, args),
 ): Promise<void> {
   if (!linkBound || !DISPATCH_ID.test(task.taskId)) return
   const key = `${task.status}|${task.error ?? ""}`
-  if (lastTursoSync.get(task.taskId) === key) return
-  lastTursoSync.set(task.taskId, key)
+  if (lastSqldSync.get(task.taskId) === key) return
+  lastSqldSync.set(task.taskId, key)
   const owner = `companion:worker:${HOST_INFO.name.toLowerCase()}`
   try {
     if (task.status === "running") {
@@ -73,7 +73,7 @@ export async function syncWorkerTaskToTurso(
       )
     }
   } catch {
-    lastTursoSync.delete(task.taskId)
+    lastSqldSync.delete(task.taskId)
   }
 }
 
@@ -109,17 +109,17 @@ export const workerSupervisor = createWorkerSupervisor({
   designContext: () => designStateHookContext(),
   syncSession: (task, pid, linkBound) => {
     // A finished worker leaves the drawer (pruneGoneSessions drops its row); a follow-up dispatch records it again.
-    if (task.status !== "running") { void syncWorkerTaskToTurso(task, linkBound); return }
+    if (task.status !== "running") { void syncWorkerTaskToSqld(task, linkBound); return }
     recordWorkerSession(task, pid, task.model || DEFAULT_FAMILY_MODELS[task.family])
-    void syncWorkerTaskToTurso(task, linkBound)
+    void syncWorkerTaskToSqld(task, linkBound)
   },
   // Bind at dispatch on a verified handoff claim, link before the turn reads completed (lib/worker-pr-link.ts); bounded, never fails the turn.
-  bindTask: (taskId, repo, claim) => bindWorkerTask(tursoExec, taskId, repo, claim),
-  linkPr: (task, claim) => linkWorkerPr({ gh: realGh, exec: tursoExec }, { taskId: task.taskId, repo: task.repo, prUrl: task.prUrl ?? "", claim }, { deadlineMs: LINK_DEADLINE_MS })
+  bindTask: (taskId, repo, claim) => bindWorkerTask(sqldExec, taskId, repo, claim),
+  linkPr: (task, claim) => linkWorkerPr({ gh: realGh, exec: sqldExec }, { taskId: task.taskId, repo: task.repo, prUrl: task.prUrl ?? "", claim }, { deadlineMs: LINK_DEADLINE_MS })
     .then((outcome) => { companionLog(`[worker] ${task.taskId.slice(0, 8)} pr link ${task.prUrl}: ${outcome}`); return outcome }),
   onTaskProgress: (task) => { if (brainEnabled()) progressTrace.update(task) },
   onTaskTerminal: (task, linkBound) => {
-    void syncWorkerTaskToTurso(task, linkBound)
+    void syncWorkerTaskToSqld(task, linkBound)
     if (brainEnabled()) progressTrace.finish(task)
   },
   // The receipt itself goes through the outbox, on every host: the brain host's relay posts it (kickReceiptRelay).
@@ -152,7 +152,7 @@ export function startDrawerArchive(): void {
 /** A link lost to a restart or past the retries: once at server start, tasks whose claim verifies and row is still unlinked. */
 export function replayWorkerPrLinks(): void {
   if (process.env.NODE_ENV === "test") return // real gh + the real state file
-  void backfillWorkerPrLinks({ gh: realGh, exec: tursoExec, log: (l) => companionLog(`[worker] pr link replay ${l}`) }, workerStateFile(homedir()), { write: true })
+  void backfillWorkerPrLinks({ gh: realGh, exec: sqldExec, log: (l) => companionLog(`[worker] pr link replay ${l}`) }, workerStateFile(homedir()), { write: true })
 }
 
 /** Into the repo lead when one is live, else the brain thread. True once written. */
