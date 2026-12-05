@@ -40,8 +40,11 @@ function callerAuthorizedOnHook(req: Request, deps: WorkerMcpRouteDeps): boolean
     if (!st.sessionKey) return false
     const s = sessions.find((x) => x.key === st.sessionKey)
     // The registered brain pid is the spawn wrapper (systemd-run); the turn's bin/* discovers the agent
-    // pid beneath it, so accept a caller whose pid descends from the registered one.
-    const brain = sessions.find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? sessions.find((x) => x.pid === pid)
+    // pid beneath it, so accept a caller whose pid descends from the registered one. A sandbox-runtime
+    // turn (SANDBOX_RUNTIME=1) sees only namespace pids (the agent is pid 2 inside), so no host pid can
+    // ever match — accept the sandbox header instead, exactly like the lead branch below.
+    const sandboxed = req.headers.get("x-companion-sandbox") === "1"
+    const brain = sessions.find((x) => x.key === st.sessionKey && (x.pid === pid || sandboxed || pidInAncestry(pid, x.pid))) ?? sessions.find((x) => x.pid === pid)
     return !!s && !!brain && brain.key === s.key && brain.sessionId === s.sessionId && brain.taskId === BRAIN_AGENT
   }
   if (taskId.startsWith(LEAD_PREFIX)) {

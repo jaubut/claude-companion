@@ -394,6 +394,27 @@ describe("worker-mcp route and JSON-RPC 2.0 handler", () => {
       child.kill()
     }
   })
+
+  test("brain guard accepts a sandbox-runtime caller (namespace pid) carrying X-Companion-Sandbox, refuses it without the header", async () => {
+    const route = createWorkerMcpRoute({
+      mcp: { handleRpc: async () => ({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "{\"ok\":true}" }], structuredContent: { ok: true } } }) } as unknown as Parameters<typeof createWorkerMcpRoute>[0] extends { mcp?: infer M } ? M : never,
+      enabled: () => true,
+      wiring: { status: () => ({ state: "up", sessionKey: "brain-key", since: 1, restarts: 0, host: "zettlab", activity: null }) },
+      sessions: () => [{ key: "brain-key", sessionId: "brain-sid", pid: String(process.pid), cwd: "/b", taskId: "brain", startedAt: 1, lastSeenAt: 1 }],
+    })
+    // Inside sandbox-runtime's PID namespace the agent is pid 2; that pid means nothing on the host.
+    const call = (headers: Record<string, string>) => {
+      const req = new Request("http://127.0.0.1:4245/hooks/brain/workers-mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Companion-Task-Id": "brain", "X-Companion-Pid": "2", ...headers },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_tasks", arguments: {} } }),
+      })
+      recordPeer(req, "127.0.0.1")
+      return route(req, new URL(req.url))
+    }
+    expect((await call({ "X-Companion-Sandbox": "1" }))?.status).toBe(200)
+    expect((await call({}))?.status).toBe(403)
+  })
 })
 
 test("only the live server loads the real worker state file (a worker's own test run must not SIGTERM workers)", () => {

@@ -138,6 +138,11 @@ describe("POST /hooks/brain/propose — auth", () => {
     expect((await propose(body(t), { headers: { "x-companion-pid": "5150" } })).status).toBe(403)
     expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
   })
+  test("a sandbox-runtime caller (namespace pid + X-Companion-Sandbox) is accepted; the header alone without the task id is not", async () => {
+    const sandboxed = { "x-companion-task-id": "brain", "x-companion-pid": "2", "x-companion-sandbox": "1" }
+    expect((await propose(body(voiceTurn().id), { headers: sandboxed })).status).toBe(200)
+    expect((await propose(body(voiceTurn().id), { headers: { "x-companion-pid": "2", "x-companion-sandbox": "1" } })).status).toBe(403)
+  })
   test("missing noteId → 422 no_project", async () => {
     const r = await propose({ ...body(voiceTurn().id), noteId: undefined })
     expect(r).toEqual({ status: 422, json: { ok: false, error: "no_project" } })
