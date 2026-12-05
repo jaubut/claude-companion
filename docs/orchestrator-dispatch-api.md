@@ -92,14 +92,16 @@ from the notes DB row and the PR shepherd's `agent_activity` ledger:
 - `shepherd` (stage `shepherd` only), from the task's newest `pr:*` rows:
   - `ci`: newest `pr:local-gates` (`tests` / `build`): any `fail` → `failing`, else any `pass` →
     `passing`, both `none` → `none`; no row yet → `pending`. GitHub check runs are not polled.
-  - `review`: newest `pr:review` / `pr:approved-merge`: `APPROVE` or Jeremie's live approval → `approved`
+  - `review`: newest `pr:review` / `pr:flow-round` / `pr:approved-merge`: `APPROVE` (a round with findings
+    counts as `CHANGES`) or Jeremie's live approval → `approved`
     (an approval older than 7 days → `pending`),
-    `CHANGES` → `changes`, `UNVERIFIED` / `UNKNOWN` → `none`; no row yet → `pending`.
+    `CHANGES` → `changes`, `UNVERIFIED` / `UNKNOWN` → `none`; a legacy round with no verdict and no
+    findings, or no row yet → `pending`.
   - `parked`: a `pr:needs-human` newer than every `pr:unpark` and every live `pr:approved-merge`
     (approval TTL 7 days, `approvedAt` else `ts`, same rule as Needs you). An expired approval parks again.
     `parkedReason` = its reason without the cascade's ` · Opus: …` brief (absent when not parked).
-- The ledger is read once per poll, in one parameterized query, for tasks that have a PR. If that read fails,
-  the poll still succeeds and keeps the last ledger.
+- The ledger is read once per poll, in two parameterized queries (the tasks' rows, then their PRs'
+  `pr:flow-round` rows keyed by url). If that read fails, the poll still succeeds and keeps the last ledger.
 - `counts` / `queue.dispatch` add `failed` (open failed tasks) and `mergedToday` (PR merges whose
   `mergedAt` falls on today, in `COMPANION_TASKS_TZ`, default America/Toronto).
 - A change that only touches the ledger (a new park, an approval, an approval expiring) re-sends the task's

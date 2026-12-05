@@ -1,5 +1,5 @@
 import { type DispatchTask, parseTs } from "./dispatch-tasks"
-import { ROUND_ACTION, roundVerdict } from "./pr-review-ledger"
+import { roundVerdict } from "./pr-review-ledger"
 import { APPROVAL_TTL_MS, APPROVED_MERGE, NEEDS_HUMAN, approvalTime, parkPrefix, parsePrUrl } from "./triage-sources"
 import type { QueryFn, Row, SqlArg } from "./turso"
 
@@ -31,6 +31,9 @@ export interface StageFields {
 
 /** The ledger actions the stage reads (newest first per task). */
 export const LEDGER_ACTIONS = [NEEDS_HUMAN, "pr:unpark", APPROVED_MERGE, "pr:local-gates", "pr:review", "outcome:merged"] as const
+
+/** weft pr-flow's round action — same literal as pr-review-ledger's private ROUND_ACTION (its export surface is pinned to the ledger reads). */
+const ROUND_ACTION = "pr:flow-round"
 
 /**
  * queued → queue; running → dispatch while a headless claim waits for its runner's
