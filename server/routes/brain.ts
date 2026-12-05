@@ -129,8 +129,11 @@ function proposeRefusal(req: Request, deps: BrainRouteDeps): Response | null {
   if (!pid || !st.sessionKey) return fail(403, "forbidden")
   const s = deps.sessions().find((x) => x.key === st.sessionKey)
   // The registered brain pid is the spawn wrapper (systemd-run); the turn's bin/* discovers the agent pid
-  // beneath it, so accept a caller whose pid descends from the registered one.
-  const brain = deps.sessions().find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? deps.sessions().find((x) => x.pid === pid)
+  // beneath it, so accept a caller whose pid descends from the registered one. A sandbox-runtime turn sees
+  // only namespace pids (the agent is pid 2 inside), so accept the sandbox header — same as the workers-mcp
+  // and lead guards.
+  const sandboxed = req.headers.get("x-companion-sandbox") === "1"
+  const brain = deps.sessions().find((x) => x.key === st.sessionKey && (x.pid === pid || sandboxed || pidInAncestry(pid, x.pid))) ?? deps.sessions().find((x) => x.pid === pid)
   if (!s || !brain || brain.key !== s.key || brain.sessionId !== s.sessionId || brain.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
   return null
 }
