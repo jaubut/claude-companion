@@ -124,7 +124,7 @@ describe("headReview: the newest ledger verdict on a head", () => {
 
   test("the module exports only the ledger reads (Amendment A: no LOW_FILE / isLowFiles, no consumer)", async () => {
     const mod = await import("./pr-review-ledger")
-    expect(Object.keys(mod).sort()).toEqual(["hasLedgerApproval", "headReview"])
+    expect(Object.keys(mod).sort()).toEqual(["hasLedgerApproval", "headReview", "roundVerdict"])
   })
 })
 

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04",
+  "generatedAt": "2026-12-05",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -2759,7 +2759,7 @@
         },
         {
           "path": "lib/dispatch-stage.ts",
-          "lines": 141,
+          "lines": 182,
           "kind": "lib",
           "exports": [
             "TaskStage",
@@ -2778,6 +2778,7 @@
           "apiCalls": [],
           "imports": [
             "lib/dispatch-tasks.ts",
+            "lib/pr-review-ledger.ts",
             "lib/triage-sources.ts",
             "lib/turso.ts"
           ],
@@ -4493,10 +4494,11 @@
         },
         {
           "path": "lib/pr-review-ledger.ts",
-          "lines": 116,
+          "lines": 129,
           "kind": "lib",
           "exports": [
             "HeadReview",
+            "roundVerdict",
             "headReview",
             "hasLedgerApproval"
           ],
@@ -8388,7 +8390,7 @@
         },
         {
           "path": "routes/brain.ts",
-          "lines": 541,
+          "lines": 544,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -9321,7 +9323,7 @@
         },
         {
           "path": "routes/worker-mcp.ts",
-          "lines": 106,
+          "lines": 109,
           "kind": "route-host",
           "exports": [
             "WorkerMcpRouteDeps",
@@ -14754,6 +14756,12 @@
         },
         "approvalTime": {
           "module": "lib/triage-sources.ts",
+          "callers": [
+            "lib/dispatch-stage.ts"
+          ]
+        },
+        "roundVerdict": {
+          "module": "lib/pr-review-ledger.ts",
           "callers": [
             "lib/dispatch-stage.ts"
           ]

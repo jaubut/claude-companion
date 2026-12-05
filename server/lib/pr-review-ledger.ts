@@ -44,6 +44,19 @@ function parseMeta(raw: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * One `pr:flow-round` meta's settled verdict: findings > 0 or CHANGES ⇒ CHANGES,
+ * APPROVE ⇒ APPROVE, a legacy round with no verdict and no findings ⇒ null.
+ * Exported for dispatch-stage's reviewOf; mirrors headReview's inline coercion so
+ * the stage and the gates read a round the same way.
+ */
+export function roundVerdict(meta: Record<string, unknown>): { verdict: HeadReview["verdict"]; summary: string } | null {
+  const findings = Array.isArray(meta.findings) ? meta.findings.map(String) : []
+  const raw = typeof meta.verdict === "string" ? meta.verdict.toUpperCase() : ""
+  const verdict = findings.length > 0 || raw === "CHANGES" ? "CHANGES" : raw === "APPROVE" ? "APPROVE" : null
+  return verdict ? { verdict, summary: findings.join("\n") } : null
+}
+
+/**
  * The newest settled review verdict on `head` across `pr:review` and `pr:flow-round`
  * (one PR, newest row id wins — a CHANGES vetoes an older APPROVE). UNVERIFIED /
  * UNKNOWN / a legacy round with no verdict and no findings settle nothing: null.
