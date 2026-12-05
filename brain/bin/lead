@@ -7,6 +7,11 @@
 # work as a plain message (docs/brain-api.md § Repo leads). Same auth as bin/propose.
 set -euo pipefail
 
+CURL_SANDBOX_ARGS=()
+if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
+  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+fi
+
 REPO="${1:-}"
 [ -n "$REPO" ] || { echo "lead: usage: bin/lead <repo>" >&2; exit 2; }
 
@@ -25,7 +30,7 @@ claude_pid() {
 
 BODY=$(REPO="$REPO" python3 -c 'import json, os; print(json.dumps({"repo": os.environ["REPO"]}))')
 
-curl -sS --max-time 170 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/lead" \
+curl -sS "${CURL_SANDBOX_ARGS[@]}" --max-time 170 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/lead" \
   -H "Content-Type: application/json" \
   -H "X-Companion-Task-Id: brain" \
   -H "X-Companion-Pid: $(claude_pid)" \

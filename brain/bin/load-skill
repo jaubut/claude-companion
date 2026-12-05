@@ -8,6 +8,11 @@
 # the pid of the calling claude/codex/gemini/agy process.
 set -euo pipefail
 
+CURL_SANDBOX_ARGS=()
+if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
+  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+fi
+
 SKILL_ID=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,7 +50,7 @@ caller_pid() {
 
 BODY=$(SKILL_ID="$SKILL_ID" python3 -c 'import json, os; print(json.dumps({"skillId": os.environ["SKILL_ID"]}))')
 
-curl -sS --max-time 15 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/load-skill" \
+curl -sS "${CURL_SANDBOX_ARGS[@]}" --max-time 15 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/load-skill" \
   -H "Content-Type: application/json" \
   -H "X-Companion-Task-Id: brain" \
   -H "X-Companion-Pid: $(caller_pid)" \

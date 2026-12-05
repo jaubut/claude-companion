@@ -16,6 +16,11 @@
 # the pid of the brain's claude process (found by walking up the parent chain).
 set -euo pipefail
 
+CURL_SANDBOX_ARGS=()
+if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
+  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+fi
+
 TURN="" NOTE="" TITLE="" PROMPT="" WHY="" AGENT="" HANDOFF="" REPO="" TASK_ID="" DISPATCH=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -62,7 +67,7 @@ if os.environ["REPO"]: b["repo"] = os.environ["REPO"]
 if os.environ["TASK_ID"]: b["taskId"] = os.environ["TASK_ID"]
 print(json.dumps(b))')
 
-curl -sS --max-time 30 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/propose" \
+curl -sS "${CURL_SANDBOX_ARGS[@]}" --max-time 30 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/propose" \
   -H "Content-Type: application/json" \
   -H "X-Companion-Task-Id: brain" \
   -H "X-Companion-Pid: $(claude_pid)" \
