@@ -103,7 +103,7 @@ describe("brainToolStep", () => {
     expect(brainToolStep("mcp__claude_ai_Gmail__create_draft", {})).toMatchObject({ kind: "writing", running: "Drafting an email" })
     expect(brainToolStep("mcp__claude_ai_Gmail__get_draft", {})).toMatchObject({ kind: "reading", running: "Reading mail" })
     expect(brainToolStep("mcp__claude_ai_Gmail__send_message", {})).toMatchObject({ running: "Sending an email" })
-    expect(brainToolStep("WebSearch", { query: "herdr states" })).toMatchObject({ kind: "searching", detail: "herdr states" })
+    expect(brainToolStep("WebSearch", { query: "pane states" })).toMatchObject({ kind: "searching", detail: "pane states" })
     expect(brainToolStep("mcp__claude_ai_Google_Calendar__list_events", {})).toMatchObject({ kind: "working", running: "Using list events", done: "Used list events" })
   })
 })

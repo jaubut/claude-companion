@@ -5,7 +5,7 @@ import { join } from "node:path"
 import type { Session } from "../lib/sessions"
 import type { SpawnResult } from "../lib/spawn-session"
 
-// brain-v2 supervisor + delivery (wiring/brain.ts) over fake deps: no herdr,
+// brain-v2 supervisor + delivery (wiring/brain.ts) over fake deps: no pane substrate,
 // no panes. Real Companion sqlite (outbox, trace, turns) in an isolated db.
 
 process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-brain-wiring-")), "test.db")
@@ -29,9 +29,9 @@ beforeEach(() => {
 
 function session(over: Partial<Session> = {}): Session {
   return {
-    key: "herdr:p_brain", agent: "claude", label: "brain", title: "", sidConfirmed: true, agentStatus: "", waitingFor: "",
+    key: "headless:brain", agent: "claude", label: "brain", title: "", sidConfirmed: true, agentStatus: "", waitingFor: "",
     cwd: "/srv/brain", sessionId: "sid-brain", termProgram: "", tty: "", iTermSessionId: "", tmuxPane: "",
-    herdrPane: "p_brain", taskId: "brain", waitingSince: 0, waitingKind: "", waitingRef: "", waitingReasons: [],
+    herdrPane: "headless:brain", taskId: "brain", waitingSince: 0, waitingKind: "", waitingRef: "", waitingReasons: [],
     pid: "4242", firstSeenAt: 0, lastSeenAt: 0, ...over,
   } as Session
 }
@@ -61,7 +61,7 @@ interface Harness {
 function harness(opts: { eventCoalesceMs?: number; middayRollover?: boolean; laneIsolation?: boolean; triageEvents?: Parameters<typeof mod.createBrainWiring>[0]["triageEvents"] } = {}): Harness {
   const h: Harness = {
     delivered: [], frames: [], pushes: 0, spawns: 0, stops: 0,
-    set: { alive: false, paused: false, sessions: [], reply: { status: 200, body: { ok: true } }, now: 1_000_000, spawn: { ok: true, app: "herdr", herdrPane: "p_brain", sessionName: "brain" }, agentPane: "", agentStatus: "", transcriptReply: "", resumes: [], interrupts: 0 },
+    set: { alive: false, paused: false, sessions: [], reply: { status: 200, body: { ok: true } }, now: 1_000_000, spawn: { ok: true, herdrPane: "headless:brain", sessionName: "brain" }, agentPane: "", agentStatus: "", transcriptReply: "", resumes: [], interrupts: 0 },
   } as unknown as Harness
   h.w = mod.createBrainWiring({
     now: () => h.set.now,
@@ -96,7 +96,7 @@ function harness(opts: { eventCoalesceMs?: number; middayRollover?: boolean; lan
 async function upBrain(h: Harness): Promise<void> {
   h.set.alive = true
   h.set.sessions = [session()]
-  h.w.setSpawnedPaneForTests("p_brain")
+  h.w.setSpawnedPaneForTests("headless:brain")
   h.w.onSessionStart(session())
   await Bun.sleep(1)
   await h.w.onStop("sid-brain", "")
@@ -108,13 +108,13 @@ const userTurn = (text: string) => chat.appendTurn("user", text, null, "brain")
 describe("supervisor", () => {
   test("a lost SessionStart: the untagged session in the spawned pane is tagged and adopted", async () => {
     const h = harness()
-    await h.w.tick() // spawns into p_brain
+    await h.w.tick() // spawns into headless:brain
     expect(h.spawns).toBe(1)
     h.set.alive = true
-    h.set.sessions = [session({ taskId: "" }), session({ key: "herdr:p_other", herdrPane: "p_other", sessionId: "sid-other", taskId: "" })]
+    h.set.sessions = [session({ taskId: "" }), session({ key: "headless:desk:sid-other", herdrPane: "headless:desk:sid-other", sessionId: "sid-other", taskId: "" })]
     await h.w.tick()
     expect(h.w.status().state).toBe("up")
-    expect(h.w.status().sessionKey).toBe("herdr:p_brain")
+    expect(h.w.status().sessionKey).toBe("headless:brain")
     expect(h.set.sessions[1]?.taskId).toBe("")
   })
 
@@ -122,7 +122,7 @@ describe("supervisor", () => {
     const h = harness()
     await h.w.tick()
     h.set.alive = true
-    h.set.sessions = [session({ key: "herdr:p_other", herdrPane: "p_other", sessionId: "sid-other", taskId: "" })]
+    h.set.sessions = [session({ key: "headless:desk:sid-other", herdrPane: "headless:desk:sid-other", sessionId: "sid-other", taskId: "" })]
     await h.w.tick()
     expect(h.w.status().state).toBe("starting")
     expect(h.set.sessions[0]?.taskId).toBe("")
@@ -166,7 +166,7 @@ describe("supervisor", () => {
     const h = harness()
     h.set.alive = true
     h.set.sessions = [session()]
-    h.w.setSpawnedPaneForTests("p_brain")
+    h.w.setSpawnedPaneForTests("headless:brain")
     h.set.paused = true
     h.w.onSessionStart(session())
     expect(h.w.status().sessionKey).toBeNull()
@@ -214,7 +214,7 @@ describe("supervisor", () => {
     h.w.onSessionStart(session())
     await Bun.sleep(1)
     expect(h.delivered).toHaveLength(1)
-    expect(h.delivered[0]!.key).toBe("herdr:p_brain")
+    expect(h.delivered[0]!.key).toBe("headless:brain")
     expect(h.delivered[0]!.text).toStartWith("[boot]")
     expect(h.delivered[0]!.text).toContain(`[turn ${t.id}] what is blocked?`)
   })
@@ -226,33 +226,33 @@ describe("adoption", () => {
     h.set.alive = true
     h.w.onSessionStart(session()) // no spawned pane yet
     expect(h.w.status().sessionKey).toBeNull()
-    h.w.setSpawnedPaneForTests("p_brain")
-    h.w.onSessionStart(session({ herdrPane: "p_other", key: "herdr:p_other" }))
+    h.w.setSpawnedPaneForTests("headless:brain")
+    h.w.onSessionStart(session({ herdrPane: "headless:desk:sid-other", key: "headless:desk:sid-other" }))
     expect(h.w.status().sessionKey).toBeNull()
     h.w.onSessionStart(session({ herdrPane: "" , key: "tty:x" }))
     expect(h.w.status().sessionKey).toBeNull()
     h.w.onSessionStart(session())
-    expect(h.w.status()).toMatchObject({ state: "up", sessionKey: "herdr:p_brain" })
+    expect(h.w.status()).toMatchObject({ state: "up", sessionKey: "headless:brain" })
   })
 
   test("never replaces a live adopted session", async () => {
     const h = harness()
     await upBrain(h)
-    const intruder = session({ key: "herdr:p_brain#2", sessionId: "sid-intruder" })
+    const intruder = session({ key: "headless:brain#2", sessionId: "sid-intruder" })
     h.set.sessions = [session(), intruder]
     h.w.onSessionStart(intruder)
-    expect(h.w.status().sessionKey).toBe("herdr:p_brain")
+    expect(h.w.status().sessionKey).toBe("headless:brain")
     await h.w.onStop("sid-intruder", "fake")
     expect(chat.getThread("brain").some((t) => t.text === "fake")).toBe(false)
   })
 
-  test("after a Companion restart the pane comes from herdr's brain agent", async () => {
+  test("after a Companion restart the pane comes from the brain's registered address", async () => {
     const h = harness()
     h.set.alive = true
-    h.set.agentPane = "p_brain"
+    h.set.agentPane = "headless:brain"
     h.set.sessions = [session()]
     await h.w.tick()
-    expect(h.w.status()).toMatchObject({ state: "up", sessionKey: "herdr:p_brain" })
+    expect(h.w.status()).toMatchObject({ state: "up", sessionKey: "headless:brain" })
     expect(h.spawns).toBe(0)
   })
 })
@@ -1036,8 +1036,8 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
     const w = mod.createBrainWiring({
       now: () => 1_000_000,
       alive: async () => true,
-      agentPane: async () => "p_brain",
-      spawn: async () => ({ ok: true, app: "herdr", herdrPane: "p_brain", sessionName: "brain" }),
+      agentPane: async () => "headless:brain",
+      spawn: async () => ({ ok: true, herdrPane: "headless:brain", sessionName: "brain" }),
       stopAgent: async () => {},
       sessions: () => [s],
       sessionByKey: (k) => (k === s.key ? s : null),
@@ -1060,7 +1060,7 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
       eventCoalesceMs: 0,
       triageEvents: liveTriage,
     })
-    w.setSpawnedPaneForTests("p_brain")
+    w.setSpawnedPaneForTests("headless:brain")
     w.onSessionStart(s)
     await Bun.sleep(2)
     await w.onStop("sid-brain", "")

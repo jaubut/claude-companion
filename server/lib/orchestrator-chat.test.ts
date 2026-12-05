@@ -1,32 +1,10 @@
 import { test, expect, describe } from "bun:test"
-import { Database } from "bun:sqlite"
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 
-// Seed a legacy (pre-Phase-6) DB with 'main'-thread rows and NO channels table,
-// BEFORE importing the module — so importing it exercises the real seed + the
-// 'main' → 'general' backfill against a genuine sqlite file (no mocks).
-const dbPath = join(mkdtempSync(join(tmpdir(), "cc-orch-")), "test.db")
-{
-  const seed = new Database(dbPath)
-  seed.exec(`
-    CREATE TABLE orchestrator_turns (
-      id TEXT PRIMARY KEY, thread_id TEXT NOT NULL DEFAULT 'main', role TEXT NOT NULL,
-      text TEXT NOT NULL, task_id TEXT, created_at INTEGER NOT NULL);
-    CREATE TABLE orchestrator_tasks (
-      task_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL DEFAULT 'main', prompt TEXT NOT NULL,
-      cwd TEXT NOT NULL, session_key TEXT, tmux_session TEXT, reasoning TEXT,
-      status TEXT NOT NULL DEFAULT 'dispatched', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-  `)
-  seed.query("INSERT INTO orchestrator_turns (id, thread_id, role, text, task_id, created_at) VALUES ('t1','main','user','legacy hello',NULL,1)").run()
-  seed.query("INSERT INTO orchestrator_tasks (task_id, thread_id, prompt, cwd, status, created_at, updated_at) VALUES ('k1','main','legacy task','/x','done',1,1)").run()
-  seed.close()
-}
-process.env.COMPANION_DB_PATH = dbPath
-
-// Import AFTER seeding + pointing COMPANION_DB_PATH at it, so module init (seed +
-// backfill) runs against our fixture.
+// The bunfig preload pins COMPANION_DB_PATH to a per-process sqlite seeded with a
+// legacy (pre-Phase-6) db — 'main'-thread rows and NO channels table — before any
+// test file loads, so importing the module below exercises the real seed + the
+// 'main' → 'general' backfill against a genuine legacy file (no mocks), whichever
+// file imported the shared module first.
 const chat = { ...(await import("./orchestrator-chat")), ...(await import("./orchestrator-channels")) }
 
 test("seeds General and backfills legacy 'main' history into it", () => {
@@ -101,9 +79,10 @@ test("createQueuedTask parks a task with no tmux session; listQueued is FIFO", (
 })
 
 // Same module instance / same sqlite file as above: Bun shares the module cache
-// across test files, so a second file setting COMPANION_DB_PATH would either be
-// ignored or steal the binding from this file's legacy seed. Keep every test
-// that touches orchestrator-chat in this one file.
+// across test files, and the preload pinned COMPANION_DB_PATH before any of them
+// loaded — a per-file override would either be ignored or steal the binding from
+// the shared legacy seed. Keep every test that touches orchestrator-chat in this
+// one file.
 
 test("legacy rows (pre tmux_socket column) still read", () => {
   expect(chat.getTask("k1")).toBeTruthy()

@@ -18,7 +18,7 @@ export async function workerHookGate(req: Request, url: URL): Promise<{ is: bool
   if (p === "/hooks/post-tool-use" || p === "/hooks/user-prompt-submit" || p === "/hooks/stop") return { is: true, early: Response.json({}) }
   if (p === "/hooks/session-start" || p === "/hooks/session-end") return { is: true, early: Response.json({ ok: true }) }
   // PermissionRequest only fires on a real dialog; with no phone round-trip the dialog stays for the runner's
-  // blocked-grace timeout (herdr runner, 600 s) to end the run.
+  // blocked-grace timeout (600 s) to end the run.
   if (p === "/hooks/permission-request") return { is: true, early: hookPassthroughResponse(agentFromHeaders(req.headers)) }
   return { is: true, early: null }
 }

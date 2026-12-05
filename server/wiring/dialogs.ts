@@ -10,8 +10,6 @@ import { hasPendingApprovalFor } from "../lib/pty-manager"
 import { isQuestionReview, orphanPickerClosed, raiseOrphanQuestion } from "../lib/orphan-question"
 import { capturePane, paneKey, tmuxPaneWidth } from "../lib/tmux-pane"
 import { markWaiting, unmarkWaiting } from "./waiting"
-import { herdrGateKey, herdrPaneOf, herdrPaneWidth, realHerdr } from "../lib/herdr"
-import { unstyle } from "../lib/command-menu"
 
 // Dialog mirror: any Claude Code dialog open in a live tmux session (/model,
 // /mcp, trust, MCP-enable) is parsed off the pane and pushed to clients as a
@@ -40,16 +38,9 @@ export function endQuestionsOnEscape(s: Session, via: string): void {
 
 export const dialogWatcher = createDialogWatcher({
   sessions: listSessions,
-  // herdr session: `pane read` (ANSI) unstyled to the plain text a bare
-  // capture-pane gives. tmux: the session's socket; with none recorded, the
-  // one live session on that pane id names the server (ambiguous → default
-  // server, the old behaviour).
+  // tmux: the session's socket; with none recorded, the one live session on
+  // that pane id names the server (ambiguous → default server, the old behaviour).
   capture: async (s) => {
-    const herdrPane = herdrPaneOf(s)
-    if (herdrPane) {
-      const text = await realHerdr.read(herdrPane)
-      return text === null ? null : unstyle(text)
-    }
     if (!s.tmuxPane) return null
     return capturePane(s.tmuxPane, undefined, { socket: s.tmuxSocket || socketForPane(s.tmuxPane) })
   },
@@ -123,7 +114,7 @@ dialogWatcher.start()
 // below saying the pane really is back to an empty prompt.
 // Bounded by the caller (VERIFY_TIMEOUT_MS in lib/command-scrape.ts): on
 // abort the capture is killed and the answer is "not clean" — the mark stays.
-type PaneTarget = { key: string; tmuxPane?: string; tmuxSocket?: string; herdrPane?: string }
+type PaneTarget = { key: string; tmuxPane?: string; tmuxSocket?: string }
 
 async function paneLooksClean(target: PaneTarget, signal: AbortSignal): Promise<boolean> {
   // Refresh first: the watcher skipped this session for the whole scrape, so
@@ -132,7 +123,7 @@ async function paneLooksClean(target: PaneTarget, signal: AbortSignal): Promise<
   // real `dialog_open` refusal, and the user can Escape it from the phone
   // instead of waiting on a mark to expire.
   await dialogWatcher.refresh(target.key)
-  // One styled read of the pane, tmux or herdr (lib/pane-clean.ts).
+  // One styled read of the pane (lib/pane-clean.ts).
   return paneReadsClean(target, signal)
 }
 
@@ -145,8 +136,7 @@ export async function yieldPaneForInject(
   // this pane (lib/key-gate.ts). The delivery itself goes through the same
   // gate; this keeps the verdict honest, so freed never means "free, but a
   // chord window is still open".
-  const herdrPane = herdrPaneOf(target)
-  const pane = herdrPane ? herdrGateKey(herdrPane) : target.tmuxPane ? paneKey(target.tmuxPane, target.tmuxSocket) : undefined
+  const pane = target.tmuxPane ? paneKey(target.tmuxPane, target.tmuxSocket) : undefined
   const { held, freed } = await yieldPane(target.key, { pane, verify: (signal) => paneLooksClean(target, signal) })
   if (held === "list") {
     const dim = "\x1b[2m"; const reset = "\x1b[0m"; const yellow = "\x1b[33m"
@@ -190,23 +180,19 @@ export async function paneWidthFor(
   return tmuxPaneWidth({ pane: target.tmuxPane, socket: target.tmuxSocket ?? "" }, AbortSignal.timeout(PANE_SNAPSHOT_TIMEOUT_MS))
 }
 
-// The session's screen, styled, from whichever pane it has: tmux first
-// (paneSnapshotFor), else herdr `pane read`. Same undefined/null contract.
-// Used by auto-compact and the phone inject guard (api.ts, ws.ts): a herdr
-// session's leftover input (a `/` typed from the phone's Terminal view) is
-// refused like a tmux one, never typed after. Width stays on paneWidthFor:
-// herdr's paste delivery has no read-back for a narrow pane to break.
+// The session's screen, styled, from its tmux pane (paneSnapshotFor). Same
+// undefined/null contract. Used by auto-compact and the phone inject guard
+// (api.ts, ws.ts): a session's leftover input (a `/` typed from the phone's
+// Terminal view) is refused like any tmux one, never typed after.
 export async function screenSnapshotFor(
-  target: { tmuxPane?: string; tmuxSocket?: string; herdrPane?: string } | null | undefined,
+  target: { tmuxPane?: string; tmuxSocket?: string } | null | undefined,
 ): Promise<string | null | undefined> {
-  const herdrPane = herdrPaneOf(target)
-  return herdrPane ? realHerdr.read(herdrPane) : paneSnapshotFor(target)
+  return paneSnapshotFor(target)
 }
 
-// Width twin of screenSnapshotFor: herdr's `pane layout`, else tmux.
+// Width twin of screenSnapshotFor.
 export async function screenWidthFor(
-  target: { tmuxPane?: string; tmuxSocket?: string; herdrPane?: string } | null | undefined,
+  target: { tmuxPane?: string; tmuxSocket?: string } | null | undefined,
 ): Promise<number | null | undefined> {
-  const herdrPane = herdrPaneOf(target)
-  return herdrPane ? herdrPaneWidth(herdrPane) : paneWidthFor(target)
+  return paneWidthFor(target)
 }

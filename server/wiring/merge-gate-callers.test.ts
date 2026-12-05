@@ -114,7 +114,7 @@ function matrix(toolsFor: () => string): void {
     describe(name, () => {
       for (const [what, shape] of [
         ["a routine PR", {}],
-        ["a doc about a migration", { files: ["docs/herdr-only-migration.md"] }],
+        ["a doc about a migration", { files: ["docs/orchestrator-triage-api.md"] }],
         ["120 files, past gh pr view's cap of 100", { files: Array.from({ length: 120 }, (_, i) => `src/f${i}.ts`) }],
       ] as Array<[string, PrShape]>) {
         test(`${what} merges, pinned to the gated head`, async () => {

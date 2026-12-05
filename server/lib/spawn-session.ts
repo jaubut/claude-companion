@@ -1,21 +1,16 @@
 // Spawn a fresh Claude/Codex session from the companion (phone tap → a new
-// herdr workspace cd'd into a directory, agent already started). The usual
-// session hooks pick up the new session within a second or two, and the
+// detached tmux session cd'd into a directory, agent already started). The
+// usual session hooks pick up the new session within a second or two, and the
 // phone picker sees it automatically.
 //
-// Herdr-only (docs/herdr-only-migration.md, Stage 1): "auto" is herdr on macOS
-// and Linux alike, a gate failure is an error (herdr_unavailable), and
-// app "tmux" is refused (tmux_retired). The tmux spawn code below stays,
-// unreachable from "auto"/"tmux", so a revert restores it; Stage 5 deletes it.
-// Mac Terminal/iTerm were dropped for "ghostty" (2026-11-01): the same herdr
-// spawn, plus a Ghostty window attached to herdr. They answer app_retired.
+// tmux is the only substrate: app "tmux"/"auto" both land in
+// spawnInTmuxDetached. The retired names (herdr, ghostty, Terminal, iTerm)
+// answer app_retired.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, statSync } from "node:fs"
 import { spawnNewSessionFlags, spawnServerFlags, spawnSocketPath, tmuxArgv } from "./tmux-pane"
-import { type Herdr, HERDR_VERSIONS_ENV, closableWorkspace, forgetHerdrAgent, herdrErrorCode, herdrOwnerFor, noteHerdrAgent, realHerdr } from "./herdr"
-import { companionLog } from "./log"
 import { applyMcpChoices } from "./claude-mcp-trust"
-import { type DetachedDeps, type TmuxArgvRunner, createConfirmed, realDetachedDeps } from "./tmux-spawn-confirm"
+import { type DetachedDeps, createConfirmed, realDetachedDeps } from "./tmux-spawn-confirm"
 
 // Claude Code blocks interactive startup at the "Do you trust the files in
 // this folder?" dialog until the dir is accepted — and the SessionStart hook
@@ -61,13 +56,11 @@ export function folderTrusted(cwd: string, cfgPath = `${process.env.HOME ?? ""}/
   }
 }
 
-export const TMUX_RETIRED = "tmux_retired"
-
 export const APP_RETIRED = "app_retired"
-const RETIRED_APPS = new Set(["terminal", "iterm"])
-export const APP_RETIRED_HINT = 'Terminal/iTerm were dropped for Ghostty: use app "ghostty" or "auto"'
+const RETIRED_APPS = new Set(["terminal", "iterm", "ghostty", "herdr"])
+export const APP_RETIRED_HINT = 'That terminal app was retired: use app "tmux" or "auto"'
 
-export type SpawnApp = "ghostty" | "tmux" | "herdr" | "auto"
+export type SpawnApp = "tmux" | "auto"
 export type SpawnAgent = "claude" | "codex" | "kimi"
 
 // Kimi sessions are regular Claude Code pointed at Moonshot's Anthropic-
@@ -122,17 +115,14 @@ export function buildInner(cwd: string, agent: SpawnAgent, env?: Record<string, 
 
 export interface SpawnResult {
   ok: boolean
-  app?: "Ghostty" | "tmux" | "herdr"
+  app?: "tmux"
   sessionName?: string
   // Socket path of the tmux server the session landed on ("" = the default
   // server). Same form discovery records from $TMUX, so `-S` reaches it.
   tmuxSocket?: string
-  // herdr spawns: the workspace's root pane (what hooks report as $HERDR_PANE_ID).
+  // The session's address when it is not a tmux pane: the headless brain
+  // reports "headless:brain" through it (wiring/brain.ts matches on it).
   herdrPane?: string
-  // Set when herdr was not even tried (version gate / server down); `error`
-  // is then `herdr_unavailable: <reason>`. A failure after the gate never
-  // sets it. Since Stage 1 nothing falls back to tmux on it.
-  fallback?: string
   error?: string
   // With error app_retired: what to send instead.
   hint?: string
@@ -235,7 +225,7 @@ export async function spawnInTmuxDetached(
   agent: SpawnAgent,
   env?: Record<string, string>,
   deps: DetachedDeps = realDetachedDeps,
-  opts?: HerdrSpawnOpts,
+  opts?: DetachedSpawnOpts,
 ): Promise<SpawnResult> {
   // tmux new-session -d exits 0 even when the agent dies at once (2026-10-21:
   // a launchd PATH without ~/.local/bin → `claude: not found`, the server quit,
@@ -256,173 +246,10 @@ export async function spawnInTmuxDetached(
   return { ok: true, app: "tmux", sessionName, tmuxSocket: spawnSocketPath() }
 }
 
-// ── herdr (Mac, desk-cockpit trial — RES-RY7A) ─────────────────────────────
-//
-// A new herdr workspace rooted at the cwd, the agent started in its root pane
-// with `agent start` (returns once the agent is ready). Every pane exports
-// $HERDR_PANE_ID, which the hooks forward, so phone messages go through
-// `herdr agent prompt` / `pane send-keys` — pane-addressed, no focus race,
-// same as tmux. No shell command line is built: env rides `--env` (still held
-// to ENV_TOKEN), kimi sources the same kimi.env in the pane's shell first.
-
-// herdr agent names: [a-z][a-z0-9_-]{0,31}, unique among live agents.
-export function herdrAgentBaseName(cwd: string, agent: SpawnAgent): string {
-  return agentTmuxSessionName(cwd, agent).toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 28)
-}
-
-async function herdrNameTaken(name: string, h: Herdr): Promise<boolean> {
-  try {
-    await h.call(["agent", "get", name])
-    return true
-  } catch {
-    return false // agent_not_found (anything else surfaces at agent start)
-  }
-}
-
-async function uniqueHerdrAgentName(cwd: string, agent: SpawnAgent, h: Herdr): Promise<string> {
-  const base = herdrAgentBaseName(cwd, agent)
-  if (!(await herdrNameTaken(base, h))) return base
-  for (let i = 2; i < 100; i++) {
-    if (!(await herdrNameTaken(`${base}-${i}`, h))) return `${base}-${i}`
-  }
-  return `${base}-${Date.now() % 1000}`
-}
-
-// Bounded below the phone's patience; claude is normally ready in 2-5 s.
-export const HERDR_START_TIMEOUT_MS = 20_000
-
-/** A fixed agent name (an identity token: taken = error, never suffixed) and plain-token agent args after `--`. */
-export interface HerdrSpawnOpts { name: string; args?: string[] }
+/** A fixed session name (an identity token: taken = error, never suffixed) and plain-token agent args after `--`. */
+export interface DetachedSpawnOpts { name: string; args?: string[] }
 
 const AGENT_ARG = /^[A-Za-z0-9_.=-]+$/
-
-export async function spawnInHerdr(
-  cwd: string,
-  agent: SpawnAgent,
-  env?: Record<string, string>,
-  h: Herdr = realHerdr,
-  opts?: HerdrSpawnOpts,
-): Promise<SpawnResult> {
-  const envArgs = checkEnv(env).flatMap(([k, v]) => ["--env", `${k}=${v}`])
-  const agentArgs = opts?.args ?? []
-  const badArg = agentArgs.find((a) => !AGENT_ARG.test(a))
-  if (badArg !== undefined) return { ok: false, app: "herdr", error: `spawn args: unsafe value ${JSON.stringify(badArg)}` }
-  const gate = await h.gate()
-  if (gate) return { ok: false, app: "herdr", error: `herdr_unavailable: ${gate}`, fallback: gate }
-
-  if (opts && await herdrNameTaken(opts.name, h)) return { ok: false, app: "herdr", error: `name_taken: ${opts.name}` }
-  const name = opts?.name ?? await uniqueHerdrAgentName(cwd, agent, h)
-  let paneId = ""
-  let workspaceId = ""
-  let terminalId = ""
-  try {
-    const r = await h.call(["workspace", "create", "--cwd", cwd, "--label", name, ...envArgs, "--no-focus"])
-    workspaceId = (r.workspace as { workspace_id?: string } | undefined)?.workspace_id ?? ""
-    const root = r.root_pane as { pane_id?: string; terminal_id?: string } | undefined
-    paneId = root?.pane_id ?? ""
-    terminalId = typeof root?.terminal_id === "string" ? root.terminal_id : ""
-  } catch (err) {
-    return { ok: false, app: "herdr", error: `herdr workspace create: ${(err as Error).message}` }
-  }
-  if (!paneId) return { ok: false, app: "herdr", error: "herdr workspace create: no root_pane.pane_id" }
-  // Ours from here: claude's SessionStart hook can arrive before `agent start`
-  // returns, and the workspace close on exit looks this record up.
-  noteHerdrAgent(paneId, name, { workspaceId, terminalId })
-
-  try {
-    if (agent === "kimi") await h.call(["pane", "run", paneId, KIMI_SOURCE])
-    await h.call(
-      ["agent", "start", name, "--kind", agent === "codex" ? "codex" : "claude", "--pane", paneId, "--timeout", String(HERDR_START_TIMEOUT_MS),
-        ...(agentArgs.length ? ["--", ...agentArgs] : [])],
-      HERDR_START_TIMEOUT_MS + 5_000,
-    )
-  } catch (err) {
-    // Blocked during startup (a dialog): the agent runs and its hooks will
-    // register it — the phone can answer from there.
-    if (herdrErrorCode(err) !== "agent_not_ready") {
-      forgetHerdrAgent(paneId)
-      // Only the workspace this create made, still alone and still ours (label,
-      // ids, no shell mark): a restore can reissue the id to someone else's.
-      const ws = await closableWorkspace(paneId, h, { name, workspaceId, terminalId }).catch(() => "")
-      if (ws) await h.call(["workspace", "close", ws]).catch(() => undefined)
-      return { ok: false, app: "herdr", error: `herdr agent start: ${(err as Error).message}` }
-    }
-  }
-  return { ok: true, app: "herdr", sessionName: name, herdrPane: paneId }
-}
-
-// What Ghostty runs: plain `herdr` attaches to the persistent session (there
-// is no per-workspace attach; `workspace focus` picks what it shows). The
-// absolute path because Ghostty's login shell may not have the server's PATH.
-// `open -na Ghostty.app --args -e <cmd>`: Ghostty's macOS CLI can't open a
-// window itself; -e sets initial-command, the new instance's first window.
-export function ghosttyOpenArgv(herdrBin = process.env.HERDR_BIN || Bun.which("herdr") || "herdr"): string[] {
-  return ["open", "-na", "Ghostty.app", "--args", "-e", herdrBin]
-}
-
-// "ghostty": the "auto" herdr spawn, then its workspace focused and a Ghostty
-// window attached. The agent already runs, so a failed open is logged and the
-// spawn still succeeds (app "herdr": the phone sees it, no desk window).
-export async function spawnInGhostty(
-  cwd: string,
-  agent: SpawnAgent,
-  env: Record<string, string> | undefined,
-  deps: {
-    herdr: typeof spawnInHerdr
-    h: Herdr
-    run: TmuxArgvRunner
-    log: (line: string) => void
-  } = { herdr: spawnInHerdr, h: realHerdr, run: realDetachedDeps.run, log: companionLog },
-): Promise<SpawnResult> {
-  const r = await spawnMacAuto(cwd, agent, env, deps)
-  if (!r.ok || !r.herdrPane) return r
-  const ws = herdrOwnerFor(r.herdrPane)?.workspaceId
-  if (ws) await deps.h.call(["workspace", "focus", ws]).catch((err) => deps.log(`spawn: herdr workspace focus ${ws}: ${(err as Error).message}`))
-  const open = await deps.run(ghosttyOpenArgv(), 10_000)
-  if (open.code !== 0) {
-    deps.log(`spawn: Ghostty open failed (${open.stderr.trim() || `exit ${open.code}`}); ${r.sessionName} runs in herdr`)
-    return r
-  }
-  return { ...r, app: "Ghostty" }
-}
-
-// "auto": herdr only (Stage 1). A gate failure comes back as herdr_unavailable
-// and is logged; it never falls back to tmux.
-export async function spawnMacAuto(
-  cwd: string,
-  agent: SpawnAgent,
-  env: Record<string, string> | undefined,
-  deps: {
-    herdr: typeof spawnInHerdr
-    log: (line: string) => void
-  } = { herdr: spawnInHerdr, log: companionLog },
-): Promise<SpawnResult> {
-  const { fallback, ...r } = await deps.herdr(cwd, agent, env)
-  if (fallback) deps.log(`spawn: herdr unavailable (${fallback}), no tmux fallback (herdr-only); fix herdr or ${HERDR_VERSIONS_ENV}`)
-  return r
-}
-
-// Linux / headless server path (Zettlab). No GUI Terminal: "auto" is a herdr
-// workspace on the host's herdr server (scripts/herdr-zettlab-setup.sh; panes
-// sized by its headless_cols/rows = 220x60), nothing else: app "tmux" is
-// refused upstream (spawnCompanionSession). Attach over SSH with
-// `herdr --remote` / the Mac's `herdr machine`.
-export function spawnLinux(
-  cwd: string,
-  app: SpawnApp,
-  agent: SpawnAgent,
-  env: Record<string, string> | undefined,
-  deps: {
-    herdr: typeof spawnInHerdr
-    log: (line: string) => void
-  } = { herdr: spawnInHerdr, log: companionLog },
-): Promise<SpawnResult> {
-  if (app === "ghostty") {
-    return Promise.resolve({ ok: false, error: `app="${app}" is macOS-only; use "herdr" or "auto" on this server` })
-  }
-  if (app === "herdr") return deps.herdr(cwd, agent, env)
-  return spawnMacAuto(cwd, agent, env, deps)
-}
 
 // A spawn in the bare home dir moves to ~/work on Linux. Claude Code's Linux
 // sandbox (bwrap) masks .git/config, .git/hooks and .git/info/exclude of the cwd
@@ -475,22 +302,14 @@ export async function spawnCompanionSession(opts: {
   // Extra environment for the spawned agent, exported inside its tmux command
   // so hooks launched by that agent inherit it (PRJ-OR1T Phase 8).
   env?: Record<string, string>
-  // herdr only (takeover): a fixed agent name and claude args; a gate failure is
-  // an error here, never a tmux fallback.
-  herdr?: HerdrSpawnOpts
   // Takeover: the main checkout whose MCP-server choices the worktree inherits.
   mcpFrom?: string
 }): Promise<SpawnResult> {
-  // Stage 1: no new tmux sessions. Refused before the cwd is resolved or
-  // trusted, so the request has no side effect. Existing tmux sessions keep
-  // working: inject, mirror and dialogs resolve their pane as before.
-  if (opts.app === "tmux") return { ok: false, error: TMUX_RETIRED }
   if (opts.app !== undefined && RETIRED_APPS.has(opts.app)) return { ok: false, error: APP_RETIRED, hint: APP_RETIRED_HINT }
   const cwd = resolveSpawnCwd(opts.cwd)
   if ("error" in cwd) return { ok: false, error: cwd.error }
   const resolved = cwd.dir
 
-  const app = (opts.app ?? "auto") as SpawnApp
   const agent: SpawnAgent =
     opts.agent === "codex" || opts.agent === "kimi" ? opts.agent : "claude"
 
@@ -505,8 +324,5 @@ export async function spawnCompanionSession(opts: {
   // folder-trust dialog (codex has no such gate, so skip it there).
   if (agent !== "codex") ensureFolderTrusted(resolved, opts.mcpFrom)
 
-  if (opts.herdr) {
-    return spawnInTmuxDetached(resolved, agent, opts.env, realDetachedDeps, opts.herdr)
-  }
   return spawnInTmuxDetached(resolved, agent, opts.env)
 }

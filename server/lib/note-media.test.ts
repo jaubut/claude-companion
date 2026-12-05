@@ -10,6 +10,7 @@ import { storeImageBase64 } from "./media"
 import { NOTE_MEDIA_MAX_IMAGES, noteContextBlocks } from "./note-media"
 import { storeSentFile } from "./sent-files"
 import type { QueryFn, Row } from "./turso"
+import { resetVoiceMemoTranscriptsForTests } from "./voice-memo"
 
 // PRJ-FL49 Phase 2: a linked note's attachments as content blocks. Real stores: the media and
 // sent-files stores in a tmp dir, and the notes DB's real `inbox_entries` CREATE TABLE (copied from
@@ -24,6 +25,9 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "note-media-"))
   process.env.COMPANION_MEDIA_DIR = join(dir, "media")
   process.env.COMPANION_SENT_FILES_DIR = join(dir, "sent")
+  // voice-memo caches its transcripts connection on first use, process-wide: rebind
+  // it to this file's COMPANION_DB_PATH so the on-device transcript row below is read.
+  resetVoiceMemoTranscriptsForTests()
 })
 
 afterAll(() => {

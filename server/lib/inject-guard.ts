@@ -65,7 +65,6 @@ export type PaneNotReadyReason =
   | "input_not_empty"    // the user (or a lost inject) has text in the box
   | "shortcuts_overlay"  // the "?" shortcuts list under the box
   | "panel_open"         // key hints under the box: a panel has focus
-  | "agent_blocked"      // herdr refused the prompt: an approval/question is up
 
 const DIVIDER_RE = /^[\s▔─━═]{8,}$|^\s*[▔─━═]{8,}.*[▔─━═]\s*$/
 const REVIEW_PENDING_RE = /Ready to submit your answers\?/
@@ -132,8 +131,7 @@ export interface InjectAttempt {
   // still holding that pane after being asked to let go. Undefined means "not
   // applicable / free". See `busy_flow` below.
   paneFree?: boolean
-  // `tmux capture-pane -e` of the target's pane (or herdr `pane read` of a
-  // herdr-only session), taken just before the inject. Undefined when the
+  // `tmux capture-pane -e` of the target's pane, taken just before the inject. Undefined when the
   // target has neither (nothing to check — the AppleScript path types into a
   // focused tty). Null when the read failed, which refuses: a pane that cannot
   // be read is not one to type into blind.

@@ -1,48 +1,30 @@
-// The phone's "Terminal" view of a herdr or tmux Claude session — the real
+// The phone's "Terminal" view of a tmux Claude session — the real
 // Claude TUI, mirrored off its pane instead of a PTY this server owns
 // (lib/terminal-bridge.ts is the plain-shell twin). One loop (PaneMirror) over
-// a source per backend (wiring/pane-mirror.ts): herdr's socket below, or tmux
-// `capture-pane -e -p` + `send-keys -H` (2026-10-30). A tmux pane has no
+// the tmux source (wiring/pane-mirror.ts): `capture-pane -e -p` +
+// `send-keys -H` (2026-10-30). A tmux pane has no
 // sizer: `resize-pane` would move the Mac's own layout with nothing to give
 // it back, so the phone scales/pans at the pane's width, and a phone resize
 // is ignored. Each host's server mirrors its own sessions (no relay).
 //
-// Why polling: herdr 0.9.5 lists `pane_output_changed` in its event schema,
-// but `events.subscribe` rejects it (unknown variant) and `events.wait` only
-// matches agent status (unsupported_event_wait_match). `pane.read` carries
-// `revision: 0` always. So the mirror polls `pane.read --source visible
-// --format ansi` over the socket (lib/herdr-socket.ts, ~0.7 ms while Claude
-// streams) and sends a frame only when the screen changed.
-//
 // Frames: server → phone text = JSON control ({"type":"size",cols,rows} and
 // {"type":"focus",top,bottom} before the first frame and on change); binary =
 // one full repaint (cursor-addressed rows, each cleared first). Phone → server binary = keystrokes as bytes,
-// passed to `pane.send_text`, which writes them to the PTY verbatim (measured:
-// ESC[B moves Claude's "/" menu, a lone ESC closes it, \x03 is Ctrl-C).
+// sent to the pane as `send-keys -H` hex (ESC sequences, \x03 and UTF-8 land
+// byte-exact).
 // Phone → server text = {"type":"scrollback","lines":N} (opt-in, newer
 // apps): the server answers that viewer alone with {"type":"history","lines":M}
 // and then ONE binary frame of M plain rows (CRLF between rows, SGR reset at
 // each row's end, no cursor addressing): the pane's last M lines, the visible
-// screen included (`pane.read --source recent --lines N`). N is capped at
+// screen included. N is capped at
 // MIRROR_MAX_SCROLLBACK; one answer per viewer per MIRROR_SCROLLBACK_MIN_MS
 // (a request inside the window is answered when it ends, latest wins). No
 // history (a tmux pane, a failed read) → {"type":"history","lines":0} and no
 // binary frame. A viewer that never asks gets exactly the frames above.
-// Phone → server text = {"type":"resize",cols,rows}: the pane is sized to the
-// smallest viewer through a `herdr terminal session control` process held
-// for as long as any viewer has sent a size (wiring/pane-mirror.ts). herdr
-// resizes only that pane's PTY and locks it against the Mac's layout; the
-// Mac keeps typing into it and sees it drawn at phone width in the corner of
-// its rect. When the controller goes (released, killed, or this server dies
-// and its stdin hits EOF) herdr gives the pane back the Mac's layout size
-// (measured on 0.9.5 against an isolated server). One controller per pane:
-// someone else's (a `herdr terminal attach`) refuses ours, and the phone
-// then keeps the Mac's width (e.g. 153x54) to scale or pan, as with no
-// resize at all. A full `herdr` attach is not used: the last attached client
-// sets every pane's size and detaching doesn't restore it.
+// Phone → server text = {"type":"resize",cols,rows}: ignored — a tmux pane
+// has no sizer, so the phone keeps the pane's own width to scale or pan.
 
 import { clientOrigin, peerOf } from "./vault-guard"
-import { herdrPaneOf } from "./herdr"
 import { parseControl } from "./terminal-bridge"
 import { type PaneRef, paneKey, paneRefOf } from "./tmux-pane"
 
@@ -62,25 +44,24 @@ export const MIRROR_SCROLLBACK_MIN_MS = 1000
 
 // ── Upgrade gate ──────────────────────────────────────────────────────────
 
-// `tmux` set = a tmux pane (`pane` is its id), else a herdr pane.
-export interface MirrorTarget { key: string; pane: string; tmux?: PaneRef }
+export interface MirrorTarget { key: string; pane: string; tmux: PaneRef }
 export interface MirrorUpgradeDeps {
   authorized(req: Request): boolean // Bearer, header only
-  lookup(key: string): { key: string; herdrPane?: string; tmuxPane?: string; tmuxSocket?: string } | null
+  lookup(key: string): { key: string; tmuxPane?: string; tmuxSocket?: string } | null
   viewers(mirrorKey: string): number
 }
 
 const TMUX_PANE_ID = /^%\d+$/
 
-// One mirror per pane: a herdr id as is; tmux by (socket, pane), since pane
-// ids are unique per tmux server only. A herdr id never starts with "tmux|".
+// One mirror per pane, by (socket, pane), since pane ids are unique per tmux
+// server only.
 export function mirrorKey(t: MirrorTarget): string {
-  return t.tmux ? `tmux|${paneKey(t.tmux.pane, t.tmux.socket)}` : t.pane
+  return `tmux|${paneKey(t.tmux.pane, t.tmux.socket)}`
 }
 
 // The pane to mirror, or the refusal. Same order and codes as /api/terminal:
 // 401 auth, 403 network, 410 unknown key, then 409 not_herdr (no pane to
-// mirror; the name predates tmux) and 429. tmux first, like herdrPaneOf.
+// mirror; the name predates tmux, kept for decode-compat) and 429.
 export function paneMirrorUpgrade(req: Request, url: URL, deps: MirrorUpgradeDeps): MirrorTarget | Response {
   if (!deps.authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 })
   if (clientOrigin(req, peerOf(req)).transport === "untrusted") {
@@ -91,8 +72,7 @@ export function paneMirrorUpgrade(req: Request, url: URL, deps: MirrorUpgradeDep
   // Exact key only: resolveSession also accepts cwd:/sid: lookups.
   if (!s || s.key !== key) return Response.json({ ok: false, error: "target_gone" }, { status: 410 })
   const ref = paneRefOf(s)
-  const pane = ref ? "" : herdrPaneOf(s)
-  const t: MirrorTarget | null = ref ? (TMUX_PANE_ID.test(ref.pane) ? { key, pane: ref.pane, tmux: ref } : null) : pane ? { key, pane } : null
+  const t: MirrorTarget | null = ref && TMUX_PANE_ID.test(ref.pane) ? { key, pane: ref.pane, tmux: ref } : null
   if (!t) return Response.json({ ok: false, error: "not_herdr" }, { status: 409 })
   if (deps.viewers(mirrorKey(t)) >= MAX_MIRROR_VIEWERS) return Response.json({ ok: false, error: "too_many_viewers" }, { status: 429 })
   return t
@@ -100,7 +80,7 @@ export function paneMirrorUpgrade(req: Request, url: URL, deps: MirrorUpgradeDep
 
 // ── Frames ────────────────────────────────────────────────────────────────
 
-// herdr ends rows with CRLF and the visible read ends with one.
+// Captures may end rows with CRLF and the visible read ends with one.
 export function screenRows(ansi: string): string[] {
   const rows = ansi.replace(/\r\n/g, "\n").split("\n")
   if (rows.length > 1 && rows[rows.length - 1] === "") rows.pop()
@@ -115,7 +95,7 @@ export function visibleWidth(row: string): number {
 
 export interface MirrorSize { cols: number; rows: number }
 
-// Rows from the frame; cols from herdr's layout when it knows, never less
+// Rows from the frame; cols from the source's layout when it knows, never less
 // than the widest row (layout rects include borders and can lag).
 export function frameSize(ansi: string, layoutCols: number | null): MirrorSize {
   const rows = screenRows(ansi)
@@ -171,7 +151,7 @@ export function historyFrame(ansi: string): { lines: number; frame: string } {
 
 const decoder = new TextDecoder("utf-8", { fatal: false })
 
-// Phone keystrokes → the text for `pane.send_text`, or null (nothing to
+// Phone keystrokes → the text sent to the pane, or null (nothing to
 // send). Binary only: text frames are control (mirrorControl).
 export function mirrorInput(data: string | Uint8Array): string | null {
   if (typeof data === "string") return null

@@ -98,6 +98,14 @@ function transcripts(): Database {
   return tdb
 }
 
+// Test-only: drop the cached connection so the next transcripts() re-resolves
+// companionDbPath(). bun shares this module across test files, so the first
+// caller's COMPANION_DB_PATH would otherwise bind the whole run.
+export function resetVoiceMemoTranscriptsForTests(): void {
+  tdb?.close()
+  tdb = null
+}
+
 export function deviceTranscript(id: number): string | null {
   const row = transcripts().query("SELECT transcript FROM voice_memo_transcripts WHERE inbox_id = ?").get(id) as { transcript: string } | null
   return row?.transcript || null

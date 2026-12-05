@@ -53,8 +53,8 @@ let flags: { paused: boolean; spawns: number }
 let harnessWiring: ReturnType<typeof import("../wiring/brain").createBrainWiring>
 
 const BRAIN_SESSION = {
-  key: "herdr:p_brain", agent: "claude", label: "brain", title: "", sidConfirmed: true, agentStatus: "", waitingFor: "", cwd: "/srv/brain",
-  sessionId: "sid-brain", termProgram: "", tty: "", iTermSessionId: "", tmuxPane: "", herdrPane: "p_brain", taskId: "brain",
+  key: "headless:brain", agent: "claude", label: "brain", title: "", sidConfirmed: true, agentStatus: "", waitingFor: "", cwd: "/srv/brain",
+  sessionId: "sid-brain", termProgram: "", tty: "", iTermSessionId: "", tmuxPane: "", herdrPane: "headless:brain", taskId: "brain",
   waitingSince: 0, waitingKind: "", waitingRef: "", waitingReasons: [], pid: "5150", firstSeenAt: 0, lastSeenAt: 0,
 } as unknown as Session
 const sessions: Session[] = [BRAIN_SESSION, { ...BRAIN_SESSION, key: "tty:other", sessionId: "sid-other", taskId: "", pid: "6060", herdrPane: "" } as Session]
@@ -77,7 +77,7 @@ beforeAll(async () => {
   channels.ensureChannel("brain", "Brain")
   flags = { paused: false, spawns: 0 }
   const w = wiringMod.createBrainWiring({
-    now: Date.now, alive: async () => false, agentPane: async () => "", spawn: async () => { flags.spawns++; return { ok: true, herdrPane: "p_brain" } },
+    now: Date.now, alive: async () => false, agentPane: async () => "", spawn: async () => { flags.spawns++; return { ok: true, herdrPane: "headless:brain" } },
     stopAgent: async () => {}, sessions: () => sessions, sessionByKey: (k) => sessions.find((s) => s.key === k) ?? null, tagBrain: () => false,
     agentStatus: async () => "",
     lastReply: async () => "",
@@ -86,7 +86,7 @@ beforeAll(async () => {
     paused: { read: () => flags.paused, write: (on) => { flags.paused = on } },
     contextPct: () => null, compact: async () => true, dispatch, host: "test", log: () => {},
   })
-  w.setSpawnedPaneForTests("p_brain")
+  w.setSpawnedPaneForTests("headless:brain")
   w.onSessionStart(BRAIN_SESSION)
   harnessWiring = w
   const todoMod = await import("../wiring/brain-todo")
@@ -362,11 +362,36 @@ describe("/api/brain controls", () => {
   })
 })
 
+describe("POST /hooks/brain/sessions", () => {
+  beforeEach(() => {
+    // /api/brain controls above pause and resume: adopt the brain session again.
+    flags.paused = false
+    harnessWiring.setSpawnedPaneForTests("headless:brain")
+    harnessWiring.onSessionStart(BRAIN_SESSION)
+  })
+
+  test("list answers exactly {ok, liveSessions} — no workspaces, no mode", async () => {
+    const r = await call("POST", "/hooks/brain/sessions", { op: "list" }, { headers: AUTH })
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({
+      ok: true,
+      liveSessions: [
+        { key: "headless:brain", sessionId: "sid-brain", taskId: "brain", label: "brain", title: "", cwd: "/srv/brain", agent: "claude", waiting: false },
+        { key: "tty:other", sessionId: "sid-other", taskId: "", label: "brain", title: "", cwd: "/srv/brain", agent: "claude", waiting: false },
+      ],
+    })
+  })
+  test("the retired close op is an unknown op, with or without a workspaceId", async () => {
+    expect(await call("POST", "/hooks/brain/sessions", { op: "close", workspaceId: "w50" }, { headers: AUTH })).toMatchObject({ status: 400, json: { ok: false, error: "unknown_op" } })
+    expect(await call("POST", "/hooks/brain/sessions", { op: "close" }, { headers: AUTH })).toMatchObject({ status: 400, json: { ok: false, error: "unknown_op" } })
+  })
+})
+
 describe("POST /hooks/brain/thread", () => {
   beforeEach(() => {
     // /api/brain controls above pause and resume: adopt the brain session again.
     flags.paused = false
-    harnessWiring.setSpawnedPaneForTests("p_brain")
+    harnessWiring.setSpawnedPaneForTests("headless:brain")
     harnessWiring.onSessionStart(BRAIN_SESSION)
   })
 
@@ -401,7 +426,7 @@ describe("POST /hooks/brain/thread", () => {
 describe("POST /hooks/brain/todo", () => {
   beforeEach(() => {
     flags.paused = false
-    harnessWiring.setSpawnedPaneForTests("p_brain")
+    harnessWiring.setSpawnedPaneForTests("headless:brain")
     harnessWiring.onSessionStart(BRAIN_SESSION)
   })
 

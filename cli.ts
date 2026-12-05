@@ -189,7 +189,6 @@ if (subcommand && subcommand.length > 0) {
 import { createCompanionServer } from "./server/companion-server"
 import { rehydrateSessions } from "./server/lib/rehydrate"
 import { discoverLiveClaudes, expectFirstDiscovery } from "./server/lib/discover"
-import { reapScrapeSessions } from "./server/lib/command-offpane"
 import { startCodexFeedMonitor } from "./server/lib/codex-feed"
 import { startAgyFeedMonitor } from "./server/lib/agy-feed"
 import { getAuthToken, maskToken } from "./server/lib/auth"
@@ -261,11 +260,7 @@ function ensureCodexFeedMonitor(): void {
 // Discover live Claude/Codex processes first — gives us tty-keyed entries that
 // work for inject on boot. Rehydrate then fills in anything that's recently
 // active but not currently running.
-// Hidden /help enumeration sessions (cc-scrape-*, lib/command-offpane.ts):
-// register every one as hidden, then kill the ones a previous server left
-// behind, BEFORE the first discovery — an orphaned hidden claude is never
-// picked up as a user session. Unconfirmed kills are retried in the background.
-reapScrapeSessions().catch(() => []).then(() => discoverLiveClaudes()).then(({ registered }) => {
+discoverLiveClaudes().then(({ registered }) => {
   if (registered > 0) {
     console.log(`${dim}⚡ discovered ${registered} live agent process${registered === 1 ? "" : "es"}${reset}`)
   }

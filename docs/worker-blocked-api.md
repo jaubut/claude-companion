@@ -1,6 +1,6 @@
 # Blocked dispatch worker alerts
 
-A herdr dispatch worker (`dispatch-<id8>`) sitting on an interactive dialog (permission prompt, question) is surfaced to Jeremie as a card + push; he answers once, the runner types the key. Server: `server/lib/worker-blocked.ts`, `server/routes/worker-blocked.ts`. Runner: claude-config `tools/dispatch-runner.ts`.
+A dispatch worker (`dispatch-<id8>`) sitting on an interactive dialog (permission prompt, question) is surfaced to Jeremie as a card + push; he answers once, the runner types the key. Server: `server/lib/worker-blocked.ts`, `server/routes/worker-blocked.ts`. Runner: claude-config `tools/dispatch-runner.ts`.
 
 ## Runner → server (`/hooks/*`: loopback peer or Bearer, like `/hooks/dispatch-event`)
 

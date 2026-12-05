@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getAuthToken } from "../lib/auth"
-import { recordSession } from "../lib/sessions"
+import { listSessions, recordSession, removeSessionByKey } from "../lib/sessions"
 import { recordPeer } from "../lib/vault-guard"
 import { clients } from "../state"
 
@@ -36,6 +36,9 @@ afterAll(() => {
   clients.delete(fake)
   gauge.stop()
   server.stop(true)
+  // The session registry is shared module state: drop every g-sid-* session this
+  // file registered so later files (inject targeting) see a clean store.
+  for (const s of listSessions()) if (s.sessionId.startsWith("g-sid-")) removeSessionByKey(s.key)
 })
 
 function hook(path: string, body: unknown, peer = "127.0.0.1", headers: Record<string, string> = {}): Promise<Response | null> {

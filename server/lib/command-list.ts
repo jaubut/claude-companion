@@ -433,7 +433,7 @@ export async function closeHelpOverlay(deps: CloseHelpDeps): Promise<CloseHelpRe
 // what happens right after an Escape) passed as clean and released the flow a
 // frame before the dialog finished painting.
 //
-// Takes a `capture-pane -e` / herdr styled read (a plain one works too, minus
+// Takes a `capture-pane -e` styled read (a plain one works too, minus
 // dim detection): the overlay is matched on the unstyled text, the input line
 // on the styled one so dim predicted text reads as empty (as paneNotReady).
 export function isPaneClean(pane: string): boolean {

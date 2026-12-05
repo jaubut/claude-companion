@@ -58,7 +58,7 @@ describe("mergeGate: the verdict", () => {
     expect(await run(world({ origin: "web" }), tools)).toEqual({ ok: true, head: SHA, base: "main" })
   })
   test("a doc about a migration passes for a trusted origin", async () => {
-    expect(await run(world({ files: "docs/herdr-only-migration.md\t\n" }), tools)).toEqual({ ok: true, head: SHA, base: "main" })
+    expect(await run(world({ files: "docs/brain-api.md\t\n" }), tools)).toEqual({ ok: true, head: SHA, base: "main" })
   })
   test("a failed diff on a tainted PR stops it; a trusted PR never reads the diff", async () => {
     expect(await run(world({ origin: "web", failOn: "diff" }), tools)).toMatchObject({ status: 403, error: "tainted-sensitive" })

@@ -42,7 +42,6 @@ import { websocket } from "./ws"
 import { disableAutoSelectFamily } from "./lib/apns"
 import { waitForFirstDiscovery } from "./lib/discover"
 import { getShellSession } from "./lib/shell-sessions"
-import { startEndedSweep } from "./lib/ended-sessions"
 import { listSessions, resolveSession } from "./lib/sessions"
 import { MAX_ATTACHES_PER_KEY, TERMINAL_PATH, parseTerminalSize, shellNetworkRefusal } from "./lib/terminal-bridge"
 import { attachCount } from "./wiring/shell-sessions"
@@ -85,7 +84,6 @@ export function createCompanionServer(port: number) {
   // Before any outbound node:net / http2 connect (APNs, broker): Bun's
   // happy-eyeballs path is a known process crash — see lib/apns.ts.
   disableAutoSelectFamily()
-  startEndedSweep(listSessions)
   replayWorkerPrLinks()
   startDesignStateWatcher()
   // brain-v2: the supervised brain agent runs on the host that opts in (Zettlab).
@@ -204,9 +202,9 @@ export function createCompanionServer(port: number) {
         return new Response("WebSocket upgrade failed", { status: 500 })
       }
 
-      // ── Herdr pane mirror (lib/pane-mirror.ts) ──
+      // ── Pane mirror (lib/pane-mirror.ts) ──
       // Same gates as /api/terminal: header-only Bearer, the vault network
-      // rule, a session key this server knows, and it must be a herdr pane.
+      // rule, a session key this server knows, and it must have a tmux pane.
       if (url.pathname === PANE_MIRROR_PATH) {
         const t = paneMirrorUpgrade(req, url, { authorized: checkBearerHeaderOnly, lookup: resolveSession, viewers: mirrorViewerCount })
         if (t instanceof Response) return t

@@ -40,7 +40,7 @@ export interface TraceRef {
   audioId?: string
   /** A step row: what the brain is doing (BrainActivityKind), for the line's icon. */
   step?: string
-  /** A worker row: the herdr workspace the brain-workers reaper closed. */
+  /** A worker row (retired kind, replayed from persisted rows): the closed workspace. */
   workspaceId?: string
   /** A headless worker card (`headless:*`): its progress bar, lib/worker-progress-trace.ts. */
   progress?: WorkerProgress

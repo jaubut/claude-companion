@@ -20,7 +20,6 @@
 import { isAgentPidAlive, processStartMs } from "./agent-pid"
 import { deriveKey, hasStrongIdentity, hasTtyIdentity, makeLabel, mergeTmuxSocket } from "./session-identity"
 import { logRemoval } from "./session-removal-log"
-import { herdrSessionGone } from "./herdr-workspace"
 import {
   type WaitingKind,
   type WaitingReason,
@@ -58,7 +57,7 @@ export interface Session {
   // server. Pane ids are unique per server only, so (tmuxSocket, tmuxPane) is
   // the identity (lib/tmux-pane.ts). Optional so older fixtures still type.
   tmuxSocket?: string
-  herdrPane?: string // $HERDR_PANE_ID: with no tmuxPane, inject goes via herdr
+  herdrPane?: string // session address (name kept for wire compat): "headless:<kind>:<id>" on headless rows, "" otherwise
   herdrAgent?: string // agent name when this server spawned it (logs only)
   // The orchestrator task this session is a worker for, from
   // X-Companion-Task-Id (COMPANION_TASK_ID in the worker's env, issued at
@@ -118,7 +117,7 @@ function prune(now: number): boolean {
       if (!isAgentPidAlive(s.pid, s.agent)) {
         sessions.delete(key)
         logRemoval(s, "prune:pid-dead")
-        if (!adoptDead(s, now)) herdrSessionGone(s, listSessions, "killed")
+        adoptDead(s, now)
         changed = true
       }
       continue

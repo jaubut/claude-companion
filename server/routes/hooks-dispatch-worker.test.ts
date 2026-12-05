@@ -11,7 +11,7 @@ import { registerToken } from "../lib/push-tokens"
 import { resetDispatchWorkerCache } from "../lib/dispatch-worker"
 import { getPendingQuestions } from "../lib/questions"
 
-// Route-level, herdr dispatch workers (WP6). The herdr runner runs the worker's
+// Route-level dispatch workers (WP6). The runner runs the worker's
 // claude interactive in a pane, so — unlike `claude -p` — it has a tty and fires
 // every hook. Marker: DISPATCH_WORKER=1 in the claude process env, which the
 // server reads from the pid the hook scripts already send (X-Companion-Pid).

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getAuthToken } from "../lib/auth"
+import { removeToken } from "../lib/push-tokens"
 
 // A valid JSON object with a wrong-typed field, through the real server: 400,
 // never the 500 of a string method called on a number.
@@ -17,7 +18,12 @@ beforeAll(async () => {
   const { createCompanionServer } = await import("../companion-server")
   server = createCompanionServer(0) as unknown as { port: number; stop(force?: boolean): void }
 })
-afterAll(() => server.stop(true))
+afterAll(() => {
+  server.stop(true)
+  // The push-token store is shared module state: drop the token the iOS-bodies
+  // test registered so later files' push fan-out counts stay exact.
+  removeToken("b".repeat(32))
+})
 
 const send = (method: string, path: string, body: unknown): Promise<Response> => fetch(`http://127.0.0.1:${server.port}${path}`, {
   method,

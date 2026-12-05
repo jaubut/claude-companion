@@ -164,13 +164,8 @@ export async function deliverInject(text: string, key?: string, cwd?: string, bo
     companionLog(`\x1b[33minject: ${refused} sessions waiting, no target — cleared none\x1b[0m`)
   }
 
-  const res = await injectConfirmed(text, target ?? undefined, undefined, boundSid === undefined ? canDeliver : () => !!boundSid && getSessionByKey(key ?? "")?.sessionId === boundSid && (canDeliver?.() ?? true))
+  const res = await injectConfirmed(text, target ?? undefined, boundSid === undefined ? canDeliver : () => !!boundSid && getSessionByKey(key ?? "")?.sessionId === boundSid && (canDeliver?.() ?? true))
   if (!res.ok && res.error === "target_changed") return Response.json({ ok: false, error: res.error, key, cwd }, { status: 409 })
-  if (!res.ok && res.error === "pane_not_ready") {
-    // herdr refused it (agent_blocked): same 409 as the pre-inject refusal.
-    companionLog(`\x1b[31minject refused\x1b[0m — ${target?.label || target?.key} herdr agent blocked`)
-    return Response.json({ ok: false, error: res.error, key, cwd, reason: res.reason, excerpt: res.excerpt }, { status: 409 })
-  }
   if (!res.ok && res.error === "not_submitted") {
     // Typed but never submitted (no UserPromptSubmit after Enter + one
     // retry). Tell every client so the bubble is marked undelivered, and

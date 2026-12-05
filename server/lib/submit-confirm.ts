@@ -13,11 +13,9 @@
 // Enter once more if nothing came, waits again, and otherwise reports
 // `not_submitted` with a short pane excerpt.
 
-import { keyGate } from "./key-gate"
+import { INJECT_SEND_MS, keyGate } from "./key-gate"
 import { companionLog } from "./log"
 import { injectText, tmuxSendKeys, type InjectTarget } from "./keyboard-inject"
-import { INJECT_SEND_MS, deliverViaHerdr, isHooklessInput } from "./herdr-inject"
-import { type Herdr, herdrGateKey, herdrPaneOf, herdrSendKey, realHerdr } from "./herdr"
 import { inputLine, unstyle } from "./command-menu"
 import { type PaneRef, capturePane, paneKey, resolveTmuxRefFromTty, sendKeysArgs } from "./tmux-pane"
 import { readClaudeSessionFile } from "./discover"
@@ -43,8 +41,18 @@ export interface SubmitIdentity {
   pane?: string
 }
 
-// isHooklessInput lives in herdr-inject.ts (the herdr delivery needs it).
-export { isHooklessInput }
+// Slash commands (/exit, /clear, /model …) and `!` bash-mode run locally in
+// Claude Code and never fire UserPromptSubmit, so "no hook" is not evidence
+// of a lost prompt for them (log 2026-09-25: `/exit` delivered, session
+// ended, then flagged "not submitted"). Their proof, when there is one, is
+// the session ending or clearing — see noteSessionBoundary.
+// A slash command is `/name` whose first word has no second `/` — an
+// absolute path like `/Users/me/file.txt` is a normal prompt and fires the hook.
+export function isHooklessInput(text: string): boolean {
+  const t = text.trim()
+  if (t.startsWith("!")) return true
+  return /^\/[A-Za-z][\w:.-]*(?:\s|$)/.test(t)
+}
 
 // Timer seam so the tests drive the window with a fake clock.
 export interface SubmitClock {
@@ -298,9 +306,6 @@ export type InjectOutcome =
   | { ok: false; error: "deliver_failed" }
   | { ok: false; error: "target_changed" }
   | { ok: false; error: "not_submitted"; excerpt: string }
-  // herdr refused the prompt: the agent sits at an approval/question
-  // (agent_blocked). Same code as the pre-inject pane_not_ready refusal.
-  | { ok: false; error: "pane_not_ready"; reason: "agent_blocked"; excerpt: string }
 
 // Should the inject route write the user_prompt feed event (and start the
 // "Thinking" pill) itself? Only when nothing else will: a delivery that
@@ -378,10 +383,9 @@ function withPaneLock<T>(pane: string, fn: () => Promise<T>): Promise<T> {
 // injectText + submit confirmation. Only Claude sessions in a tmux pane are
 // confirmed: that is where the hook is guaranteed and the pane is readable.
 // Everything else keeps the old "delivered = sent" answer (confirmed: false).
-// `herdr` is a test seam.
 // A Claude prompt (not /cmd or !cmd) is recorded as a phone origin until its
 // hook consumes it; a failed or already-confirmed inject drops the record.
-export async function injectConfirmed(text: string, target: ConfirmTarget | undefined, herdr: Herdr = realHerdr, isCurrent?: () => boolean): Promise<InjectOutcome> {
+export async function injectConfirmed(text: string, target: ConfirmTarget | undefined, isCurrent?: () => boolean): Promise<InjectOutcome> {
   const origin = target && (target.agent ?? "claude") === "claude" && !isHooklessInput(text)
     ? notePhoneOrigin({ key: target.key, sessionId: target.sessionId, tty: target.tty }, text)
     : null
@@ -392,15 +396,13 @@ export async function injectConfirmed(text: string, target: ConfirmTarget | unde
     if (!isCurrent()) targetChanged = true
     return !targetChanged
   } : undefined
-  const delivered = await injectRouted(text, target, herdr, canDeliver)
+  const delivered = await injectRouted(text, target, canDeliver)
   const res: InjectOutcome = targetChanged ? { ok: false, error: "target_changed" } : delivered
   if (origin && (!res.ok || res.confirmed)) origin.drop()
   return res
 }
 
-async function injectRouted(text: string, target: ConfirmTarget | undefined, herdr: Herdr, canDeliver?: () => boolean): Promise<InjectOutcome> {
-  const herdrPane = herdrPaneOf(target)
-  if (target && herdrPane) return injectHerdr(text, target, herdrPane, herdr, canDeliver)
+async function injectRouted(text: string, target: ConfirmTarget | undefined, canDeliver?: () => boolean): Promise<InjectOutcome> {
   const ref = target && (target.agent ?? "claude") === "claude" ? await confirmPane(target) : null
   if (!target || !ref) {
     return (await injectText(text, target, { canDeliver })) ? { ok: true, confirmed: false } : { ok: false, error: "deliver_failed" }
@@ -440,44 +442,4 @@ function confirmOutcome(r: ConfirmResult, where: string): InjectOutcome {
   if (!r.ok) return r
   if (r.confirmed) return { ok: true, confirmed: true, retried: r.retried }
   return "command" in r ? { ok: true, confirmed: false, command: true } : { ok: true, confirmed: false, queued: true }
-}
-
-// The herdr twin of the tmux path above: same pane lock, same watch armed
-// before the Enter, same confirmSubmit (#51). Delivery is `herdr agent
-// prompt`; the Enter retry and the read-back go through `pane send-keys` /
-// `pane read`. Never AppleScript.
-async function injectHerdr(text: string, target: ConfirmTarget, pane: string, h: Herdr, canDeliver?: () => boolean): Promise<InjectOutcome> {
-  const where = herdrGateKey(pane)
-  return withPaneLock(where, async (): Promise<InjectOutcome> => {
-    const hookless = isHooklessInput(text)
-    const watch = watchSubmit({ key: target.key, sessionId: target.sessionId, tty: target.tty }, { boundary: hookless, text })
-    try {
-      const d = await deliverViaHerdr(pane, text, { typed: hookless, herdr: h, canDeliver })
-      if (!d.ok) {
-        companionLog(`\x1b[31mdeliver failed\x1b[0m (herdr ${pane}) — ${d.reason}`)
-        if (!d.blocked) return { ok: false, error: "deliver_failed" }
-        return { ok: false, error: "pane_not_ready", reason: "agent_blocked", excerpt: paneExcerpt(await h.read(pane)) }
-      }
-      companionLog(`\x1b[32mdelivered (herdr)\x1b[0m → ${pane}`)
-      if ((target.agent ?? "claude") !== "claude") return { ok: true, confirmed: false }
-      const r = await confirmSubmit({
-        watch,
-        text,
-        pressEnter: async () => {
-          try {
-            return await keyGate.send(where, "Enter", async (signal) => canDeliver && !canDeliver()
-              ? false : herdrSendKey(pane, "Enter", h, canDeliver ? signal : undefined), { timeoutMs: INJECT_SEND_MS })
-          } catch {
-            return false
-          }
-        },
-        capture: () => h.read(pane),
-        busy: busyOf(target),
-        hookless,
-      })
-      return confirmOutcome(r, where)
-    } finally {
-      watch.close()
-    }
-  })
 }

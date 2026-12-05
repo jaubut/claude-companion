@@ -23,7 +23,7 @@ let chat: typeof import("../lib/orchestrator-chat")
 let sqlite: typeof import("../lib/orchestrator-db")["db"]
 
 const BRAIN_SESSION = {
-  key: "herdr:p_brain",
+  key: "headless:brain",
   agent: "claude",
   label: "brain",
   title: "",
@@ -36,7 +36,7 @@ const BRAIN_SESSION = {
   tty: "",
   iTermSessionId: "",
   tmuxPane: "",
-  herdrPane: "p_brain",
+  herdrPane: "headless:brain",
   taskId: "brain",
   waitingSince: 0,
   waitingKind: "",
@@ -59,7 +59,9 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
-  sqlite.exec("DELETE FROM orchestrator_turns")
+  // Wipe our turns between tests, but keep the preload's legacy 'main'→'general'
+  // fixture row (id 't1') — orchestrator-chat.test.ts asserts it survives.
+  sqlite.exec("DELETE FROM orchestrator_turns WHERE id <> 't1'")
 })
 
 function makeHarness(overrides: {

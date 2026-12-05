@@ -142,7 +142,7 @@ test("an answered card stays answered when the runner closes it", async () => {
   expect((await h.call("POST", `/hooks/worker-blocked/${id}/close`)).json).toMatchObject({ state: "answered", choice: { key: "3" } })
 })
 
-// End to end over the live wiring (sqlite turn store) and a fake herdr pane: the
+// End to end over the live wiring (sqlite turn store) and a fake pane: the
 // runner posts the dialog, the phone answers, the runner polls and types the key.
 test("e2e: fake worker dialog → persisted card → choice → keys sent to the pane", async () => {
   const call = async (method: string, path: string, body?: unknown, key?: string) => {
@@ -159,7 +159,7 @@ test("e2e: fake worker dialog → persisted card → choice → keys sent to the
   const second = await call("POST", `/api/orchestrator/worker-blocked/${id}/choose`, { optionId: "3" }, "phone-tap-2")
   const poll = await call("GET", `/hooks/worker-blocked/${id}`)
   const choice = poll.json.choice as { key: string } | null
-  if (choice) pane.keys.push(choice.key) // what the runner sends through herdr
+  if (choice) pane.keys.push(choice.key) // what the runner sends
   expect(posted.status).toBe(201)
   expect(second.status).toBe(409)
   expect(pane.keys).toEqual(["1"])

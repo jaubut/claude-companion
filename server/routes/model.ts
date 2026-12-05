@@ -96,8 +96,8 @@ function buildHeadlessChoices(session: Session): ModelChoice[] {
 // Model control routes (PRJ-OR1T Phase 14, gap-table A1·A2·A3).
 //
 // Two calls: `open` puts the picker up and hands back the real list, `set`
-// drives it. Both go through the session's pane (tmux, else herdr:
-// lib/session-pane.ts) the same way lib/dialogs.ts already does; see lib/model-control.ts for why the picker is driven rather than
+// drives it. Both go through the session's tmux pane
+// (lib/session-pane.ts) the same way lib/dialogs.ts already does; see lib/model-control.ts for why the picker is driven rather than
 // `/model <id>` sent as text.
 
 // How long to wait for the pane to reach the state we asked for, and how often

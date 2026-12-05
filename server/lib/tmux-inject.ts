@@ -1,6 +1,5 @@
-import { KeyGateTimeout, keyGate } from "./key-gate"
+import { INJECT_QUEUE_MS, INJECT_SEND_MS, KeyGateTimeout, keyGate } from "./key-gate"
 import { paneKey, tmuxArgv, tmuxSocketFlags } from "./tmux-pane"
-import { INJECT_QUEUE_MS, INJECT_SEND_MS } from "./herdr-inject"
 
 // $TMUX_PANE is always "%N" (pane id). Reject anything else — stale targets,
 // session names, or accidentally-shell-quoted strings — before we spawn tmux.

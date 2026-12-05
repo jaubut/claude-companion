@@ -41,6 +41,12 @@ import { tmuxArgv } from "./tmux-pane"
 // A healthy send-keys returns in a few ms; this is only for a wedged tmux.
 export const SEND_TIMEOUT_MS = 3_000
 
+// An inject's key-gate turn must START within INJECT_QUEUE_MS of the call or
+// it is refused, never typed late (Codex round 3: a wedged sender held it, and
+// the global lock, forever); once started it is bounded by INJECT_SEND_MS.
+export const INJECT_QUEUE_MS = 2_000
+export const INJECT_SEND_MS = 4_000
+
 export class KeyGateTimeout extends Error {
   constructor(message: string) {
     super(message)

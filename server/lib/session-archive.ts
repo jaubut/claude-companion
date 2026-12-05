@@ -1,9 +1,7 @@
 // Keeps the drawer clean: idle sessions with no activity for a day and "done" worker cards an hour after their
-// task finished leave the live list. An ended row is an interactive session, so it gets the idle day too.
-// Archived = out of the list until real activity brings the session back (sessions.ts archiveSession). Runs at boot and every minute; the first passes after
+// task finished leave the live list. Archived = out of the list until real activity brings the session back (sessions.ts archiveSession). Runs at boot and every minute; the first passes after
 // boot discovery are the one-time prune of whatever a deploy finds stale.
 
-import { type EndedStore, endedStore } from "./ended-sessions"
 import { type Session, archiveSession, listSessions } from "./sessions"
 
 const HOUR_MS = 60 * 60 * 1000
@@ -31,20 +29,16 @@ export function archiveReason(s: Session, now: number, policy: ArchivePolicy, wo
   return now - (s.lastActiveAt ?? s.lastSeenAt) >= policy.idleMs ? "idle" : null
 }
 
-/** One pass. Returns how many sessions and ended rows left the drawer. */
+/** One pass. Returns how many sessions left the drawer. */
 export function archiveStaleSessions(
   workerDoneAt: WorkerDoneAt,
   policy: ArchivePolicy = DEFAULT_POLICY,
   now = Date.now(),
-  ended: EndedStore = endedStore,
 ): number {
   let n = 0
   for (const s of listSessions()) {
     const reason = archiveReason(s, now, policy, workerDoneAt)
     if (reason && archiveSession(s.key, reason)) n++
-  }
-  for (const e of ended.list()) {
-    if (now - e.endedAt >= policy.idleMs) { ended.drop(e.key); n++ }
   }
   return n
 }

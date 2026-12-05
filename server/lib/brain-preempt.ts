@@ -55,7 +55,7 @@ const MUTATING_FILE_TOOLS = new Set([
 
 const MUTATING_BIN_RE = /(?:^|[;&|]\s*|\s)(?:\.\/)?bin\/(ui|pr-merge|pr-close|pr-update-branch|pr-resolve-conflicts|deploy|propose|dispatch|task-cancel|todo|lead)\b/
 const MUTATING_WORKER_BIN_RE = /(?:^|[;&|]\s*|\s)(?:\.\/)?bin\/worker\s+(dispatch|interrupt)\b/
-const MUTATING_SESSIONS_BIN_RE = /(?:^|[;&|]\s*|\s)(?:\.\/)?bin\/sessions\s+(send|close|tell-brain)\b/
+const MUTATING_SESSIONS_BIN_RE = /(?:^|[;&|]\s*|\s)(?:\.\/)?bin\/sessions\s+(send|tell-brain)\b/
 const MUTATING_GH_OR_MAIL_CMD_RE = /(?:^|[;&|]\s*|\s)(?:gh\s+pr\s+(?:merge|close|comment|edit|create|ready)|gmail\.py\s+(?:send|reply|draft))\b/
 const READ_ONLY_SQL_RE = /^\s*(?:SELECT|WITH|PRAGMA|EXPLAIN)\b/i
 const MUTATING_SQL_RE = /\b(?:INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP|CREATE|TRUNCATE)\b/i

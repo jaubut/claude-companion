@@ -15,7 +15,7 @@ import { PR_ROWS_TTL_MS, triageEngine } from "./triage"
 // Repo view (docs/orchestrator-triage-api.md#repo-view):
 //   view(repo)  → the repo's open PRs (gh, cached PR_ROWS_TTL_MS) in plain words, its Needs you count, the agent
 //   agent(repo) → "Get an agent on it": ONE builder task for the blocked PRs, filed as Jeremie's tap (byHand:
-//                 origin jeremie → queued, herdr runner), exactly like wiring/body-agent.ts. Idempotent: an
+//                 origin jeremie → queued), exactly like wiring/body-agent.ts. Idempotent: an
 //                 open task with the same title is returned instead of a second one.
 // <repo> must be a REPO_MAP entry with a `github` slug; gh only ever sees that slug, in an argv array.
 
@@ -137,7 +137,7 @@ export function createRepoView(deps: RepoViewDeps): RepoView {
     const t = createProposal(agentPrompt(r.slug, blocked), r.path ?? "", `Repo view: resolve ${blocked.length} blocked PR(s) in ${r.name} (tapped "Get an agent on it")`, GENERAL_CHANNEL, {
       noteId, agent: AGENT, title,
     })
-    const out = await fileProposal(t.taskId, { noteId, agent: AGENT, byHand: true, runner: "herdr" }, deps.dispatch)
+    const out = await fileProposal(t.taskId, { noteId, agent: AGENT, byHand: true }, deps.dispatch)
     if (!out.ok) {
       // The tap was the approval: never leave a stray card to approve a second time.
       if (getTask(t.taskId)?.status === "proposed") setTaskStatus(t.taskId, "cancelled")

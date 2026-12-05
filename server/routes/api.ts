@@ -7,11 +7,8 @@ import { keyCommandGate, originLabel } from "../lib/vault-guard"
 import { type SpawnAgent, type SpawnResult, ensureFolderTrusted, resolveSpawnCwd, spawnCompanionSession } from "../lib/spawn-session"
 import { SESSION_ID_RE, listRecentSessions } from "../lib/recent-sessions"
 import { shellNetworkRefusal } from "../lib/terminal-bridge"
-import { checkoutForRepo, deliverSeed, parseSeed } from "../lib/spawn-seed"
+import { checkoutForRepo, parseSeed } from "../lib/spawn-seed"
 import { repoEntriesSafe } from "../lib/live-repo"
-import { deleteEnded, endedStore, resumeInPane } from "../lib/ended-sessions"
-import { herdrGatedKey, herdrGatedText } from "../lib/herdr"
-import { keyGate } from "../lib/key-gate"
 import { closeShellSession, spawnShellSession, wireSessions } from "../lib/shell-sessions"
 import { isSuperAuto, setSuperAuto } from "../lib/super-auto"
 import { clearLearned, forgetLearned, listLearned } from "../lib/learned-allow"
@@ -217,74 +214,13 @@ export async function handleApiRoute(req: Request, url: URL): Promise<Response |
       companionLog(`${red}spawn failed${reset} — ${result.error}`)
       return Response.json({ ok: false, error: result.error, ...(result.hint ? { hint: result.hint } : {}) }, { status: 400 })
     }
-    // Typed in the background once the session registers; only a herdr pane can be matched.
-    const seeded = !seed.seed ? undefined : !result.herdrPane ? "unsupported" : "pending"
-    if (seed.seed && result.herdrPane) {
-      const pane = result.herdrPane, text = seed.seed
-      void deliverSeed(pane, text, {
-        find: (p) => listSessions().find((s) => s.herdrPane === p),
-        inject: async (t, key) => {
-          const r = await deliverInject(t, key)
-          const j = await r.json().catch(() => ({})) as { error?: string }
-          return { ok: r.ok, error: j.error }
-        },
-        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-        now: Date.now,
-      }).then((out) => companionLog(`${cyan}spawn seed${reset} ${pane}: ${out}`))
-    }
-    return Response.json({ ok: true, app: result.app, cwd, agent, ...(seeded ? { seed: seeded } : {}) })
-  }
-
-  // ── Resume an ended session in its own herdr pane (lib/ended-sessions.ts) ──
-  // {key: "ended:<sessionId>"} → 200 {ok, via:"pane"} once `claude --resume`
-  // is typed; the row leaves when the resumed session shows up in the pane.
-  // Pane closed meanwhile → a new terminal resuming it (the spawn reply, as
-  // for agent "shell", key "shell:…"), under the shell spawn's network rule.
-  if (url.pathname === "/api/sessions/resume" && req.method === "POST") {
-    const body = await jsonObject<{ key?: unknown }>(req, {})
-    const key = typeof body.key === "string" ? body.key : ""
-    const ended = endedStore.get(key)
-    // headless-desk: the ended chat becomes a desk row; the next message resumes it headless.
-    if (deskEnabled()) {
-      const row = ended ? deskRunner.adopt({ agent: ended.agent === "codex" ? "codex" : "claude", sessionId: ended.sessionId, cwd: ended.cwd, title: ended.title }) : null
-      if (!row) return Response.json({ ok: false, error: "target_gone" }, { status: 410 })
-      endedStore.drop(key)
-      companionLog(`\x1b[36mresume\x1b[0m ${ended!.sessionId} → desk row ${row.key}`)
-      return Response.json({ ok: true, via: "headless", key: row.key })
-    }
-    const r = await resumeInPane(endedStore, key, {
-      sendText: (p, t) => herdrGatedText(keyGate, p, t),
-      sendKey: (p, k) => herdrGatedKey(keyGate, p, k),
-    })
-    if (r.ok) {
-      companionLog(`\x1b[36mresume\x1b[0m ${ended?.sessionId} typed in herdr pane ${ended?.herdrPane}`)
-      return Response.json({ ok: true, via: "pane" })
-    }
-    if (r.error === "pane_gone" && ended) return shellNetworkRefusal(req) ?? spawnShell(ended.cwd, ended.sessionId)
-    const status = { target_gone: 410, bad_resume: 400, pane_gone: 410, pane_busy: 409, send_failed: 502 }[r.error]
-    return Response.json({ ok: false, error: r.error }, { status })
-  }
-
-  // ── Delete an ended session: close its herdr pane, drop the row ──
-  // 200 {ok, closed} | 409 pane_busy (something runs in it) | 410 | 502 close_failed.
-  if (url.pathname === "/api/sessions/ended/delete" && req.method === "POST") {
-    const body = await jsonObject<{ key?: unknown }>(req, {})
-    const key = typeof body.key === "string" ? body.key : ""
-    const pane = endedStore.get(key)?.herdrPane
-    const r = await deleteEnded(endedStore, key)
-    if (r.ok) {
-      companionLog(`\x1b[35mended session deleted\x1b[0m ${key}${r.closed ? ` (herdr pane ${pane} closed)` : " (pane already gone)"}`)
-      return Response.json(r)
-    }
-    const status = { target_gone: 410, pane_busy: 409, close_failed: 502 }[r.error]
-    return Response.json(r, { status })
+    return Response.json({ ok: true, app: result.app, cwd, agent })
   }
 
   // ── Close a terminal row (lib/shell-sessions.ts closeShellSession) ──
   // {name} → 200 {ok, gone} (gone: it had already exited) | 400 bad_name |
   // 404 unknown_shell (not in the shell list) | 409 claude_running |
-  // 409 {code: close_unavailable} (a herdr shell; `error` is the sentence the
-  // phone shows, as it shows any code) | 502 kill_failed.
+  // 502 kill_failed.
   // The row leaves every client through the shell store's `sessions` broadcast.
   if (url.pathname === "/api/shell/close" && req.method === "POST") {
     const refused = shellNetworkRefusal(req)
@@ -297,7 +233,6 @@ export async function handleApiRoute(req: Request, url: URL): Promise<Response |
       companionLog(`\x1b[35mshell closed\x1b[0m ${name}${r.gone ? " (already gone)" : ""}`)
       return Response.json(r)
     }
-    if (r.error === "close_unavailable") return Response.json({ ok: false, error: "Type exit in the shell to close it", code: r.error }, { status: 409 })
     const status = { unknown_shell: 404, claude_running: 409, kill_failed: 502 }[r.error]
     return Response.json(r, { status })
   }
@@ -373,8 +308,8 @@ async function spawnDesk(rawCwd: string, seed: string | null): Promise<Response>
   return Response.json({ ok: true, app: "headless", cwd: cwd.dir, agent: "claude", key: row.key, ...(seed ? { seed: "pending" } : {}) })
 }
 
-// A login shell in a marked herdr pane (lib/shell-sessions.ts). Always herdr,
-// whatever `app` says: the phone attaches it through /api/terminal.
+// A login shell in a tagged tmux session (lib/shell-sessions.ts). The phone
+// attaches it through /api/terminal.
 // Replies with the session's wire record so the phone can open it at once.
 // `resume` (a Claude session id) types `claude --resume <id>` into it.
 async function spawnShell(rawCwd: string, resume: unknown): Promise<Response> {
@@ -391,7 +326,7 @@ async function spawnShell(rawCwd: string, resume: unknown): Promise<Response> {
     companionLog(`\x1b[31mspawn failed\x1b[0m — ${r.error}`)
     return Response.json({ ok: false, error: r.error, ...(r.session && { key: r.session.key, sessionName: r.session.name }) }, { status: 400 })
   }
-  return Response.json({ ok: true, app: "herdr", cwd: cwd.dir, agent: "shell", key: r.session.key, sessionName: r.session.name })
+  return Response.json({ ok: true, app: "tmux", cwd: cwd.dir, agent: "shell", key: r.session.key, sessionName: r.session.name })
 }
 
 async function handleResolve(req: Request): Promise<Response> {

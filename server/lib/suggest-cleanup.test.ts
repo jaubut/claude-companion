@@ -2,7 +2,7 @@ import { test, expect, beforeEach } from "bun:test"
 import { beginFlow, isPaneDirty, resetFlows, yieldPane } from "./command-scrape"
 import { type ClearablePane, finishSuggestProbe, leaveInputEmpty } from "./suggest-cleanup"
 
-// Claude Code's input box as a `capture-pane -e` / styled herdr read shows it.
+// Claude Code's input box as a styled `capture-pane -e` read shows it.
 const box = (typed: string) => `\n────────\n❯ ${typed}\n────────\n`
 const noSleep = async () => {}
 const KEY = "claude:tty:/dev/pts/9"
@@ -25,7 +25,7 @@ function fakePane(opts: { line: string; keyOk?: boolean; clears?: boolean }) {
 
 beforeEach(() => resetFlows())
 
-test("cleanup send fails (herdr key killed at the gate): flow ends clean:false and the next inject is held", async () => {
+test("cleanup send fails (key killed at the gate): flow ends clean:false and the next inject is held", async () => {
   const { pane, keys } = fakePane({ line: "/mo", keyOk: false })
   expect(beginFlow(KEY, "suggest")).toBe(true)
   expect(await finishSuggestProbe(KEY, pane, ["/mo"], "work", noSleep)).toBe(false)

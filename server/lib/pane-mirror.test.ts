@@ -7,7 +7,7 @@ import { recordPeer } from "./vault-guard"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-// Real Claude Code 2.1.310 screens read off a herdr pane (153x54).
+// Real Claude Code 2.1.310 screens read off a pane (153x54).
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "../../docs/fixtures/pane-mirror", `${name}.ansi`), "utf8")
 
 // A clock the test advances by hand.
@@ -78,7 +78,7 @@ test("coalescer: stop drops a pending frame", async () => {
 
 // ── frames ──
 
-test("rows: herdr's CRLF rows, the trailing newline is not a row", () => {
+test("rows: CRLF rows, the trailing newline is not a row", () => {
   expect(screenRows("a\r\nb\r\n")).toEqual(["a", "b"])
   expect(screenRows("\r\nx\r\n")).toEqual(["", "x"])
   expect(screenRows("")).toEqual([""])
@@ -115,9 +115,9 @@ function from(peer: string | null, url = "http://host:4245/api/pane-mirror?key=k
   if (peer) recordPeer(req, peer)
   return [req, new URL(url)]
 }
-const SESS: Record<string, { key: string; herdrPane?: string; tmuxPane?: string; tmuxSocket?: string }> = {
-  k1: { key: "k1", herdrPane: "w3:p1" },
-  tm: { key: "tm", herdrPane: "w3:p2", tmuxPane: "%4" },
+const SESS: Record<string, { key: string; tmuxPane?: string; tmuxSocket?: string }> = {
+  k1: { key: "k1", tmuxPane: "%9" },
+  tm: { key: "tm", tmuxPane: "%4" },
   tx: { key: "tx", tmuxPane: "%7", tmuxSocket: "/tmp/tmux-1000/cc" },
   bad: { key: "bad", tmuxPane: "main:0.1" },
   plain: { key: "plain" },
@@ -158,27 +158,26 @@ test("gate: unknown key, empty key and a non-exact (cwd:) lookup → 410; no pan
   }
 })
 
-test("gate: max viewers per pane → 429; tailnet/loopback with a herdr session → the pane", () => {
+test("gate: max viewers per pane → 429; tailnet/loopback with a tmux session → the pane", () => {
   expect((paneMirrorUpgrade(...from("100.88.1.2"), deps({ viewers: () => MAX_MIRROR_VIEWERS })) as Response).status).toBe(429)
-  expect(paneMirrorUpgrade(...from("100.88.1.2"), deps({ viewers: () => MAX_MIRROR_VIEWERS - 1 }))).toEqual({ key: "k1", pane: "w3:p1" })
-  expect(paneMirrorUpgrade(...from("127.0.0.1", undefined, { "x-forwarded-for": "100.101.102.103" }), deps())).toEqual({ key: "k1", pane: "w3:p1" })
+  expect(paneMirrorUpgrade(...from("100.88.1.2"), deps({ viewers: () => MAX_MIRROR_VIEWERS - 1 }))).toEqual({ key: "k1", pane: "%9", tmux: { pane: "%9", socket: "" } })
+  expect(paneMirrorUpgrade(...from("127.0.0.1", undefined, { "x-forwarded-for": "100.101.102.103" }), deps())).toEqual({ key: "k1", pane: "%9", tmux: { pane: "%9", socket: "" } })
 })
 
-test("gate: a tmux session (alone or inside herdr, where tmux wins) → a tmux target; herdr targets keep their shape", () => {
+test("gate: a tmux session → a tmux target, keyed by socket + pane", () => {
   const at = (k: string, over: Partial<MirrorUpgradeDeps> = {}) => paneMirrorUpgrade(...from("127.0.0.1", `http://h/api/pane-mirror?key=${k}`), deps(over))
   expect(at("tx")).toEqual({ key: "tx", pane: "%7", tmux: { pane: "%7", socket: "/tmp/tmux-1000/cc" } })
   expect(at("tm")).toEqual({ key: "tm", pane: "%4", tmux: { pane: "%4", socket: "" } })
-  expect(at("k1")).toEqual({ key: "k1", pane: "w3:p1" })
-  // The viewer cap counts per mirror key: a tmux pane never shares a herdr pane's count.
+  expect(at("k1")).toEqual({ key: "k1", pane: "%9", tmux: { pane: "%9", socket: "" } })
+  // The viewer cap counts per mirror key.
   const asked: string[] = []
   at("tx", { viewers: (k) => { asked.push(k); return 0 } })
   at("k1", { viewers: (k) => { asked.push(k); return 0 } })
-  expect(asked).toEqual(["tmux|/tmp/tmux-1000/cc|%7", "w3:p1"])
+  expect(asked).toEqual(["tmux|/tmp/tmux-1000/cc|%7", "tmux|%9"])
   expect((at("tx", { viewers: () => MAX_MIRROR_VIEWERS }) as Response).status).toBe(429)
 })
 
-test("mirrorKey: herdr id as is; tmux keyed by socket + pane, never colliding with a herdr id", () => {
-  expect(mirrorKey({ key: "k", pane: "w3:p1" })).toBe("w3:p1")
+test("mirrorKey: tmux keyed by socket + pane", () => {
   expect(mirrorKey({ key: "k", pane: "%7", tmux: { pane: "%7", socket: "" } })).toBe("tmux|%7")
   expect(mirrorKey({ key: "k", pane: "%7", tmux: { pane: "%7", socket: "/s" } })).toBe("tmux|/s|%7")
 })
@@ -341,7 +340,7 @@ test("hold: no viewer sized → no hold; sizes follow the smallest viewer; a vie
   expect(calls.length).toBe(6)
 })
 
-test("hold: frames report the held width, not herdr's (Mac) layout width; a lost hold goes back to the layout", async () => {
+test("hold: frames report the held width, not the source's layout width; a lost hold goes back to the layout", async () => {
   const { clock, advance } = fakeClock()
   const { src } = fakeSource(["abc\r\n", "abd\r\n", "abe\r\n"])
   const m = new PaneMirror("w3:p1", src, clock, { pollMs: 50, minFrameMs: 0 }, fakeSizer().sizer)

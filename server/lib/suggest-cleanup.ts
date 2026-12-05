@@ -1,9 +1,9 @@
 // The `/` suggest probe's input-line handling (routes/command.ts), for tmux
-// and herdr panes alike.
+// (tmux panes).
 //
 // The probe types `/prefix` into the session's real input box and must hand
 // the pane back empty. "The C-u was sent" is not proof of that: a send can
-// fail (herdr subprocess killed at the gate deadline, tmux error) or land
+// fail (a subprocess killed at the gate deadline, a tmux error) or land
 // without clearing, and a pane released as clean with `/prefix` still in the
 // box gets the next phone message typed on top of it. So the release verdict
 // is a fresh `-e` read of the input line after the clear, and anything short

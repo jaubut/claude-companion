@@ -22,9 +22,8 @@ export interface WsData {
   // it attaches and the phone's size. Such a socket is never in `clients`.
   terminal?: { key: string; cols: number; rows: number }
   // Set on a /api/pane-mirror socket (lib/pane-mirror.ts MirrorTarget): the
-  // session's key and pane, + its tmux address for a tmux pane. Never in
-  // `clients` either.
-  mirror?: { key: string; pane: string; tmux?: { pane: string; socket: string } }
+  // session's key, pane and its tmux address. Never in `clients` either.
+  mirror?: { key: string; pane: string; tmux: { pane: string; socket: string } }
   // Set on a /api/board/sync socket (wiring/board.ts): its tldraw sync session. Never in `clients`.
   board?: { sessionId: string }
   // Set on a /ws/lanes/:laneId socket (lib/canvas-event-log.ts): its canvas event-log lane. Never in `clients`.

@@ -1,8 +1,7 @@
 import { parseDialog, dialogSignature, type Dialog } from "./dialogs"
 import type { Session } from "./sessions"
-import { herdrPaneOf } from "./herdr"
 
-// Watches live tmux and herdr sessions for an open Claude Code dialog (/model, /mcp,
+// Watches live tmux sessions for an open Claude Code dialog (/model, /mcp,
 // trust, MCP-enable, a question the hook missed) and mirrors it to clients.
 //
 // Cheap gate first: Claude Code's ~/.claude/sessions/<pid>.json says
@@ -26,7 +25,7 @@ export interface SessionStatus {
 export interface DialogWatchDeps {
   now?(): number
   sessions(): Session[]
-  // The session's screen, plain text: its tmux pane, else its herdr pane.
+  // The session's screen, plain text, off its tmux pane.
   capture(s: Session): Promise<string | null>
   sessionStatus(pid: string): Promise<SessionStatus | null>
   hasPendingQuestion(s: Session): boolean
@@ -147,7 +146,7 @@ export function createDialogWatcher(deps: DialogWatchDeps): DialogWatcher {
   }
 
   async function check(s: Session): Promise<void> {
-    if (!s.tmuxPane && !herdrPaneOf(s)) { close(s.key); return }
+    if (!s.tmuxPane) { close(s.key); return }
     // Status file and pane parser are both Claude Code's. Codex has no
     // per-session status source (~/.codex/sessions holds rollout event logs
     // only), and its TUI parsed with Claude picker rules can mis-light a

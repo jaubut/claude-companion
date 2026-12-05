@@ -11,7 +11,7 @@
       "modules": [
         {
           "path": "companion-server.ts",
-          "lines": 247,
+          "lines": 245,
           "kind": "route-host",
           "exports": [
             "createCompanionServer"
@@ -126,7 +126,6 @@
             "lib/apns.ts",
             "lib/discover.ts",
             "lib/shell-sessions.ts",
-            "lib/ended-sessions.ts",
             "lib/sessions.ts",
             "lib/terminal-bridge.ts",
             "wiring/shell-sessions.ts",
@@ -1837,43 +1836,6 @@
           "externals": []
         },
         {
-          "path": "lib/brain-workers.ts",
-          "lines": 113,
-          "kind": "lib",
-          "exports": [
-            "ReapMode",
-            "Verdict",
-            "WsKind",
-            "WORKER_GRACE_MS",
-            "WORKER_SWEEP_MS",
-            "SETTLED_SWEEPS",
-            "TERMINAL_PHASES",
-            "WORKER_PREFIX",
-            "reapMode",
-            "workerLabel",
-            "envValue",
-            "SweepView",
-            "Decision",
-            "settledNow",
-            "BrainLive",
-            "classifyBrainWs",
-            "WorkerFacts",
-            "workerTaskId",
-            "classifyWorker"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/brain.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
           "path": "lib/brain.ts",
           "lines": 312,
           "kind": "lib",
@@ -2320,7 +2282,7 @@
         },
         {
           "path": "lib/command-menu.ts",
-          "lines": 273,
+          "lines": 272,
           "kind": "lib",
           "exports": [
             "CommandSuggestion",
@@ -2344,198 +2306,7 @@
           "imports": [
             "lib/command-list.ts",
             "lib/sessions.ts",
-            "lib/dialogs.ts",
-            "lib/herdr.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/command-offpane-cache.ts",
-          "lines": 226,
-          "kind": "lib",
-          "exports": [
-            "PreparedList",
-            "ListerDeps",
-            "PrepareRefusal",
-            "ListOutcome",
-            "LIST_TTL_MS",
-            "NEGATIVE_TTL_MS",
-            "TIMEOUT_NEGATIVE_TTL_MS",
-            "LIST_WAIT_MS",
-            "MAX_PARALLEL",
-            "createSlots",
-            "createCommandLister",
-            "PrepareDeps",
-            "prepareRealList",
-            "commandLister"
-          ],
-          "state": [
-            "let launchMemo",
-            "warnedOld: Set"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/command-list.ts",
-            "lib/command-offpane-herdr.ts",
-            "lib/command-offpane.ts",
-            "lib/command-offpane-launch.ts",
-            "lib/log.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/command-offpane-herdr.ts",
-          "lines": 193,
-          "kind": "lib",
-          "exports": [
-            "PaneReader",
-            "readPanePlain",
-            "resetHerdrScrapes",
-            "herdrScrapeRunner"
-          ],
-          "state": [
-            "scrapes: Map"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/herdr.ts",
-            "lib/herdr-socket.ts",
-            "lib/scrape-registry.ts",
-            "lib/command-offpane-launch.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/command-offpane-home.ts",
-          "lines": 334,
-          "kind": "lib",
-          "exports": [
-            "LINKED_CONFIG_ENTRIES",
-            "HOMES_DIR_NAME",
-            "ScrapeHomeSource",
-            "ScrapeHome",
-            "UnsafeDirError",
-            "verifyPrivateDir",
-            "BaseOptions",
-            "resolveHomesBase",
-            "currentHomesBase",
-            "knownHomesBase",
-            "globalConfigPath",
-            "isRealHome",
-            "createScrapeHome",
-            "removeScrapeHome",
-            "SweepOptions",
-            "liveHomes",
-            "sweepOrphanHomes",
-            "resetHomesBase"
-          ],
-          "state": [
-            "let baseMemo",
-            "PROC_ANSWERS: Set"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/command-offpane-launch.ts",
-          "lines": 255,
-          "kind": "lib",
-          "exports": [
-            "TmuxResult",
-            "tmuxNoServer",
-            "TmuxRunner",
-            "ClaudeLaunch",
-            "parseTmuxEnv",
-            "ResolveDeps",
-            "resolveClaudeLaunch",
-            "defaultWhich",
-            "claudeVersion",
-            "FingerprintSources",
-            "fingerprintSources",
-            "mainWorktreeRoot",
-            "fingerprintEntries",
-            "computeFingerprint",
-            "SECURE_STORAGE_MIN_VERSION",
-            "parseClaudeVersion",
-            "versionAtLeast",
-            "needsSecureStorageDir",
-            "secureStorageProblem"
-          ],
-          "state": [
-            "versionMemo: Map"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/command-offpane.ts",
-          "lines": 569,
-          "kind": "lib",
-          "exports": [
-            "OffPaneTiming",
-            "DEFAULT_TIMING",
-            "HomeFactory",
-            "realHomes",
-            "pidAlive",
-            "LifecycleDeps",
-            "OffPaneDeps",
-            "OffPaneStatus",
-            "OffPaneResult",
-            "paneBlockedByWizard",
-            "buildScrapeInner",
-            "killScrapeSession",
-            "reapScrapeSessions",
-            "pendingKills",
-            "foreignScrapes",
-            "resetOffPaneState",
-            "enumerateCommandsOffPane",
-            "realSleep"
-          ],
-          "state": [
-            "active: Map",
-            "pendingKill: Map",
-            "foreign: Map",
-            "let serverTicket",
-            "let serverTicketSeen",
-            "let retryTimer",
-            "let retryDeps"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/command-list.ts",
-            "lib/tmux-pane.ts",
-            "lib/scrape-registry.ts",
-            "lib/spawn-session.ts",
-            "lib/command-offpane-herdr.ts",
-            "lib/command-offpane-launch.ts",
-            "lib/command-offpane-home.ts"
+            "lib/dialogs.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2808,7 +2579,7 @@
         },
         {
           "path": "lib/dialog-watch.ts",
-          "lines": 250,
+          "lines": 249,
           "kind": "lib",
           "exports": [
             "SessionStatus",
@@ -2825,8 +2596,7 @@
           "apiCalls": [],
           "imports": [
             "lib/dialogs.ts",
-            "lib/sessions.ts",
-            "lib/herdr.ts"
+            "lib/sessions.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2857,19 +2627,17 @@
         },
         {
           "path": "lib/discover.ts",
-          "lines": 608,
+          "lines": 577,
           "kind": "lib",
           "exports": [
             "isNoTty",
             "parseAgentPs",
             "processEnvEntries",
-            "ScrapeProcessDeps",
-            "isScrapeProcess",
+            "IgnoreProcessDeps",
             "isIgnoredAgentProcess",
             "readClaudeSessionFile",
             "tmuxPaneFromSessionFile",
             "tmuxRefFromEnv",
-            "herdrPaneFromEnv",
             "TmuxRefDeps",
             "resolveTmuxRef",
             "processArgv",
@@ -2893,12 +2661,10 @@
           "imports": [
             "lib/sessions.ts",
             "lib/session-removal-log.ts",
-            "lib/scrape-registry.ts",
             "lib/dispatch-worker.ts",
             "lib/tmux-pane.ts",
             "lib/log.ts",
             "lib/session-titles.ts",
-            "lib/herdr.ts",
             "lib/worker-session.ts",
             "lib/agy-feed.ts"
           ],
@@ -3133,42 +2899,6 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/ended-sessions.ts",
-          "lines": 287,
-          "kind": "lib",
-          "exports": [
-            "ENDED_KEY_PREFIX",
-            "EndedSession",
-            "endStatus",
-            "EndedSource",
-            "endedWire",
-            "resumable",
-            "createEndedStore",
-            "EndedStore",
-            "endedStore",
-            "resumeCommand",
-            "ResumeOutcome",
-            "ResumeDeps",
-            "resumeInPane",
-            "ENDED_SWEEP_MS",
-            "startEndedSweep",
-            "DeleteOutcome",
-            "deleteEnded"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/herdr.ts",
-            "lib/recent-sessions.ts"
-          ],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -3461,158 +3191,8 @@
           "externals": []
         },
         {
-          "path": "lib/herdr-fake.test-util.ts",
-          "lines": 28,
-          "kind": "lib",
-          "exports": [
-            "fakeHerdr"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/herdr.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/herdr-inject.ts",
-          "lines": 90,
-          "kind": "lib",
-          "exports": [
-            "INJECT_QUEUE_MS",
-            "INJECT_SEND_MS",
-            "isHooklessInput",
-            "HerdrDelivery",
-            "deliverViaHerdr",
-            "herdrPickerIO"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/key-gate.ts",
-            "lib/herdr.ts",
-            "lib/question-driver.ts",
-            "lib/command-menu.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/herdr-socket.ts",
-          "lines": 60,
-          "kind": "lib",
-          "exports": [
-            "HERDR_SOCKET_PATH",
-            "HerdrSocketError",
-            "herdrSocketCall"
-          ],
-          "state": [
-            "let seq"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/herdr-workspace.ts",
-          "lines": 61,
-          "kind": "lib",
-          "exports": [
-            "herdrSessionGone",
-            "herdrAutocloseEnabled",
-            "releaseHerdrWorkspace"
-          ],
-          "state": [
-            "releasing: Set"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/sessions.ts",
-            "lib/herdr.ts",
-            "lib/log.ts",
-            "lib/ended-sessions.ts",
-            "lib/shell-sessions.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/herdr.ts",
-          "lines": 368,
-          "kind": "lib",
-          "exports": [
-            "ExecResult",
-            "HERDR_CLIENT_PATH",
-            "herdrErrorCode",
-            "silentSuccess",
-            "Herdr",
-            "HERDR_VERSIONS_ENV",
-            "HERDR_DEFAULT_PIN",
-            "realHerdr",
-            "herdrScreen",
-            "herdrPaneWidth",
-            "herdrPaneShellPid",
-            "herdrPaneAtShell",
-            "HerdrOwner",
-            "WorkspaceCloseOpts",
-            "SHELL_PANE_MARK",
-            "SCRAPE_PANE_MARK",
-            "closableWorkspace",
-            "closeHerdrWorkspaceWhenIdle",
-            "validHerdrPane",
-            "herdrPaneOf",
-            "herdrGateKey",
-            "herdrKeyName",
-            "herdrSendKey",
-            "herdrSendText",
-            "herdrGatedKey",
-            "herdrGatedText",
-            "noteHerdrAgent",
-            "herdrAgentFor",
-            "herdrOwnerFor",
-            "forgetHerdrAgent",
-            "HerdrWorkspaceInfo",
-            "HerdrPaneInfo",
-            "herdrWorkspaces",
-            "herdrWorkspacePanes"
-          ],
-          "state": [
-            "let clientMod",
-            "spawnedAgents: Map"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/agents-home.ts",
-            "lib/key-gate.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
           "path": "lib/hook-common.ts",
-          "lines": 145,
+          "lines": 127,
           "kind": "lib",
           "exports": [
             "agentFromHeaders",
@@ -3623,8 +3203,7 @@
             "userPromptHookOutput",
             "projectLabelFor",
             "subtitleFor",
-            "metaFromHeaders",
-            "scrapeHookPassthrough"
+            "metaFromHeaders"
           ],
           "state": [],
           "emits": [],
@@ -3634,9 +3213,7 @@
           "imports": [
             "lib/spawn-session.ts",
             "lib/sessions.ts",
-            "lib/scrape-registry.ts",
-            "lib/tmux-pane.ts",
-            "lib/herdr.ts"
+            "lib/tmux-pane.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -3684,7 +3261,7 @@
         },
         {
           "path": "lib/inject-guard.ts",
-          "lines": 188,
+          "lines": 186,
           "kind": "lib",
           "exports": [
             "InjectRefusalCode",
@@ -3713,7 +3290,7 @@
         },
         {
           "path": "lib/inject-verified.ts",
-          "lines": 268,
+          "lines": 240,
           "kind": "lib",
           "exports": [
             "VERIFIED_TEXT_MAX",
@@ -3731,9 +3308,6 @@
             "clearInput",
             "untilAborted",
             "injectVerifiedWith",
-            "herdrVerifiedDepsFor",
-            "herdrVerifiedDeps",
-            "injectVerifiedHerdr",
             "injectVerified"
           ],
           "state": [],
@@ -3745,8 +3319,6 @@
             "lib/key-gate.ts",
             "lib/log.ts",
             "lib/keyboard-inject.ts",
-            "lib/herdr-inject.ts",
-            "lib/herdr.ts",
             "lib/command-menu.ts",
             "lib/tmux-pane.ts",
             "lib/auto-compact-keep.ts"
@@ -3915,10 +3487,12 @@
         },
         {
           "path": "lib/key-gate.ts",
-          "lines": 211,
+          "lines": 217,
           "kind": "lib",
           "exports": [
             "SEND_TIMEOUT_MS",
+            "INJECT_QUEUE_MS",
+            "INJECT_SEND_MS",
             "KeyGateTimeout",
             "KeyGateDeps",
             "SendOpts",
@@ -3944,7 +3518,7 @@
         },
         {
           "path": "lib/keyboard-inject.ts",
-          "lines": 568,
+          "lines": 552,
           "kind": "lib",
           "exports": [
             "InjectTarget",
@@ -3964,8 +3538,6 @@
             "lib/key-gate.ts",
             "lib/tmux-inject.ts",
             "lib/tmux-pane.ts",
-            "lib/herdr.ts",
-            "lib/herdr-inject.ts",
             "lib/question-driver.ts"
           ],
           "listeners": [],
@@ -4343,7 +3915,7 @@
         },
         {
           "path": "lib/model-control.ts",
-          "lines": 116,
+          "lines": 115,
           "kind": "lib",
           "exports": [
             "ModelChoice",
@@ -4363,8 +3935,7 @@
           "apiCalls": [],
           "imports": [
             "lib/dialogs.ts",
-            "lib/sessions.ts",
-            "lib/herdr.ts"
+            "lib/sessions.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -4738,7 +4309,7 @@
         },
         {
           "path": "lib/orphan-question.ts",
-          "lines": 259,
+          "lines": 254,
           "kind": "lib",
           "exports": [
             "ORPHAN_WINDOW_MS",
@@ -4764,7 +4335,6 @@
           "apiCalls": [],
           "imports": [
             "lib/log.ts",
-            "lib/herdr.ts",
             "lib/questions.ts",
             "lib/question-driver.ts",
             "lib/keyboard-inject.ts",
@@ -4823,7 +4393,7 @@
         },
         {
           "path": "lib/pane-clean.ts",
-          "lines": 31,
+          "lines": 25,
           "kind": "lib",
           "exports": [
             "CleanTarget",
@@ -4837,7 +4407,6 @@
           "apiCalls": [],
           "imports": [
             "lib/command-list.ts",
-            "lib/herdr.ts",
             "lib/tmux-pane.ts"
           ],
           "listeners": [],
@@ -4846,7 +4415,7 @@
         },
         {
           "path": "lib/pane-mirror.ts",
-          "lines": 441,
+          "lines": 421,
           "kind": "lib",
           "exports": [
             "PANE_MIRROR_PATH",
@@ -4890,7 +4459,6 @@
           "apiCalls": [],
           "imports": [
             "lib/vault-guard.ts",
-            "lib/herdr.ts",
             "lib/terminal-bridge.ts",
             "lib/tmux-pane.ts"
           ],
@@ -5869,40 +5437,6 @@
           "externals": []
         },
         {
-          "path": "lib/scrape-registry.ts",
-          "lines": 175,
-          "kind": "lib",
-          "exports": [
-            "SCRAPE_SESSION_PREFIX",
-            "SCRAPE_ENV",
-            "SCRAPE_ENV_CLAUDE",
-            "scrapeSessionName",
-            "isScrapeSessionName",
-            "scrapeSessionOwner",
-            "envHasScrapeVar",
-            "markScrapeTarget",
-            "releaseScrapeTarget",
-            "isScrapeTarget",
-            "noteTmuxServer",
-            "tmuxServerPidOf",
-            "resetScrapeRegistry"
-          ],
-          "state": [
-            "panes: Map",
-            "ttys: Map",
-            "let tmuxServer",
-            "let nameSeq"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
           "path": "lib/secret-redact.ts",
           "lines": 82,
           "kind": "lib",
@@ -6045,7 +5579,7 @@
         },
         {
           "path": "lib/session-archive.ts",
-          "lines": 57,
+          "lines": 51,
           "kind": "lib",
           "exports": [
             "ArchivePolicy",
@@ -6060,7 +5594,6 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/ended-sessions.ts",
             "lib/sessions.ts"
           ],
           "listeners": [],
@@ -6093,12 +5626,11 @@
         },
         {
           "path": "lib/session-pane.ts",
-          "lines": 64,
+          "lines": 47,
           "kind": "lib",
           "exports": [
             "SessionPane",
             "tmuxSessionPane",
-            "herdrSessionPane",
             "sessionPaneOf"
           ],
           "state": [],
@@ -6107,8 +5639,6 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/command-menu.ts",
-            "lib/herdr.ts",
             "lib/key-gate.ts",
             "lib/tmux-pane.ts"
           ],
@@ -6240,7 +5770,7 @@
         },
         {
           "path": "lib/sessions.ts",
-          "lines": 660,
+          "lines": 659,
           "kind": "lib",
           "exports": [
             "Session",
@@ -6288,7 +5818,6 @@
             "lib/agent-pid.ts",
             "lib/session-identity.ts",
             "lib/session-removal-log.ts",
-            "lib/herdr-workspace.ts",
             "lib/waiting.ts"
           ],
           "listeners": [],
@@ -6297,7 +5826,7 @@
         },
         {
           "path": "lib/shell-sessions.ts",
-          "lines": 443,
+          "lines": 382,
           "kind": "lib",
           "exports": [
             "SHELL_OPTION",
@@ -6306,12 +5835,13 @@
             "realShellDeps",
             "ShellSession",
             "shellWire",
+            "loginShell",
+            "shellNewSessionArgv",
             "SpawnShellResult",
             "spawnShellSession",
             "replaceKeepingLinks",
             "CloseShellResult",
             "closeShellSession",
-            "readHerdrShells",
             "readShellSessions",
             "parseShellList",
             "createShellStore",
@@ -6339,8 +5869,6 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/ended-sessions.ts",
-            "lib/herdr.ts",
             "lib/spawn-session.ts",
             "lib/tmux-pane.ts",
             "lib/tmux-spawn-confirm.ts"
@@ -6483,21 +6011,16 @@
         },
         {
           "path": "lib/spawn-seed.ts",
-          "lines": 71,
+          "lines": 35,
           "kind": "lib",
           "exports": [
             "SEED_MAX",
             "SEED_LABEL",
             "SeedParse",
             "parseSeed",
-            "checkoutForRepo",
-            "SeedDeps",
-            "SEED_WAIT_MS",
-            "deliverSeed"
+            "checkoutForRepo"
           ],
-          "state": [
-            "RETRY: Set"
-          ],
+          "state": [],
           "emits": [],
           "consumes": [],
           "endpoints": [],
@@ -6512,12 +6035,11 @@
         },
         {
           "path": "lib/spawn-session.ts",
-          "lines": 513,
+          "lines": 329,
           "kind": "lib",
           "exports": [
             "ensureFolderTrusted",
             "folderTrusted",
-            "TMUX_RETIRED",
             "APP_RETIRED",
             "APP_RETIRED_HINT",
             "SpawnApp",
@@ -6530,14 +6052,7 @@
             "detachedSpawnArgv",
             "uniqueTmuxSessionName",
             "spawnInTmuxDetached",
-            "herdrAgentBaseName",
-            "HERDR_START_TIMEOUT_MS",
-            "HerdrSpawnOpts",
-            "spawnInHerdr",
-            "ghosttyOpenArgv",
-            "spawnInGhostty",
-            "spawnMacAuto",
-            "spawnLinux",
+            "DetachedSpawnOpts",
             "homeSpawnCwd",
             "resolveSpawnCwd",
             "spawnCompanionSession"
@@ -6551,8 +6066,6 @@
           "apiCalls": [],
           "imports": [
             "lib/tmux-pane.ts",
-            "lib/herdr.ts",
-            "lib/log.ts",
             "lib/claude-mcp-trust.ts",
             "lib/tmux-spawn-confirm.ts"
           ],
@@ -6584,12 +6097,13 @@
         },
         {
           "path": "lib/submit-confirm.ts",
-          "lines": 484,
+          "lines": 446,
           "kind": "lib",
           "exports": [
             "SUBMIT_WINDOW_MS",
             "LATE_HOOK_GRACE_MS",
             "SubmitIdentity",
+            "isHooklessInput",
             "SubmitClock",
             "SubmitWatch",
             "noteUserPromptSubmit",
@@ -6620,8 +6134,6 @@
             "lib/key-gate.ts",
             "lib/log.ts",
             "lib/keyboard-inject.ts",
-            "lib/herdr-inject.ts",
-            "lib/herdr.ts",
             "lib/command-menu.ts",
             "lib/tmux-pane.ts",
             "lib/discover.ts"
@@ -6966,7 +6478,7 @@
         },
         {
           "path": "lib/terminal-bridge.ts",
-          "lines": 160,
+          "lines": 153,
           "kind": "lib",
           "exports": [
             "TERMINAL_PATH",
@@ -7003,7 +6515,7 @@
         },
         {
           "path": "lib/tmux-inject.ts",
-          "lines": 77,
+          "lines": 76,
           "kind": "lib",
           "exports": [
             "TMUX_PANE_RE",
@@ -7019,8 +6531,7 @@
           "apiCalls": [],
           "imports": [
             "lib/key-gate.ts",
-            "lib/tmux-pane.ts",
-            "lib/herdr-inject.ts"
+            "lib/tmux-pane.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -7819,7 +7330,7 @@
         },
         {
           "path": "lib/turso-test-preload.test-util.ts",
-          "lines": 16,
+          "lines": 50,
           "kind": "lib",
           "exports": [],
           "state": [],
@@ -7938,7 +7449,7 @@
         },
         {
           "path": "lib/voice-memo.ts",
-          "lines": 469,
+          "lines": 477,
           "kind": "lib",
           "exports": [
             "VOICE_HINT",
@@ -7952,6 +7463,7 @@
             "transcriptOf",
             "isoUtc",
             "toMemo",
+            "resetVoiceMemoTranscriptsForTests",
             "deviceTranscript",
             "sniffAudio",
             "base64Size",
@@ -8507,7 +8019,7 @@
         },
         {
           "path": "routes/api.ts",
-          "lines": 507,
+          "lines": 442,
           "kind": "route-host",
           "exports": [
             "handleApiRoute"
@@ -8594,16 +8106,6 @@
             },
             {
               "method": "POST",
-              "path": "/api/sessions/resume",
-              "prefix": false
-            },
-            {
-              "method": "POST",
-              "path": "/api/sessions/ended/delete",
-              "prefix": false
-            },
-            {
-              "method": "POST",
               "path": "/api/shell/close",
               "prefix": false
             },
@@ -8665,9 +8167,6 @@
             "lib/terminal-bridge.ts",
             "lib/spawn-seed.ts",
             "lib/live-repo.ts",
-            "lib/ended-sessions.ts",
-            "lib/herdr.ts",
-            "lib/key-gate.ts",
             "lib/shell-sessions.ts",
             "lib/super-auto.ts",
             "lib/learned-allow.ts",
@@ -8889,7 +8388,7 @@
         },
         {
           "path": "routes/brain.ts",
-          "lines": 559,
+          "lines": 541,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -8930,8 +8429,7 @@
             "wiring/brain-pr-update-branch.ts",
             "wiring/brain-task-cancel.ts",
             "wiring/brain-lead.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/brain-workers.ts"
+            "wiring/auto-deploy.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -9165,7 +8663,7 @@
         },
         {
           "path": "routes/dialogs.ts",
-          "lines": 119,
+          "lines": 101,
           "kind": "route-host",
           "exports": [
             "handleDialogRoute"
@@ -9194,7 +8692,6 @@
             "lib/sessions.ts",
             "lib/tmux-pane.ts",
             "wiring/dialogs.ts",
-            "lib/herdr.ts",
             "lib/json-body.ts",
             "lib/questions.ts",
             "lib/desk-runner.ts",
@@ -9325,7 +8822,7 @@
         },
         {
           "path": "routes/hooks.ts",
-          "lines": 573,
+          "lines": 565,
           "kind": "route-host",
           "exports": [
             "handleHookRoute"
@@ -9336,11 +8833,6 @@
           ],
           "consumes": [],
           "endpoints": [
-            {
-              "method": "*",
-              "path": "/hooks/",
-              "prefix": true
-            },
             {
               "method": "POST",
               "path": "/hooks/pre-tool-use",
@@ -9396,7 +8888,6 @@
             "lib/auto-judge.ts",
             "lib/approval-history-auto.ts",
             "lib/sessions.ts",
-            "lib/herdr-workspace.ts",
             "wiring/waiting.ts",
             "lib/activity.ts",
             "lib/feed.ts",
@@ -9869,7 +9360,7 @@
         },
         {
           "path": "state.ts",
-          "lines": 93,
+          "lines": 92,
           "kind": "lib",
           "exports": [
             "WsData",
@@ -9894,7 +9385,7 @@
         },
         {
           "path": "wiring/auto-compact.ts",
-          "lines": 296,
+          "lines": 294,
           "kind": "lib",
           "exports": [
             "compactionStatsSince",
@@ -9928,7 +9419,6 @@
             "lib/session-titles.ts",
             "lib/inject-guard.ts",
             "lib/inject-verified.ts",
-            "lib/herdr.ts",
             "lib/tmux-pane.ts",
             "state.ts",
             "lib/apns.ts",
@@ -10013,7 +9503,7 @@
         },
         {
           "path": "wiring/body-agent.ts",
-          "lines": 172,
+          "lines": 171,
           "kind": "lib",
           "exports": [
             "BodyAgentDeps",
@@ -10198,7 +9688,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 564,
+          "lines": 559,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -10233,8 +9723,7 @@
             "lib/spawn-session.ts",
             "lib/worker-invocation.ts",
             "lib/worker-session.ts",
-            "lib/worker-supervisor.ts",
-            "wiring/brain-workers.ts"
+            "lib/worker-supervisor.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -10242,7 +9731,7 @@
         },
         {
           "path": "wiring/brain-lead.ts",
-          "lines": 276,
+          "lines": 218,
           "kind": "lib",
           "exports": [
             "leadArgs",
@@ -10251,8 +9740,6 @@
             "leadSettings",
             "leadIsolated",
             "prepareLeadDir",
-            "LeadDeps",
-            "createBrainLead",
             "BrainLead",
             "brainLead",
             "relayToBrainThread",
@@ -10268,14 +9755,12 @@
           "imports": [
             "lib/agents-home.ts",
             "lib/brain.ts",
-            "lib/herdr.ts",
             "lib/live-repo.ts",
             "lib/orchestrator-chat.ts",
             "lib/spawn-session.ts",
             "lib/tmux-pane.ts",
             "lib/tmux-spawn-confirm.ts",
-            "lib/worker-worktree.ts",
-            "wiring/takeover-liveness.ts"
+            "lib/worker-worktree.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -10462,36 +9947,6 @@
           "externals": []
         },
         {
-          "path": "wiring/brain-restore.ts",
-          "lines": 100,
-          "kind": "lib",
-          "exports": [
-            "herdrEpoch",
-            "BrainIdentity",
-            "brainIdentity",
-            "BrainRestoreDeps",
-            "createBrainRestore",
-            "brainRestore"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/brain.ts",
-            "lib/brain-workers.ts",
-            "lib/discover.ts",
-            "lib/herdr.ts",
-            "lib/log.ts",
-            "wiring/brain-workers.ts",
-            "wiring/takeover-liveness.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
           "path": "wiring/brain-stuck-events.ts",
           "lines": 511,
           "kind": "lib",
@@ -10584,46 +10039,6 @@
             "lib/turso.ts",
             "wiring/dispatch.ts",
             "wiring/brain.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "wiring/brain-workers.ts",
-          "lines": 317,
-          "kind": "lib",
-          "exports": [
-            "ProposalRef",
-            "BrainWorkersDeps",
-            "SessionEntry",
-            "Survey",
-            "CloseOutcome",
-            "createBrainWorkers",
-            "BrainWorkers",
-            "brainWorkers",
-            "brainLiveness"
-          ],
-          "state": [],
-          "emits": [
-            "brain_trace"
-          ],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/brain.ts",
-            "lib/brain-workers.ts",
-            "lib/brain-trace.ts",
-            "lib/discover.ts",
-            "lib/dispatch-tasks.ts",
-            "lib/herdr.ts",
-            "lib/log.ts",
-            "lib/orchestrator-chat.ts",
-            "lib/sessions.ts",
-            "state.ts",
-            "wiring/dispatch.ts",
-            "wiring/takeover-liveness.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -10799,7 +10214,7 @@
         },
         {
           "path": "wiring/desk-deliver.ts",
-          "lines": 199,
+          "lines": 194,
           "kind": "lib",
           "exports": [
             "deskRunner",
@@ -10838,7 +10253,7 @@
         },
         {
           "path": "wiring/dialogs.ts",
-          "lines": 213,
+          "lines": 199,
           "kind": "lib",
           "exports": [
             "endQuestionsOnEscape",
@@ -10870,9 +10285,7 @@
             "lib/pty-manager.ts",
             "lib/orphan-question.ts",
             "lib/tmux-pane.ts",
-            "wiring/waiting.ts",
-            "lib/herdr.ts",
-            "lib/command-menu.ts"
+            "wiring/waiting.ts"
           ],
           "listeners": [
             "dialogWatcher.start"
@@ -11091,7 +10504,7 @@
         },
         {
           "path": "wiring/orchestrator.ts",
-          "lines": 260,
+          "lines": 256,
           "kind": "lib",
           "exports": [
             "orchEmit",
@@ -11172,12 +10585,10 @@
         },
         {
           "path": "wiring/pane-mirror.ts",
-          "lines": 147,
+          "lines": 73,
           "kind": "lib",
           "exports": [
-            "herdrSocketSource",
             "tmuxPaneSource",
-            "HerdrPaneSizer",
             "mirrorViewerCount",
             "mirrorOpen",
             "mirrorMessage",
@@ -11193,7 +10604,6 @@
           "apiCalls": [],
           "imports": [
             "lib/log.ts",
-            "lib/herdr-socket.ts",
             "lib/key-gate.ts",
             "lib/pane-mirror.ts",
             "lib/tmux-pane.ts",
@@ -11392,7 +10802,7 @@
         },
         {
           "path": "wiring/shell-sessions.ts",
-          "lines": 64,
+          "lines": 60,
           "kind": "lib",
           "exports": [
             "attachCount",
@@ -11416,39 +10826,11 @@
             "lib/sessions.ts",
             "lib/shell-sessions.ts",
             "lib/terminal-bridge.ts",
-            "lib/ended-sessions.ts",
             "state.ts"
           ],
           "listeners": [
             "onShellSessions"
           ],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "wiring/takeover-liveness.ts",
-          "lines": 110,
-          "kind": "lib",
-          "exports": [
-            "START_GRACE_MS",
-            "PANE_ERRORS_MAX",
-            "HerdrAgentRef",
-            "SeedGate",
-            "AgentLookup",
-            "LivenessDeps",
-            "createLiveness"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/command-menu.ts",
-            "lib/dialogs.ts",
-            "lib/herdr.ts"
-          ],
-          "listeners": [],
           "sheets": 0,
           "externals": []
         },
@@ -11812,7 +11194,6 @@
             "wiring/body-agent.ts",
             "wiring/body-investigate.ts",
             "wiring/body.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts",
             "wiring/builder-jobs.ts",
             "wiring/canvas.ts",
@@ -11943,44 +11324,6 @@
           "module": "lib/apns.ts",
           "callers": [
             "companion-server.ts"
-          ]
-        },
-        "startEndedSweep": {
-          "module": "lib/ended-sessions.ts",
-          "callers": [
-            "companion-server.ts"
-          ]
-        },
-        "listSessions": {
-          "module": "lib/sessions.ts",
-          "callers": [
-            "companion-server.ts",
-            "lib/agy-feed.ts",
-            "lib/codex-feed.ts",
-            "lib/desk-runner.ts",
-            "lib/discover.ts",
-            "lib/session-archive.ts",
-            "lib/session-prune-gone.ts",
-            "lib/session-resolve.ts",
-            "lib/worker-session.ts",
-            "routes/api.ts#POST /api/spawn-session",
-            "routes/api.ts#POST /api/shell/close",
-            "routes/api.ts#* /api/status",
-            "routes/api.ts#* /api/feed",
-            "routes/brain.ts",
-            "routes/hooks.ts",
-            "routes/hooks.ts#POST /hooks/session-end",
-            "routes/worker-mcp.ts",
-            "wiring/brain-headless.ts",
-            "wiring/brain-workers.ts",
-            "wiring/brain.ts",
-            "wiring/canvas.ts",
-            "wiring/desk-deliver.ts",
-            "wiring/dialogs.ts",
-            "wiring/orchestrator.ts",
-            "wiring/shell-sessions.ts",
-            "wiring/worker-mcp.ts",
-            "ws.ts"
           ]
         },
         "replayWorkerPrLinks": {
@@ -12182,7 +11525,6 @@
           "callers": [
             "companion-server.ts#* /ws",
             "routes/api.ts#POST /api/spawn-session",
-            "routes/api.ts#POST /api/sessions/resume",
             "routes/api.ts#POST /api/shell/close"
           ]
         },
@@ -12723,7 +12065,6 @@
             "lib/brain-event-triage.ts",
             "lib/brain-lane-isolation.ts",
             "lib/brain-stream.ts",
-            "lib/brain-workers.ts",
             "lib/context-pruning.ts",
             "routes/brain.ts",
             "routes/orchestrator.ts",
@@ -13047,7 +12388,6 @@
             "wiring/brain-stuck-events.ts",
             "wiring/brain-task-cancel.ts",
             "wiring/brain-todo.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts",
             "wiring/front-door.ts",
             "wiring/orchestrator.ts",
@@ -13130,7 +12470,6 @@
             "lib/command-menu.ts",
             "lib/desk-runner.ts",
             "lib/dialog-watch.ts",
-            "lib/herdr-workspace.ts",
             "lib/hook-common.ts",
             "lib/inject-guard.ts",
             "lib/model-control.ts",
@@ -13149,7 +12488,6 @@
             "routes/worker-mcp.ts",
             "wiring/auto-compact.ts",
             "wiring/brain-headless.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts",
             "wiring/desk-deliver.ts",
             "wiring/dialogs.ts",
@@ -13403,6 +12741,35 @@
             "lib/question-hook.ts"
           ]
         },
+        "listSessions": {
+          "module": "lib/sessions.ts",
+          "callers": [
+            "lib/agy-feed.ts",
+            "lib/codex-feed.ts",
+            "lib/desk-runner.ts",
+            "lib/discover.ts",
+            "lib/session-archive.ts",
+            "lib/session-prune-gone.ts",
+            "lib/session-resolve.ts",
+            "lib/worker-session.ts",
+            "routes/api.ts#POST /api/shell/close",
+            "routes/api.ts#* /api/status",
+            "routes/api.ts#* /api/feed",
+            "routes/brain.ts",
+            "routes/hooks.ts",
+            "routes/hooks.ts#POST /hooks/session-end",
+            "routes/worker-mcp.ts",
+            "wiring/brain-headless.ts",
+            "wiring/brain.ts",
+            "wiring/canvas.ts",
+            "wiring/desk-deliver.ts",
+            "wiring/dialogs.ts",
+            "wiring/orchestrator.ts",
+            "wiring/shell-sessions.ts",
+            "wiring/worker-mcp.ts",
+            "ws.ts"
+          ]
+        },
         "withPickerIO": {
           "module": "lib/keyboard-inject.ts",
           "callers": [
@@ -13545,10 +12912,8 @@
             "lib/approval-history-auto.ts",
             "lib/board-room.ts",
             "lib/body-investigate-engine.ts",
-            "lib/command-offpane-cache.ts",
             "lib/discover.ts",
             "lib/git-config-lock.ts",
-            "lib/herdr-workspace.ts",
             "lib/inject-verified.ts",
             "lib/key-gate.ts",
             "lib/keyboard-inject.ts",
@@ -13561,7 +12926,6 @@
             "lib/receipt-qa-worker.ts",
             "lib/records-expiry.ts",
             "lib/session-removal-log.ts",
-            "lib/spawn-session.ts",
             "lib/submit-confirm.ts",
             "lib/suggest-cleanup.ts",
             "lib/super-auto.ts",
@@ -13573,8 +12937,6 @@
             "routes/api.ts#DELETE /api/learned",
             "routes/api.ts#POST /api/super-auto",
             "routes/api.ts#POST /api/spawn-session",
-            "routes/api.ts#POST /api/sessions/resume",
-            "routes/api.ts#POST /api/sessions/ended/delete",
             "routes/api.ts#POST /api/shell/close",
             "routes/api.ts#* /api/feed",
             "routes/attach.ts",
@@ -13612,11 +12974,9 @@
             "wiring/brain-pr-merge.ts",
             "wiring/brain-pr-resolve-conflicts.ts",
             "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-restore.ts",
             "wiring/brain-stuck-events.ts",
             "wiring/brain-task-cancel.ts",
             "wiring/brain-todo.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts",
             "wiring/canvas.ts",
             "wiring/desk-deliver.ts",
@@ -14637,7 +13997,6 @@
             "lib/status-answer.ts",
             "lib/triage-sources.ts",
             "routes/orchestrator.ts",
-            "wiring/brain-workers.ts",
             "wiring/triage.ts"
           ]
         },
@@ -14646,8 +14005,7 @@
           "callers": [
             "lib/brain-trace.ts",
             "lib/dispatch-mirror.ts",
-            "lib/dispatch-poller.ts",
-            "wiring/brain-workers.ts"
+            "lib/dispatch-poller.ts"
           ]
         },
         "SpawnedPersistentWorkerHandle": {
@@ -14831,25 +14189,6 @@
             "lib/skill-prompt.ts"
           ]
         },
-        "BRAIN_AGENT": {
-          "module": "lib/brain.ts",
-          "callers": [
-            "lib/brain-workers.ts",
-            "routes/brain.ts",
-            "routes/worker-mcp.ts",
-            "routes/worker-mcp.ts#* /hooks/brain/workers-mcp",
-            "wiring/brain-headless.ts",
-            "wiring/brain-lead.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-restore.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/brain-workers.ts",
-            "wiring/brain.ts"
-          ]
-        },
         "Judgement": {
           "module": "lib/auto-judge.ts",
           "callers": [
@@ -14930,8 +14269,6 @@
           "callers": [
             "lib/command-catalog.ts",
             "lib/command-menu.ts",
-            "lib/command-offpane-cache.ts",
-            "lib/command-offpane.ts",
             "routes/command.ts"
           ]
         },
@@ -14939,12 +14276,8 @@
           "module": "lib/command-menu.ts",
           "callers": [
             "lib/command-list.ts",
-            "lib/herdr-inject.ts",
             "lib/inject-guard.ts",
-            "lib/session-pane.ts",
-            "lib/submit-confirm.ts",
-            "wiring/dialogs.ts",
-            "wiring/takeover-liveness.ts"
+            "lib/submit-confirm.ts"
           ]
         },
         "inputLine": {
@@ -14967,331 +14300,6 @@
             "wiring/dialogs.ts"
           ]
         },
-        "herdrPaneOf": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-menu.ts",
-            "lib/dialog-watch.ts",
-            "lib/ended-sessions.ts",
-            "lib/herdr-workspace.ts",
-            "lib/keyboard-inject.ts",
-            "lib/model-control.ts",
-            "lib/pane-clean.ts",
-            "lib/pane-mirror.ts",
-            "lib/session-pane.ts",
-            "lib/shell-sessions.ts",
-            "lib/submit-confirm.ts",
-            "routes/dialogs.ts#POST /api/dialog/key",
-            "routes/dialogs.ts#POST /api/dialog/pick",
-            "wiring/auto-compact.ts",
-            "wiring/dialogs.ts"
-          ]
-        },
-        "ClaudeLaunch": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts",
-            "lib/command-offpane.ts"
-          ]
-        },
-        "resolveClaudeLaunch": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "defaultWhich": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "claudeVersion": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "computeFingerprint": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "secureStorageProblem": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "OffPaneResult": {
-          "module": "lib/command-offpane.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "OffPaneStatus": {
-          "module": "lib/command-offpane.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "herdrScrapeRunner": {
-          "module": "lib/command-offpane-herdr.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts",
-            "lib/command-offpane.ts"
-          ]
-        },
-        "enumerateCommandsOffPane": {
-          "module": "lib/command-offpane.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "realSleep": {
-          "module": "lib/command-offpane.ts",
-          "callers": [
-            "lib/command-offpane-cache.ts"
-          ]
-        },
-        "herdrSocketCall": {
-          "module": "lib/herdr-socket.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "wiring/pane-mirror.ts"
-          ]
-        },
-        "Herdr": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/ended-sessions.ts",
-            "lib/herdr-fake.test-util.ts",
-            "lib/herdr-inject.ts",
-            "lib/inject-verified.ts",
-            "lib/keyboard-inject.ts",
-            "lib/orphan-question.ts",
-            "lib/session-pane.ts",
-            "lib/shell-sessions.ts",
-            "lib/spawn-session.ts",
-            "lib/submit-confirm.ts",
-            "wiring/brain-lead.ts",
-            "wiring/brain-restore.ts",
-            "wiring/brain-workers.ts",
-            "wiring/takeover-liveness.ts"
-          ]
-        },
-        "SCRAPE_PANE_MARK": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts"
-          ]
-        },
-        "herdrErrorCode": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/herdr-inject.ts",
-            "lib/shell-sessions.ts",
-            "lib/spawn-session.ts",
-            "wiring/brain-workers.ts",
-            "wiring/takeover-liveness.ts"
-          ]
-        },
-        "TmuxRunner": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/command-offpane.ts"
-          ]
-        },
-        "realHerdr": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/ended-sessions.ts",
-            "lib/herdr-inject.ts",
-            "lib/inject-verified.ts",
-            "lib/pane-clean.ts",
-            "lib/session-pane.ts",
-            "lib/shell-sessions.ts",
-            "lib/spawn-session.ts",
-            "lib/submit-confirm.ts",
-            "wiring/brain-restore.ts",
-            "wiring/brain-workers.ts",
-            "wiring/dialogs.ts"
-          ]
-        },
-        "herdrSendKey": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/herdr-inject.ts",
-            "lib/inject-verified.ts",
-            "lib/submit-confirm.ts"
-          ]
-        },
-        "herdrSendText": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/herdr-inject.ts",
-            "lib/inject-verified.ts"
-          ]
-        },
-        "isScrapeSessionName": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane-herdr.ts",
-            "lib/command-offpane.ts"
-          ]
-        },
-        "helpTab": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "helpOverlayVisible": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts",
-            "lib/inject-guard.ts"
-          ]
-        },
-        "scrapeHelpTab": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "listIncomplete": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "HELP_PAINT_MS": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "HELP_CLOSE_OPEN_WAIT_MS": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "closeHelpOverlay": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "HelpTab": {
-          "module": "lib/command-list.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "SCRAPE_ENV": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "SCRAPE_ENV_CLAUDE": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "scrapeSessionName": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "scrapeSessionOwner": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "markScrapeTarget": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "releaseScrapeTarget": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "noteTmuxServer": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "ScrapeHome": {
-          "module": "lib/command-offpane-home.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "createScrapeHome": {
-          "module": "lib/command-offpane-home.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "removeScrapeHome": {
-          "module": "lib/command-offpane-home.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "sweepOrphanHomes": {
-          "module": "lib/command-offpane-home.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "knownHomesBase": {
-          "module": "lib/command-offpane-home.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "paneHasDialog": {
-          "module": "lib/tmux-pane.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "tmuxNoServer": {
-          "module": "lib/command-offpane-launch.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "detachedNewSessionArgs": {
-          "module": "lib/spawn-session.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
-        "paneInputReady": {
-          "module": "lib/tmux-pane.ts",
-          "callers": [
-            "lib/command-offpane.ts"
-          ]
-        },
         "ESC_SETTLE_MS": {
           "module": "lib/command-list.ts",
           "callers": [
@@ -15305,13 +14313,11 @@
           "module": "lib/key-gate.ts",
           "callers": [
             "lib/command-scrape.ts",
-            "lib/herdr-inject.ts",
             "lib/inject-verified.ts",
             "lib/keyboard-inject.ts",
             "lib/session-pane.ts",
             "lib/submit-confirm.ts",
             "lib/tmux-inject.ts",
-            "routes/api.ts#POST /api/sessions/resume",
             "routes/dialogs.ts#POST /api/dialog/key",
             "routes/dialogs.ts#POST /api/dialog/pick",
             "wiring/pane-mirror.ts"
@@ -15505,8 +14511,7 @@
         "parseDialog": {
           "module": "lib/dialogs.ts",
           "callers": [
-            "lib/dialog-watch.ts",
-            "wiring/takeover-liveness.ts"
+            "lib/dialog-watch.ts"
           ]
         },
         "dialogSignature": {
@@ -15566,19 +14571,6 @@
             "lib/discover.ts"
           ]
         },
-        "isScrapeTarget": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/discover.ts",
-            "lib/hook-common.ts"
-          ]
-        },
-        "envHasScrapeVar": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/discover.ts"
-          ]
-        },
         "isDispatchWorkerPid": {
           "module": "lib/dispatch-worker.ts",
           "callers": [
@@ -15600,13 +14592,6 @@
         },
         "tmuxSocketFromEnv": {
           "module": "lib/tmux-pane.ts",
-          "callers": [
-            "lib/discover.ts",
-            "lib/hook-common.ts"
-          ]
-        },
-        "validHerdrPane": {
-          "module": "lib/herdr.ts",
           "callers": [
             "lib/discover.ts",
             "lib/hook-common.ts"
@@ -15809,34 +14794,6 @@
           "module": "lib/dashboard-client.ts",
           "callers": [
             "lib/dispatch-tasks.ts"
-          ]
-        },
-        "SESSION_ID_RE": {
-          "module": "lib/recent-sessions.ts",
-          "callers": [
-            "lib/ended-sessions.ts",
-            "lib/transcript-backfill.ts",
-            "routes/api.ts#* /api/feed"
-          ]
-        },
-        "SHELL_PANE_MARK": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/ended-sessions.ts",
-            "lib/shell-sessions.ts"
-          ]
-        },
-        "herdrPaneAtShell": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/ended-sessions.ts"
-          ]
-        },
-        "herdrPaneShellPid": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/ended-sessions.ts",
-            "lib/shell-sessions.ts"
           ]
         },
         "workerFooter": {
@@ -16047,77 +15004,6 @@
             "wiring/brain-propose.ts"
           ]
         },
-        "herdrGateKey": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/herdr-inject.ts",
-            "lib/inject-verified.ts",
-            "lib/keyboard-inject.ts",
-            "lib/submit-confirm.ts",
-            "routes/dialogs.ts#POST /api/dialog/key",
-            "routes/dialogs.ts#POST /api/dialog/pick",
-            "wiring/dialogs.ts"
-          ]
-        },
-        "PickerIO": {
-          "module": "lib/question-driver.ts",
-          "callers": [
-            "lib/herdr-inject.ts",
-            "lib/keyboard-inject.ts"
-          ]
-        },
-        "endedStore": {
-          "module": "lib/ended-sessions.ts",
-          "callers": [
-            "lib/herdr-workspace.ts",
-            "lib/session-archive.ts",
-            "lib/shell-sessions.ts",
-            "routes/api.ts#POST /api/sessions/resume",
-            "routes/api.ts#POST /api/sessions/ended/delete",
-            "wiring/shell-sessions.ts"
-          ]
-        },
-        "listShellSessions": {
-          "module": "lib/shell-sessions.ts",
-          "callers": [
-            "lib/herdr-workspace.ts"
-          ]
-        },
-        "closeHerdrWorkspaceWhenIdle": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/herdr-workspace.ts"
-          ]
-        },
-        "HerdrOwner": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/herdr-workspace.ts"
-          ]
-        },
-        "herdrOwnerFor": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/herdr-workspace.ts",
-            "lib/spawn-session.ts"
-          ]
-        },
-        "forgetHerdrAgent": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/herdr-workspace.ts",
-            "lib/spawn-session.ts"
-          ]
-        },
-        "resolveToolPath": {
-          "module": "lib/agents-home.ts",
-          "callers": [
-            "lib/herdr.ts",
-            "lib/secret-store.ts",
-            "lib/tasks-agent-rules.ts",
-            "wiring/outbound.ts"
-          ]
-        },
         "SpawnAgent": {
           "module": "lib/spawn-session.ts",
           "callers": [
@@ -16126,16 +15012,10 @@
             "routes/api.ts#POST /api/spawn-session"
           ]
         },
-        "herdrAgentFor": {
-          "module": "lib/herdr.ts",
+        "helpOverlayVisible": {
+          "module": "lib/command-list.ts",
           "callers": [
-            "lib/hook-common.ts"
-          ]
-        },
-        "tmuxServerPidOf": {
-          "module": "lib/scrape-registry.ts",
-          "callers": [
-            "lib/hook-common.ts"
+            "lib/inject-guard.ts"
           ]
         },
         "promptLineIndex": {
@@ -16155,8 +15035,7 @@
         "inputText": {
           "module": "lib/command-menu.ts",
           "callers": [
-            "lib/inject-verified.ts",
-            "wiring/takeover-liveness.ts"
+            "lib/inject-verified.ts"
           ]
         },
         "MIN_INJECT_PANE_WIDTH": {
@@ -16195,13 +15074,6 @@
             "wiring/pane-mirror.ts"
           ]
         },
-        "herdrPaneWidth": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/inject-verified.ts",
-            "wiring/dialogs.ts"
-          ]
-        },
         "paneKey": {
           "module": "lib/tmux-pane.ts",
           "callers": [
@@ -16218,7 +15090,7 @@
           ]
         },
         "INJECT_QUEUE_MS": {
-          "module": "lib/herdr-inject.ts",
+          "module": "lib/key-gate.ts",
           "callers": [
             "lib/inject-verified.ts",
             "lib/keyboard-inject.ts",
@@ -16226,7 +15098,7 @@
           ]
         },
         "INJECT_SEND_MS": {
-          "module": "lib/herdr-inject.ts",
+          "module": "lib/key-gate.ts",
           "callers": [
             "lib/inject-verified.ts",
             "lib/keyboard-inject.ts",
@@ -16323,13 +15195,6 @@
             "lib/keyboard-inject.ts"
           ]
         },
-        "deliverViaHerdr": {
-          "module": "lib/herdr-inject.ts",
-          "callers": [
-            "lib/keyboard-inject.ts",
-            "lib/submit-confirm.ts"
-          ]
-        },
         "deliverViaTmux": {
           "module": "lib/tmux-inject.ts",
           "callers": [
@@ -16344,6 +15209,12 @@
             "lib/submit-confirm.ts"
           ]
         },
+        "PickerIO": {
+          "module": "lib/question-driver.ts",
+          "callers": [
+            "lib/keyboard-inject.ts"
+          ]
+        },
         "tmuxSocketFlags": {
           "module": "lib/tmux-pane.ts",
           "callers": [
@@ -16353,12 +15224,6 @@
         },
         "TMUX_PANE_RE": {
           "module": "lib/tmux-inject.ts",
-          "callers": [
-            "lib/keyboard-inject.ts"
-          ]
-        },
-        "herdrPickerIO": {
-          "module": "lib/herdr-inject.ts",
           "callers": [
             "lib/keyboard-inject.ts"
           ]
@@ -17826,6 +16691,14 @@
             "lib/secret-requests.ts"
           ]
         },
+        "resolveToolPath": {
+          "module": "lib/agents-home.ts",
+          "callers": [
+            "lib/secret-store.ts",
+            "lib/tasks-agent-rules.ts",
+            "wiring/outbound.ts"
+          ]
+        },
         "writeLimiter": {
           "module": "lib/vault-guard.ts",
           "callers": [
@@ -17837,12 +16710,6 @@
           "module": "lib/readonly-claude.ts",
           "callers": [
             "lib/sent-files.ts"
-          ]
-        },
-        "EndedStore": {
-          "module": "lib/ended-sessions.ts",
-          "callers": [
-            "lib/session-archive.ts"
           ]
         },
         "archiveSession": {
@@ -17858,22 +16725,6 @@
             "routes/dialogs.ts#POST /api/dialog/key",
             "routes/dialogs.ts#POST /api/dialog/pick",
             "wiring/pane-mirror.ts"
-          ]
-        },
-        "herdrGatedKey": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/session-pane.ts",
-            "routes/api.ts#POST /api/sessions/resume",
-            "routes/dialogs.ts#POST /api/dialog/key",
-            "routes/dialogs.ts#POST /api/dialog/pick"
-          ]
-        },
-        "herdrGatedText": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/session-pane.ts",
-            "routes/api.ts#POST /api/sessions/resume"
           ]
         },
         "removeSessionByKey": {
@@ -17929,13 +16780,6 @@
             "lib/sessions.ts"
           ]
         },
-        "herdrSessionGone": {
-          "module": "lib/herdr-workspace.ts",
-          "callers": [
-            "lib/sessions.ts",
-            "routes/hooks.ts#POST /hooks/session-end"
-          ]
-        },
         "deriveKey": {
           "module": "lib/session-identity.ts",
           "callers": [
@@ -17987,10 +16831,36 @@
             "wiring/brain-lead.ts"
           ]
         },
+        "spawnNewSessionFlags": {
+          "module": "lib/tmux-pane.ts",
+          "callers": [
+            "lib/shell-sessions.ts",
+            "lib/spawn-session.ts"
+          ]
+        },
+        "DETACHED_COLS": {
+          "module": "lib/spawn-session.ts",
+          "callers": [
+            "lib/shell-sessions.ts"
+          ]
+        },
+        "DETACHED_ROWS": {
+          "module": "lib/spawn-session.ts",
+          "callers": [
+            "lib/shell-sessions.ts"
+          ]
+        },
         "uniqueTmuxSessionName": {
           "module": "lib/spawn-session.ts",
           "callers": [
             "lib/shell-sessions.ts"
+          ]
+        },
+        "createConfirmed": {
+          "module": "lib/tmux-spawn-confirm.ts",
+          "callers": [
+            "lib/shell-sessions.ts",
+            "lib/spawn-session.ts"
           ]
         },
         "spawnServerFlags": {
@@ -18007,12 +16877,6 @@
           "callers": [
             "lib/shell-sessions.ts",
             "lib/spawn-session.ts"
-          ]
-        },
-        "endedWire": {
-          "module": "lib/ended-sessions.ts",
-          "callers": [
-            "lib/shell-sessions.ts"
           ]
         },
         "SkillCategory": {
@@ -18100,42 +16964,6 @@
             "lib/spawn-session.ts"
           ]
         },
-        "spawnNewSessionFlags": {
-          "module": "lib/tmux-pane.ts",
-          "callers": [
-            "lib/spawn-session.ts"
-          ]
-        },
-        "createConfirmed": {
-          "module": "lib/tmux-spawn-confirm.ts",
-          "callers": [
-            "lib/spawn-session.ts"
-          ]
-        },
-        "noteHerdrAgent": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/spawn-session.ts"
-          ]
-        },
-        "closableWorkspace": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/spawn-session.ts"
-          ]
-        },
-        "TmuxArgvRunner": {
-          "module": "lib/tmux-spawn-confirm.ts",
-          "callers": [
-            "lib/spawn-session.ts"
-          ]
-        },
-        "HERDR_VERSIONS_ENV": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "lib/spawn-session.ts"
-          ]
-        },
         "BodyResponse": {
           "module": "lib/body.ts",
           "callers": [
@@ -18147,12 +16975,6 @@
           "module": "lib/body.ts",
           "callers": [
             "lib/status-answer.ts"
-          ]
-        },
-        "isHooklessInput": {
-          "module": "lib/herdr-inject.ts",
-          "callers": [
-            "lib/submit-confirm.ts"
           ]
         },
         "injectText": {
@@ -18437,6 +17259,13 @@
           "callers": [
             "lib/transcript-backfill.ts",
             "wiring/events.ts"
+          ]
+        },
+        "SESSION_ID_RE": {
+          "module": "lib/recent-sessions.ts",
+          "callers": [
+            "lib/transcript-backfill.ts",
+            "routes/api.ts#* /api/feed"
           ]
         },
         "eventsFromAgyTranscript": {
@@ -18940,9 +17769,7 @@
         "processEnvEntries": {
           "module": "lib/discover.ts",
           "callers": [
-            "lib/worker-hook-gate.ts",
-            "wiring/brain-restore.ts",
-            "wiring/brain-workers.ts"
+            "lib/worker-hook-gate.ts"
           ]
         },
         "isDispatchWorkerHook": {
@@ -19073,7 +17900,6 @@
             "lib/worker-progress-trace.ts",
             "wiring/brain-activity.ts",
             "wiring/brain-handoff.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts"
           ]
         },
@@ -19084,7 +17910,6 @@
             "wiring/brain-activity.ts",
             "wiring/brain-handoff.ts",
             "wiring/brain-todo.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts",
             "wiring/events.ts"
           ]
@@ -19096,7 +17921,6 @@
             "wiring/brain-activity.ts",
             "wiring/brain-handoff.ts",
             "wiring/brain-todo.ts",
-            "wiring/brain-workers.ts",
             "wiring/brain.ts"
           ]
         },
@@ -19104,7 +17928,6 @@
           "module": "lib/brain-trace.ts",
           "callers": [
             "lib/worker-progress-trace.ts",
-            "wiring/brain-workers.ts",
             "wiring/events.ts"
           ]
         },
@@ -19490,7 +18313,6 @@
           "module": "wiring/desk-deliver.ts",
           "callers": [
             "routes/api.ts",
-            "routes/api.ts#POST /api/spawn-session",
             "routes/api.ts#* /api/feed",
             "ws.ts"
           ]
@@ -19519,8 +18341,6 @@
             "routes/api.ts#DELETE /api/learned",
             "routes/api.ts#POST /api/super-auto",
             "routes/api.ts#POST /api/spawn-session",
-            "routes/api.ts#POST /api/sessions/resume",
-            "routes/api.ts#POST /api/sessions/ended/delete",
             "routes/api.ts#POST /api/shell/close",
             "routes/api.ts#POST /api/session/interrupt",
             "routes/api.ts#* /api/feed",
@@ -19633,7 +18453,6 @@
           "module": "lib/desk-runner.ts",
           "callers": [
             "routes/api.ts#POST /api/spawn-session",
-            "routes/api.ts#POST /api/sessions/resume",
             "routes/hooks.ts#POST /hooks/session-end",
             "wiring/desk-deliver.ts"
           ]
@@ -19643,7 +18462,6 @@
           "callers": [
             "routes/api.ts#POST /api/spawn-session",
             "wiring/brain-headless.ts",
-            "wiring/brain-lead.ts",
             "wiring/brain.ts"
           ]
         },
@@ -19651,36 +18469,6 @@
           "module": "lib/spawn-session.ts",
           "callers": [
             "routes/api.ts#POST /api/spawn-session"
-          ]
-        },
-        "deliverSeed": {
-          "module": "lib/spawn-seed.ts",
-          "callers": [
-            "routes/api.ts#POST /api/spawn-session"
-          ]
-        },
-        "deskRunner": {
-          "module": "wiring/desk-deliver.ts",
-          "callers": [
-            "routes/api.ts#POST /api/sessions/resume",
-            "routes/api.ts#* /api/feed",
-            "routes/hooks.ts#POST /hooks/user-prompt-submit",
-            "routes/hooks.ts#POST /hooks/session-end",
-            "routes/model.ts",
-            "routes/model.ts#POST /api/model/set",
-            "wiring/auto-compact.ts"
-          ]
-        },
-        "resumeInPane": {
-          "module": "lib/ended-sessions.ts",
-          "callers": [
-            "routes/api.ts#POST /api/sessions/resume"
-          ]
-        },
-        "deleteEnded": {
-          "module": "lib/ended-sessions.ts",
-          "callers": [
-            "routes/api.ts#POST /api/sessions/ended/delete"
           ]
         },
         "closeShellSession": {
@@ -19786,6 +18574,17 @@
             "wiring/brain-headless.ts",
             "wiring/brain-lead.ts",
             "wiring/worker-mcp.ts"
+          ]
+        },
+        "deskRunner": {
+          "module": "wiring/desk-deliver.ts",
+          "callers": [
+            "routes/api.ts#* /api/feed",
+            "routes/hooks.ts#POST /hooks/user-prompt-submit",
+            "routes/hooks.ts#POST /hooks/session-end",
+            "routes/model.ts",
+            "routes/model.ts#POST /api/model/set",
+            "wiring/auto-compact.ts"
           ]
         },
         "spawnShellSession": {
@@ -20088,12 +18887,6 @@
             "wiring/brain-propose.ts"
           ]
         },
-        "BrainWorkers": {
-          "module": "wiring/brain-workers.ts",
-          "callers": [
-            "routes/brain.ts"
-          ]
-        },
         "updateAgentPr": {
           "module": "wiring/brain-pr-update-branch.ts",
           "callers": [
@@ -20145,6 +18938,22 @@
             "wiring/brain-propose.ts"
           ]
         },
+        "BRAIN_AGENT": {
+          "module": "lib/brain.ts",
+          "callers": [
+            "routes/brain.ts",
+            "routes/worker-mcp.ts",
+            "routes/worker-mcp.ts#* /hooks/brain/workers-mcp",
+            "wiring/brain-headless.ts",
+            "wiring/brain-lead.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/brain.ts"
+          ]
+        },
         "pidInAncestry": {
           "module": "lib/agent-pid.ts",
           "callers": [
@@ -20177,14 +18986,6 @@
           "module": "wiring/brain-lead.ts",
           "callers": [
             "routes/brain.ts"
-          ]
-        },
-        "brainWorkers": {
-          "module": "wiring/brain-workers.ts",
-          "callers": [
-            "routes/brain.ts",
-            "wiring/brain-headless.ts",
-            "wiring/brain-restore.ts"
           ]
         },
         "getBrainDeliver": {
@@ -20710,13 +19511,6 @@
             "wiring/events.ts"
           ]
         },
-        "scrapeHookPassthrough": {
-          "module": "lib/hook-common.ts",
-          "callers": [
-            "routes/hooks.ts",
-            "routes/hooks.ts#* /hooks/"
-          ]
-        },
         "userPromptHookOutput": {
           "module": "lib/hook-common.ts",
           "callers": [
@@ -20746,7 +19540,7 @@
         "workerHookGate": {
           "module": "lib/worker-hook-gate.ts",
           "callers": [
-            "routes/hooks.ts#* /hooks/"
+            "routes/hooks.ts"
           ]
         },
         "unmarkWaiting": {
@@ -21156,7 +19950,6 @@
           "module": "lib/dispatch-tasks.ts",
           "callers": [
             "routes/orchestrator.ts",
-            "wiring/brain-workers.ts",
             "wiring/orchestrator.ts",
             "wiring/resolver.ts",
             "wiring/triage.ts"
@@ -21686,12 +20479,6 @@
           "callers": [
             "wiring/auto-compact.ts",
             "wiring/desk-deliver.ts"
-          ]
-        },
-        "injectVerifiedHerdr": {
-          "module": "lib/inject-verified.ts",
-          "callers": [
-            "wiring/auto-compact.ts"
           ]
         },
         "injectVerified": {
@@ -22310,27 +21097,6 @@
             "wiring/brain-headless.ts"
           ]
         },
-        "AgentLookup": {
-          "module": "wiring/takeover-liveness.ts",
-          "callers": [
-            "wiring/brain-lead.ts",
-            "wiring/brain-restore.ts"
-          ]
-        },
-        "herdrWorkspaces": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "wiring/brain-lead.ts",
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "herdrWorkspacePanes": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "wiring/brain-lead.ts",
-            "wiring/brain-workers.ts"
-          ]
-        },
         "folderTrusted": {
           "module": "lib/spawn-session.ts",
           "callers": [
@@ -22428,18 +21194,6 @@
             "wiring/brain-propose.ts"
           ]
         },
-        "envValue": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-restore.ts"
-          ]
-        },
-        "brainLiveness": {
-          "module": "wiring/brain-workers.ts",
-          "callers": [
-            "wiring/brain-restore.ts"
-          ]
-        },
         "buildPrGateSurface": {
           "module": "lib/a2ui-macros.ts",
           "callers": [
@@ -22450,7 +21204,6 @@
           "module": "lib/orchestrator-chat.ts",
           "callers": [
             "wiring/brain-task-cancel.ts",
-            "wiring/brain-workers.ts",
             "wiring/dispatch.ts",
             "wiring/events.ts"
           ]
@@ -22465,84 +21218,6 @@
           "module": "lib/my-tasks.ts",
           "callers": [
             "wiring/brain-todo.ts"
-          ]
-        },
-        "ReapMode": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "WsKind": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "reapMode": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "SweepView": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "settledNow": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "classifyBrainWs": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "classifyWorker": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "WORKER_SWEEP_MS": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "WORKER_PREFIX": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "BrainLive": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "workerTaskId": {
-          "module": "lib/brain-workers.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "createLiveness": {
-          "module": "wiring/takeover-liveness.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
-          ]
-        },
-        "HerdrWorkspaceInfo": {
-          "module": "lib/herdr.ts",
-          "callers": [
-            "wiring/brain-workers.ts"
           ]
         },
         "BrainState": {
@@ -23449,24 +22124,6 @@
           ]
         },
         "MirrorSource": {
-          "module": "lib/pane-mirror.ts",
-          "callers": [
-            "wiring/pane-mirror.ts"
-          ]
-        },
-        "MIRROR_MAX_SCROLLBACK": {
-          "module": "lib/pane-mirror.ts",
-          "callers": [
-            "wiring/pane-mirror.ts"
-          ]
-        },
-        "PaneSizer": {
-          "module": "lib/pane-mirror.ts",
-          "callers": [
-            "wiring/pane-mirror.ts"
-          ]
-        },
-        "MirrorSize": {
           "module": "lib/pane-mirror.ts",
           "callers": [
             "wiring/pane-mirror.ts"

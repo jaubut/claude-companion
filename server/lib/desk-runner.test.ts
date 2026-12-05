@@ -225,8 +225,8 @@ test("boot restore keeps a live pid's lease (no second writer) and runs a dead o
 })
 
 test("deskEnv: secrets in, terminal / worker markers and DB credentials out", () => {
-  const env = deskEnv({ PATH: "/bin", TMUX: "/tmp/t,1,0", TMUX_PANE: "%3", HERDR_PANE_ID: "p", TERM_PROGRAM: "ghostty", DISPATCH_HEADLESS: "1", COMPANION_TASK_ID: "t", TURSO_AUTH_TOKEN: "x" }, { GH_TOKEN: "g" })
+  const env = deskEnv({ PATH: "/bin", TMUX: "/tmp/t,1,0", TMUX_PANE: "%3", TERM_PROGRAM: "ghostty", DISPATCH_HEADLESS: "1", COMPANION_TASK_ID: "t", TURSO_AUTH_TOKEN: "x" }, { GH_TOKEN: "g" })
   expect(env.GH_TOKEN).toBe("g")
   expect(env.CLAUDE_NO_AGENT_ENV).toBe("1")
-  for (const k of ["TMUX", "TMUX_PANE", "HERDR_PANE_ID", "TERM_PROGRAM", "DISPATCH_HEADLESS", "COMPANION_TASK_ID", "TURSO_AUTH_TOKEN"]) expect(env[k]).toBeUndefined()
+  for (const k of ["TMUX", "TMUX_PANE", "TERM_PROGRAM", "DISPATCH_HEADLESS", "COMPANION_TASK_ID", "TURSO_AUTH_TOKEN"]) expect(env[k]).toBeUndefined()
 })

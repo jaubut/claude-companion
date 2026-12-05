@@ -5,7 +5,6 @@ import { keyGate, opensChordWindow, runTmux } from "../lib/key-gate"
 import { resolveSession } from "../lib/sessions"
 import { paneKey, sendKeysArgs } from "../lib/tmux-pane"
 import { dialogWatcher, endQuestionsOnEscape } from "../wiring/dialogs"
-import { herdrGateKey, herdrGatedKey, herdrPaneOf } from "../lib/herdr"
 import { checked, jsonObject } from "../lib/json-body"
 import { getPendingQuestions } from "../lib/questions"
 import { isDeskRow } from "../lib/desk-runner"
@@ -37,18 +36,6 @@ export async function handleDialogRoute(req: Request, url: URL): Promise<Respons
       if (asking) endQuestionsOnEscape(session, "escape")
       else await interruptSession(session)
       companionLog(`\x1b[36mdialog key\x1b[0m ${name} → ${asking ? "question cancelled" : "interrupt"} ${session.label || session.key}`)
-      return Response.json({ ok: true })
-    }
-    // herdr session (Mac): Esc/interrupt and dialog keys via `pane send-keys`.
-    const herdrPane = herdrPaneOf(session)
-    if (session && herdrPane) {
-      const gk = herdrGateKey(herdrPane)
-      const sent = await herdrGatedKey(keyGate, herdrPane, name)
-      if (!sent) return Response.json({ ok: false, error: "herdr send-keys failed" }, { status: 500 })
-      if (opensChordWindow(name)) await sleep(ESC_SETTLE_MS)
-      companionLog(`\x1b[36mdialog key\x1b[0m ${name} → ${gk}`)
-      if (name === "Escape") endQuestionsOnEscape(session, "escape")
-      setTimeout(() => void dialogWatcher.refresh(session.key), 350)
       return Response.json({ ok: true })
     }
     if (!session?.tmuxPane) return Response.json({ ok: false, error: "no tmux pane for session" }, { status: 404 })
@@ -89,19 +76,14 @@ export async function handleDialogRoute(req: Request, url: URL): Promise<Respons
     const key = (body.key ?? "").trim()
     const session = key ? resolveSession(key) : null
     if (session && (isDeskRow(session) || session.herdrPane === "headless:brain")) return Response.json({ ok: false, error: "no_dialogs" }, { status: 410 })
-    const herdrPane = herdrPaneOf(session)
-    if (!session || (!session.tmuxPane && !herdrPane)) return Response.json({ ok: false, error: "no tmux pane for session" }, { status: 404 })
+    if (!session?.tmuxPane) return Response.json({ ok: false, error: "no tmux pane for session" }, { status: 404 })
     const dialog = dialogWatcher.current()[session.key]
     const keys = dialog ? pickKeys(dialog, typeof body.index === "number" ? body.index : -1) : null
     if (!keys) return Response.json({ ok: false, error: "no such row" }, { status: 404 })
-    const ref = { pane: session.tmuxPane ?? "", socket: session.tmuxSocket ?? "" }
-    // herdr session: `pane send-keys` through the same per-pane gate.
-    const gateKey = herdrPane ? herdrGateKey(herdrPane) : paneKey(ref.pane, ref.socket)
-    // herdr: the gate's abort reaches the subprocess (herdrGatedKey), and a
-    // failed or timed-out key stops the sequence, so no late Enter follows.
+    const ref = { pane: session.tmuxPane, socket: session.tmuxSocket ?? "" }
+    const gateKey = paneKey(ref.pane, ref.socket)
     const send = async (k: string): Promise<void> => {
-      if (!herdrPane) { await keyGate.send(gateKey, k, (signal) => runTmux(sendKeysArgs(ref, k), signal)); return }
-      if (!(await herdrGatedKey(keyGate, herdrPane, k))) throw new Error("herdr send-keys failed")
+      await keyGate.send(gateKey, k, (signal) => runTmux(sendKeysArgs(ref, k), signal))
     }
     try {
       for (const k of keys) {
@@ -109,7 +91,7 @@ export async function handleDialogRoute(req: Request, url: URL): Promise<Respons
         await new Promise((r) => setTimeout(r, 40))
       }
     } catch {
-      return Response.json({ ok: false, error: `${herdrPane ? "herdr" : "tmux"} send-keys failed` }, { status: 500 })
+      return Response.json({ ok: false, error: "tmux send-keys failed" }, { status: 500 })
     }
     setTimeout(() => void dialogWatcher.refresh(session.key), 350)
     return Response.json({ ok: true, sent: keys.length })

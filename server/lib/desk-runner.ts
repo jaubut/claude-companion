@@ -116,7 +116,7 @@ export interface DeskDeps {
 }
 
 // Strip what would make a hook read the turn as a terminal or a worker.
-const TERMINAL_ENV = /^(TMUX|TMUX_PANE|HERDR_.*|TERM_PROGRAM|TERM_SESSION_ID|ITERM_SESSION_ID|DISPATCH_.*|COMPANION_TASK_ID|COMPANION_HEADLESS|COMPANION_ORIGIN|COMPANION_SCRAPE|CLAUDE_CODE_SCRAPE_SESSION)$/
+const TERMINAL_ENV = /^(TMUX|TMUX_PANE|TERM_PROGRAM|TERM_SESSION_ID|ITERM_SESSION_ID|DISPATCH_.*|COMPANION_TASK_ID|COMPANION_HEADLESS|COMPANION_ORIGIN)$/
 
 export function deskEnv(base: NodeJS.ProcessEnv, secrets: Record<string, string>): NodeJS.ProcessEnv {
   const env = scrubAgentEnv({ ...base, ...secrets })

@@ -16,7 +16,6 @@ import {
   removeSessionByKey,
   setSessionTitle,
 } from "../lib/sessions"
-import { herdrSessionGone } from "../lib/herdr-workspace"
 import { announceKeylessWaiting, markWaiting, unmarkWaiting } from "../wiring/waiting"
 import {
   forgetSession,
@@ -38,7 +37,6 @@ import {
   hookPassthroughResponse,
   metaFromHeaders,
   projectLabelFor,
-  scrapeHookPassthrough,
   userPromptHookOutput,
 } from "../lib/hook-common"
 import { canvasHookContext } from "../wiring/canvas"
@@ -84,11 +82,6 @@ function closeApprovalsFor(who: ApprovalMatch, why: string, via: string): void {
 }
 
 export async function handleHookRoute(req: Request, url: URL): Promise<Response | null> {
-  // The companion's own hidden /help enumeration claude: drop everything.
-  if (url.pathname.startsWith("/hooks/")) {
-    const dropped = scrapeHookPassthrough(req.headers)
-    if (dropped) return dropped
-  }
   const worker = await workerHookGate(req, url)
   if (worker.early) return worker.early
   // ── Hook endpoint — PreToolUse ──
@@ -540,7 +533,6 @@ export async function handleHookRoute(req: Request, url: URL): Promise<Response 
     // headless-desk: `/exit` hands the chat to Companion (an idle desk row), `/clear` does not.
     if (deskEnabled() && body.reason !== "clear") for (const v of removableVictims) if (v.sidConfirmed) deskRunner.adopt(v)
     for (const k of removedKeys) autoCompactor.forget(k)
-    for (const v of removableVictims) herdrSessionGone(v, listSessions, body.reason ?? "")
     const removed = removedKeys.length > 0
     {
       const dim = "\x1b[2m"; const reset = "\x1b[0m"; const magenta = "\x1b[35m"

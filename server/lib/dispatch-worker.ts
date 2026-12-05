@@ -1,5 +1,5 @@
 // Dispatch workers: the claude the dispatch runner starts for a queued task.
-// Legacy runs it headless (`claude -p`); the herdr runner runs it interactive in
+// Legacy runs it headless (`claude -p`); the retired runner ran it interactive in
 // a pane, so it HAS a tty and fires every hook — including PermissionRequest,
 // which `-p` never reaches. Its pane env carries DISPATCH_WORKER=1 (and
 // DISPATCH_TASK_ID); that is the only marker.

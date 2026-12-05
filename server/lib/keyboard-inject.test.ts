@@ -2,8 +2,6 @@ import { test, expect, afterEach, spyOn } from "bun:test"
 import { ESC_SETTLE_MS } from "./command-list"
 import { keyGate } from "./key-gate"
 import { deliverViaTmux, injectText } from "./keyboard-inject"
-import { deliverViaHerdr } from "./herdr-inject"
-import type { Herdr } from "./herdr"
 
 // The user-facing bug behind PR #38: a phone prompt "do both" arrived at
 // Claude Code as "o both". An Escape followed within ~100ms by a byte is read
@@ -43,45 +41,6 @@ test("guard: tmux identity changes between literal text and Enter", async () => 
   }, Date.now() + 2000, "", () => current)
   expect(sent).toEqual(["private prompt"])
   expect(result).toMatchObject({ ok: false, reason: "target_changed" })
-})
-
-for (const changeAt of ["queued", "read", "text"] as const) test(`guard: herdr identity changes at ${changeAt}`, async () => {
-  let current = changeAt !== "queued"
-  const sent: string[] = []
-  const h: Herdr = {
-    gate: async () => null, read: async () => null,
-    call: async (args) => {
-      if (args[1] === "get" && changeAt === "read") current = false
-      if (args[1] === "send-text" || args[1] === "send-keys") sent.push(args[1])
-      if (args[1] === "send-text" && changeAt === "text") current = false
-      return {}
-    },
-  }
-  const result = await deliverViaHerdr("w991:p1", "/clear", { herdr: h, canDeliver: () => current })
-  expect(sent).toEqual(changeAt === "text" ? ["send-text"] : [])
-  expect(result).toMatchObject({ ok: false, reason: "target_changed" })
-})
-
-for (const waitAt of ["get", "send-text", "prompt"] as const) test(`abort: guarded herdr ${waitAt} cannot write after its gate expires`, async () => {
-  const sent: string[] = []
-  let signalSeen: AbortSignal | undefined
-  const gateSend = keyGate.send
-  const gate = spyOn(keyGate, "send").mockImplementation((pane, key, fn, opts) => gateSend(pane, key, fn, { ...opts, timeoutMs: 20 }))
-  const h: Herdr = { gate: async () => null, read: async () => null, call: async (args, _timeout, signal) => {
-    if (args[1] === waitAt) {
-      signalSeen = signal
-      await Bun.sleep(60)
-      if (waitAt === "prompt" && signal?.aborted) throw new Error("aborted")
-    }
-    if (["prompt", "send-text", "send-keys"].includes(args[1]!)) sent.push(args[1]!)
-    return {}
-  } }
-  try {
-    expect((await deliverViaHerdr("w993:p1", waitAt === "prompt" ? "hello" : "/clear", { herdr: h, canDeliver: () => true })).ok).toBe(false)
-    await Bun.sleep(80)
-    expect(signalSeen?.aborted).toBe(true)
-    expect(sent).toEqual(waitAt === "send-text" ? ["send-text"] : [])
-  } finally { gate.mockRestore() }
 })
 
 async function macScripts(run: (script: string) => { result?: string; exited?: Promise<number>; kill?: () => void }, check: () => Promise<void>) {
