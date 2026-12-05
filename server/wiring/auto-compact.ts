@@ -14,7 +14,7 @@ import { type CompactionStats, compactionStats, ensureCompactionLog, insertCompa
 import { companionDbPath } from "../lib/db-path"
 import { MINE } from "../lib/my-tasks"
 import { prState, realGh } from "../lib/triage-pr"
-import { type Row, tursoQuery } from "../lib/turso"
+import { type Row, sqldQuery } from "../lib/tls-sqld"
 import { companionLog } from "../lib/log"
 import { getSessionByKey, type Session } from "../lib/sessions"
 import { readClaudeSessionFile } from "../lib/discover"
@@ -160,7 +160,7 @@ async function noteState(snap: SessionSnapshot): Promise<{ notes: KeepNote[]; hu
   const refs = snap.refCodes.slice(0, 4)
   if (!ids.length && !refs.length) return { notes: [], human: [] }
   const where = [ids.length && `id IN (${marks(ids.length)})`, refs.length && `ref_code IN (${marks(refs.length)})`].filter(Boolean).join(" OR ")
-  const rows = await tursoQuery(`SELECT id, ref_code FROM notes WHERE ${where} LIMIT 8`, [...ids, ...refs])
+  const rows = await sqldQuery(`SELECT id, ref_code FROM notes WHERE ${where} LIMIT 8`, [...ids, ...refs])
   const rank = (r: Row): number => {
     const i = ids.indexOf(String(r.id)); const j = refs.indexOf(String(r.ref_code ?? ""))
     return Math.min(i < 0 ? 99 : i, j < 0 ? 99 : j)
@@ -168,7 +168,7 @@ async function noteState(snap: SessionSnapshot): Promise<{ notes: KeepNote[]; hu
   const human: string[] = []
   const notes = await Promise.all(rows.sort((a, b) => rank(a) - rank(b)).slice(0, 4).map(async (r) => {
     const id = String(r.id)
-    const tasks = await tursoQuery("SELECT text, assignee FROM tasks WHERE note_id = ? AND done = 0 ORDER BY position LIMIT 12", [id])
+    const tasks = await sqldQuery("SELECT text, assignee FROM tasks WHERE note_id = ? AND done = 0 ORDER BY position LIMIT 12", [id])
     const mine = tasks.filter((t) => MINE.includes(String(t.assignee ?? "")))
     human.push(...mine.map((t) => String(t.text ?? "")))
     return { id, ref: String(r.ref_code ?? ""), openTasks: tasks.filter((t) => !mine.includes(t)).map((t) => String(t.text ?? "")) }

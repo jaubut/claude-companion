@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { MINE, TASKS_TZ, type TaskRow, listMine, localDay, normDate, openMine } from "./my-tasks"
 import { setTaskDone, setTaskDue } from "./tasks-agent"
 import { guardedWrite, parseRowVersions, readTasks, versionOf } from "./tasks-agent-row"
-import type { ExecFn, QueryFn, TxFn } from "./turso"
+import type { ExecFn, QueryFn, TxFn } from "./tls-sqld"
 
 // Tasks agent CHAT (PRJ-CT4M WP5): "what is on my plate this week" / "move
 // everything Granby to Friday" in the orchestrator chat. The front door routes
@@ -136,7 +136,7 @@ interface Pending {
 export interface TasksChatDeps {
   query: QueryFn
   exec: ExecFn
-  /** All-or-nothing writes (tursoTx). */
+  /** All-or-nothing writes (sqldTx). */
   tx: TxFn
   /** One Opus call (tool-less); the model's text or null. */
   plan: (prompt: string) => Promise<string | null>

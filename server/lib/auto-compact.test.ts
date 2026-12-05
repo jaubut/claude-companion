@@ -701,12 +701,12 @@ const TASK_DONE = bash(
   T(3),
 )
 const TASK_SQL_DONE = bash(
-  'reqs="{\\"type\\":\\"execute\\",\\"stmt\\":{\\"sql\\":\\"UPDATE tasks SET done=1 WHERE id=?\\",\\"args\\":[{\\"type\\":\\"text\\",\\"value\\":\\"9be30c71\\"}]}}"; curl -s "$TURSO/v2/pipeline" -d "$reqs"',
+  'reqs="{\\"type\\":\\"execute\\",\\"stmt\\":{\\"sql\\":\\"UPDATE tasks SET done=1 WHERE id=?\\",\\"args\\":[{\\"type\\":\\"text\\",\\"value\\":\\"9be30c71\\"}]}}"; curl -s "$TLS_SQLD/v2/pipeline" -d "$reqs"',
   "ok 1 None",
   T(3),
 )
 const NOTE_INSERT = bash(
-  "python3 - <<E > $S/ins.json\nargs=[t('resources/2026-10-03-bistro-mavia-booking-spec'),t('resources'),t('resources/2026-10-03-bistro-mavia-booking-spec.md')]\nprint(json.dumps({\"requests\":[{\"type\":\"execute\",\"stmt\":{\"sql\":\"INSERT INTO notes (id, folder, filename) VALUES (?, ?, ?)\"}}]}))\nE\ncurl -s \"https://tls-dashboard-jaubut.aws-us-east-1.turso.io/v2/pipeline\" -d @$S/ins.json",
+  "python3 - <<E > $S/ins.json\nargs=[t('resources/2026-10-03-bistro-mavia-booking-spec'),t('resources'),t('resources/2026-10-03-bistro-mavia-booking-spec.md')]\nprint(json.dumps({\"requests\":[{\"type\":\"execute\",\"stmt\":{\"sql\":\"INSERT INTO notes (id, folder, filename) VALUES (?, ?, ?)\"}}]}))\nE\ncurl -s \"https://tls-sqld-1016439101738.northamerica-northeast1.run.app/v2/pipeline\" -d @$S/ins.json",
   "affected 1 []\naffected 0 [['resources/2026-10-03-bistro-mavia-booking-spec', 'RES-MVBK', 'Spec: Bistro Mavia built-in reservation system (replaces Libro)', '15476']]",
   T(4),
 )
@@ -888,7 +888,7 @@ describe("AutoCompactor: boundary trigger + keep", () => {
 
   test("keep lookup failure → generic keep; completion is recorded (X -> Y)", async () => {
     const done: CompactionDone[] = []
-    const h = harness({ transcript: BIG, extra: { keepState: async () => { throw new Error("turso down") }, recordCompaction: (d) => done.push(d) } })
+    const h = harness({ transcript: BIG, extra: { keepState: async () => { throw new Error("sqld down") }, recordCompaction: (d) => done.push(d) } })
     await h.c.onStop(h.target)
     await h.advance(CANCEL_MS)
     expect(h.injects).toEqual([COMPACT_TEXT])

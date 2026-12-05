@@ -3,20 +3,20 @@ import { Database } from "bun:sqlite"
 import type { MergeGateFn } from "./merge-gate"
 import { passGate } from "./merge-gate.test-util"
 import { type GhFn, GhUnreachable, approvalRow, closePr, holdReason, mergePr, rollupState } from "./triage-pr"
-import type { ExecFn, Row, SqlArg } from "./turso"
+import type { ExecFn, Row, SqlArg } from "./tls-sqld"
 
 // Triage merge / close: by full URL, state read back (MERGED / CLOSED) before
 // anything is recorded; the ledger rows match dispatch-reconcile's.
 
 const URL = "https://github.com/jaubut/tls-review/pull/4"
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE tasks (id TEXT PRIMARY KEY, assignee TEXT, done INTEGER DEFAULT 0, dispatch_status TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, action TEXT, target_kind TEXT, target_id TEXT, summary TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')));
 `)
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (/^\s*SELECT/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  return { rows: [], affected: turso.query(sql).run(...args).changes }
+  if (/^\s*SELECT/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  return { rows: [], affected: db.query(sql).run(...args).changes }
 }
 
 let state: string
@@ -41,12 +41,12 @@ const gh: GhFn = async (args) => {
 }
 const deps = { gh, exec, host: "mac", gate: passGate("abc123") }
 const target = { taskId: "t1", prUrl: URL, number: 4 }
-const task = () => turso.query("SELECT * FROM tasks WHERE id = 't1'").get() as Record<string, unknown>
-const ledger = () => turso.query("SELECT agent_slug, action, target_id, summary FROM agent_activity").all()
+const task = () => db.query("SELECT * FROM tasks WHERE id = 't1'").get() as Record<string, unknown>
+const ledger = () => db.query("SELECT agent_slug, action, target_id, summary FROM agent_activity").all()
 
 beforeEach(() => {
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity")
-  turso.query("INSERT INTO tasks (id, assignee, done, dispatch_status) VALUES ('t1', 'agent:builder', 0, 'completed')").run()
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity")
+  db.query("INSERT INTO tasks (id, assignee, done, dispatch_status) VALUES ('t1', 'agent:builder', 0, 'completed')").run()
   state = "OPEN"
   calls = []
   mergeEffect = "MERGED"
@@ -109,7 +109,7 @@ describe("close", () => {
 // Merge intent (2026-10-05): a Merge tap is Jeremie's approval to land THIS PR.
 describe("merge intent", () => {
   const green = { mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", headRefOid: "abc123", baseRefName: "main", statusCheckRollup: [{ __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }] }
-  const approvals = () => turso.query("SELECT agent_slug, action, target_kind, target_id, meta FROM agent_activity WHERE action = 'pr:approved-merge'").all() as Record<string, string>[]
+  const approvals = () => db.query("SELECT agent_slug, action, target_kind, target_id, meta FROM agent_activity WHERE action = 'pr:approved-merge'").all() as Record<string, string>[]
 
   test("mergeable + checks green → merged now, no approval row", async () => {
     readiness = green
@@ -328,7 +328,7 @@ describe("merge intent", () => {
   })
 
   test("Notes DB down while recording the approval: 409, no row, never a throw", async () => {
-    const down: ExecFn = async () => { throw new Error("turso down") }
+    const down: ExecFn = async () => { throw new Error("db down") }
     readiness = { ...green, mergeable: "CONFLICTING" }
     expect(await mergePr({ ...deps, exec: down }, target)).toEqual(unverified)
     expect(approvals()).toEqual([])

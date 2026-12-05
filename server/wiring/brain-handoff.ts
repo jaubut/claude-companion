@@ -22,7 +22,7 @@ import { DEFAULT_AGENT, fileHandoff, getNote, newDispatchId, resolveAgent } from
 import { mintHandoffClaim } from "../lib/handoff-claim"
 import { companionLog } from "../lib/log"
 import { createProposal, getTask, getTurn, stampDispatchId } from "../lib/orchestrator-chat"
-import { TursoUnreachable } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { emitTrace } from "./brain"
 import { type DispatchWiring, dispatchWiring } from "./dispatch"
 import { emitTask, fileProposal, writeCtx } from "./orchestrator"
@@ -103,7 +103,7 @@ function scheduleOutboxRetry(dispatch: DispatchWiring, delayMs = RETRY_BASE_MS):
   retryTimer.unref?.()
 }
 
-async function syncHandoffToTurso(
+async function syncHandoffToSqld(
   outboxId: string,
   payload: {
     taskId: string
@@ -154,7 +154,7 @@ async function syncHandoffToTurso(
       noteTitle: note.title ?? note.ref ?? note.noteId,
     }
   } catch (err) {
-    const msg = err instanceof TursoUnreachable ? err.message : ((err as Error)?.message ?? "turso_unreachable")
+    const msg = err instanceof TlsSqldUnreachable ? err.message : ((err as Error)?.message ?? TLS_SQLD_UNREACHABLE)
     const item = getSyncOutboxItem(outboxId)
     const attempts = (item?.attempts ?? 0) + 1
     if (attempts >= MAX_SYNC_ATTEMPTS) {
@@ -167,7 +167,7 @@ async function syncHandoffToTurso(
   }
 }
 
-async function syncProposeToTurso(
+async function syncProposeToSqld(
   outboxId: string,
   proposalId: string,
   dispatch: DispatchWiring,
@@ -210,15 +210,15 @@ export async function flushBrainSyncOutbox(dispatch: DispatchWiring = dispatchWi
   for (const item of pending) {
     if (activeFlushes.has(item.id)) continue
     if (item.kind === "handoff") {
-      const p = item.payload as Parameters<typeof syncHandoffToTurso>[1]
-      const job = syncHandoffToTurso(item.id, p, dispatch)
+      const p = item.payload as Parameters<typeof syncHandoffToSqld>[1]
+      const job = syncHandoffToSqld(item.id, p, dispatch)
       activeFlushes.set(item.id, job)
       const res = await job.finally(() => activeFlushes.delete(item.id))
       if (res.kind === "synced") synced++
       else if (res.kind === "retry") needsRetry = true
     } else if (item.kind === "propose") {
       const proposalId = String(item.payload.proposalId ?? item.taskId)
-      const job = syncProposeToTurso(item.id, proposalId, dispatch)
+      const job = syncProposeToSqld(item.id, proposalId, dispatch)
       activeFlushes.set(item.id, job)
       const res = await job.finally(() => activeFlushes.delete(item.id))
       if (res.ok) synced++
@@ -304,7 +304,7 @@ export async function addBrainHandoff(
   })
   enqueueSyncOutbox({ id: outboxId, kind: "handoff", taskId: id, payload }, now)
 
-  const syncJob = syncHandoffToTurso(outboxId, payload, dispatch)
+  const syncJob = syncHandoffToSqld(outboxId, payload, dispatch)
   activeFlushes.set(outboxId, syncJob)
   void syncJob.finally(() => activeFlushes.delete(outboxId))
 
@@ -395,7 +395,7 @@ export async function proposeBrainTask(
   const budgetMs = p.syncBudgetMs ?? DEFAULT_LOCAL_SYNC_BUDGET_MS
   const noteProbe = getNote(deps.dispatch.query, p.noteId)
     .then((n) => ({ kind: "ok" as const, note: n }))
-    .catch((err) => ({ kind: "err" as const, error: (err as Error)?.message ?? "turso_unreachable" }))
+    .catch((err) => ({ kind: "err" as const, error: (err as Error)?.message ?? TLS_SQLD_UNREACHABLE }))
 
   const noteRace = budgetMs <= 0
     ? ({ kind: "timeout" } as const)
@@ -452,7 +452,7 @@ export async function proposeBrainTask(
       if (res.ok) {
         markSyncOutboxDone(outboxId)
       } else {
-        markSyncOutboxRetry(outboxId, String(body.error ?? "turso_unreachable"), RETRY_BASE_MS)
+        markSyncOutboxRetry(outboxId, String(body.error ?? TLS_SQLD_UNREACHABLE), RETRY_BASE_MS)
         scheduleOutboxRetry(deps.dispatch)
       }
       return { ok: res.ok, status: res.status, body }

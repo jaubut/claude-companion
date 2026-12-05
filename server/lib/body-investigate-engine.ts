@@ -16,7 +16,7 @@ import type { FixCard } from "./body-fix"
 import { repoMarker, toTaskDto } from "./dispatch-tasks"
 import { companionLog } from "./log"
 import type { Task } from "./orchestrator-chat"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 
 // Body auto-investigation engine (living-system nervous system), seams only —
 // no sqlite, no server state, so it is testable anywhere (the live instance is

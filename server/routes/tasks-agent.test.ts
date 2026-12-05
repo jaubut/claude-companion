@@ -6,7 +6,7 @@ import { createTasksChat } from "../lib/tasks-agent-chat"
 import { parseAssignRules } from "../lib/tasks-agent-rules"
 import { createTasksAgentStore } from "../lib/tasks-agent-store"
 import { testDb, txOver } from "../lib/tasks-agent-testdb.test-util"
-import type { ExecFn } from "../lib/turso"
+import type { ExecFn } from "../lib/tls-sqld"
 import { createTasksAgentRoute } from "./tasks-agent"
 
 const NOW = Date.parse("2026-10-06T15:00:00Z") // 11:00 Toronto

@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { BodyResponse, BodySnapshot } from "../lib/body"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
-import { TursoUnreachable } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
+import { TlsSqldUnreachable } from "../lib/tls-sqld"
 
 // orchestrator-one-queue P2 (write path) + P3 (#Body triage), route level.
 // Real Companion sqlite (isolated COMPANION_DB_PATH); "notes DB" is an in-memory
@@ -30,8 +30,8 @@ let sqlite: typeof import("../lib/orchestrator-db")["db"]
 
 // ── fake notes DB ───────────────────────────────────────────────────────────────
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -52,17 +52,17 @@ let inserts = 0
 let beforeUpdate: (() => void) | null = null
 
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (down) throw new TursoUnreachable("network")
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
+  if (down) throw new TlsSqldUnreachable("network")
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
   if (/^\s*UPDATE tasks/i.test(sql) && beforeUpdate) { const f = beforeUpdate; beforeUpdate = null; f() }
   if (/^\s*INSERT OR IGNORE INTO tasks/i.test(sql)) inserts++
-  const res = turso.query(sql).run(...args)
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
 
-const tursoTask = (id: string) => turso.query("SELECT * FROM tasks WHERE id = ?").get(id) as Record<string, any> | null
-const activity = (id: string) => turso.query("SELECT * FROM agent_activity WHERE target_id = ? ORDER BY id").all(id) as Record<string, any>[]
+const dbTask = (id: string) => db.query("SELECT * FROM tasks WHERE id = ?").get(id) as Record<string, any> | null
+const activity = (id: string) => db.query("SELECT * FROM agent_activity WHERE target_id = ? ORDER BY id").all(id) as Record<string, any>[]
 
 function seedTask(id: string, over: Record<string, SqlArg> = {}): void {
   const row: Record<string, SqlArg> = {
@@ -70,12 +70,12 @@ function seedTask(id: string, over: Record<string, SqlArg> = {}): void {
     dispatch_status: "queued", done: 0, ...over,
   }
   const cols = Object.keys(row)
-  turso.query(`INSERT INTO tasks (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]!))
+  db.query(`INSERT INTO tasks (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]!))
 }
 
 // What dispatch.sh does with DISPATCH_FROM: a guarded transition by another writer.
 function otherWriter(id: string, to: string, from: string[], extra = ""): number {
-  return turso.query(
+  return db.query(
     `UPDATE tasks SET dispatch_status = ?, updated_at = datetime('now')${extra} WHERE id = ? AND dispatch_status IN (${from.map(() => "?").join(", ")})`,
   ).run(to, id, ...from).changes
 }
@@ -144,9 +144,9 @@ beforeEach(() => {
   down = false
   inserts = 0
   beforeUpdate = null
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES (?, 'projects', 'TLS Dashboard', 'PRJ-WCLS', 'active')").run("projects/dash")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES (?, 'projects', 'Pelchat', 'PRJ-PELC', 'active')").run("projects/pel")
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES (?, 'projects', 'TLS Dashboard', 'PRJ-WCLS', 'active')").run("projects/dash")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES (?, 'projects', 'Pelchat', 'PRJ-PELC', 'active')").run("projects/pel")
   sqlite.exec("DELETE FROM dispatch_seen")
   sqlite.exec("UPDATE orchestrator_channels SET note_id = NULL, note_title = NULL, note_ref = NULL")
 })
@@ -166,7 +166,7 @@ describe("POST /api/orchestrator/proposal/<id>/approve", () => {
     const id = first.json.dispatchTaskId as string
     expect(id).toMatch(/^[0-9a-f]{32}$/)
 
-    const row = tursoTask(id)!
+    const row = dbTask(id)!
     expect(first.json.approveUrl).toEndWith(`/tasks?task=${id}`)
     expect(row).toMatchObject({ note_id: "projects/dash", text: "Fix the payload", assignee: "agent:builder", dispatch_status: "pending", done: 0 })
     expect(row.description).toContain("Fix the payload\nfull detail")
@@ -181,14 +181,14 @@ describe("POST /api/orchestrator/proposal/<id>/approve", () => {
 
     const again = await call(handler, "POST", `/api/orchestrator/proposal/${p.taskId}/approve`)
     expect(again).toMatchObject({ status: 200, json: { ok: true, dispatchTaskId: id, replay: true } })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
     expect(inserts).toBe(1) // the replay never reached the notes DB
     expect(activity(id)).toHaveLength(1)
   })
 
   // One work stream (docs/one-stream-plan.md): approve is a filer, never a runner.
   test("approve → exactly 1 pending tasks row and 0 direct claims, {mode:\"live\"} included; passes the notes DB queue guard", async () => {
-    turso.exec(`CREATE TABLE IF NOT EXISTS task_stamps (task_id TEXT, kind TEXT);
+    db.exec(`CREATE TABLE IF NOT EXISTS task_stamps (task_id TEXT, kind TEXT);
       CREATE TRIGGER guard_ins BEFORE INSERT ON tasks WHEN lower(trim(NEW.dispatch_status)) = 'queued'
         AND NOT EXISTS (SELECT 1 FROM task_stamps s WHERE s.task_id = NEW.id AND s.kind = 'release')
       BEGIN SELECT RAISE(ABORT, 'tainted task needs a human stamp'); END`)
@@ -197,18 +197,18 @@ describe("POST /api/orchestrator/proposal/<id>/approve", () => {
       const ch = channels.createChannel("One stream")
       channels.setChannelNote(ch.id, { noteId: "projects/dash", title: "TLS Dashboard", ref: "PRJ-WCLS" })
       for (const body of [{}, { mode: "live", cwd: "/tmp" }]) {
-        const before = (turso.query("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n
+        const before = (db.query("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n
         const p = chat.createProposal("Do the thing", "", "why", ch.id, { title: "Do the thing" })
         const res = await call(handler, "POST", `/api/orchestrator/proposal/${p.taskId}/approve`, body)
         expect(res).toMatchObject({ status: 200, json: { ok: true, status: "pending_approval" } })
-        expect((turso.query("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n).toBe(before + 1)
-        expect(tursoTask(res.json.dispatchTaskId)).toMatchObject({ dispatch_status: "pending", dispatch_owner: null, dispatch_started_at: null })
+        expect((db.query("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n).toBe(before + 1)
+        expect(dbTask(res.json.dispatchTaskId)).toMatchObject({ dispatch_status: "pending", dispatch_owner: null, dispatch_started_at: null })
         expect(chat.getTask(p.taskId)).toMatchObject({ status: "filed" })
       }
-      expect(turso.query("SELECT COUNT(*) AS n FROM tasks WHERE dispatch_status IN ('queued', 'running')").get()).toEqual({ n: 0 })
-      expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action IN ('dispatch:queued', 'dispatch:running')").get()).toEqual({ n: 0 })
+      expect(db.query("SELECT COUNT(*) AS n FROM tasks WHERE dispatch_status IN ('queued', 'running')").get()).toEqual({ n: 0 })
+      expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action IN ('dispatch:queued', 'dispatch:running')").get()).toEqual({ n: 0 })
     } finally {
-      turso.exec("DROP TRIGGER guard_ins")
+      db.exec("DROP TRIGGER guard_ins")
     }
   })
 
@@ -220,14 +220,14 @@ describe("POST /api/orchestrator/proposal/<id>/approve", () => {
     chat.stampDispatchId(p.taskId, id)
     expect((await call(handler, "POST", `/api/orchestrator/proposal/${p.taskId}/reject`)).status).toBe(200)
     await new Promise((r) => setTimeout(r, 20))
-    expect(tursoTask(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
+    expect(dbTask(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
   })
 
   test("fileProposal twice, concurrently and after a notes DB failure: still one row, same id", async () => {
     const { w } = makeWiring()
     const p = chat.createProposal("Do X", "", "why", "general", { noteId: "projects/dash" })
     down = true
-    expect(await orch.fileProposal(p.taskId, {}, w)).toEqual({ ok: false, status: 503, error: "turso_unreachable" })
+    expect(await orch.fileProposal(p.taskId, {}, w)).toEqual({ ok: false, status: 503, error: "tls_sqld_unreachable" })
     const stamped = chat.getTask(p.taskId)!
     expect(stamped.status).toBe("proposed") // retryable, still on the phone
     expect(stamped.dispatchTaskId).toMatch(/^[0-9a-f]{32}$/)
@@ -237,7 +237,7 @@ describe("POST /api/orchestrator/proposal/<id>/approve", () => {
     if (!a.ok || !b.ok) return
     expect(a.dispatchTaskId).toBe(stamped.dispatchTaskId!)
     expect(b.dispatchTaskId).toBe(stamped.dispatchTaskId!)
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 })
     expect(activity(a.dispatchTaskId)).toHaveLength(1)
   })
 
@@ -250,14 +250,14 @@ describe("POST /api/orchestrator/proposal/<id>/approve", () => {
       .toMatchObject({ status: 400, json: { error: "unknown_agent" } })
     const ok = await call(handler, "POST", `/api/orchestrator/proposal/${loose.taskId}/approve`, { noteId: "projects/pel", agent: "agent:researcher" })
     expect(ok.status).toBe(200)
-    expect(tursoTask(ok.json.dispatchTaskId)).toMatchObject({ note_id: "projects/pel", assignee: "agent:researcher" })
+    expect(dbTask(ok.json.dispatchTaskId)).toMatchObject({ note_id: "projects/pel", assignee: "agent:researcher" })
   })
 
   test("reject stays local: no notes DB row", async () => {
     const { handler } = makeWiring()
     const p = chat.createProposal("Nope", "", "why", "general", { noteId: "projects/dash" })
     expect((await call(handler, "POST", `/api/orchestrator/proposal/${p.taskId}/reject`)).json).toMatchObject({ ok: true, status: "rejected" })
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
     expect((await call(handler, "POST", `/api/orchestrator/proposal/${p.taskId}/approve`)).status).toBe(409)
   })
 })
@@ -272,7 +272,7 @@ describe("brain proposals (no auto-dispatch)", () => {
       { kind: "proposal", cwd: "", prompt: "Bump the rate limit", reasoning: "user asked", noteId: "projects/dash", agent: "build", title: "Bump rate limit" },
       channels.getChannel(ch.id)!, await w.projects(true),
     )
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
     const p = chat.listTasks(ch.id).find((t) => t.prompt === "Bump the rate limit")!
     expect(p).toMatchObject({ status: "proposed", noteId: "projects/dash" })
     expect(chat.getThread(ch.id).some((t) => t.text.startsWith("Proposal [") && t.text.includes("Why: user asked"))).toBe(true)
@@ -285,7 +285,7 @@ describe("brain proposals (no auto-dispatch)", () => {
       { kind: "proposal", cwd: "", prompt: "Restart backup", reasoning: "dead", noteId: "projects/made-up", agent: "builder", title: null },
       bodyCh, await w.projects(true),
     )
-    expect(turso.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
+    expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 })
     const p = chat.listTasks("body").find((t) => t.prompt === "Restart backup")!
     expect(p).toMatchObject({ status: "proposed", noteId: null })
   })
@@ -309,8 +309,8 @@ describe("POST /api/orchestrator/task/<id>/cancel", () => {
     const res = await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)
     expect(res.status).toBe(200)
     expect(res.json).toMatchObject({ ok: true, taskId: id, status: "cancelled", task: { dispatchStatus: "cancelled", done: true } })
-    expect(tursoTask(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
-    expect(tursoTask(id)!.dispatch_completed_at).not.toBeNull()
+    expect(dbTask(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
+    expect(dbTask(id)!.dispatch_completed_at).not.toBeNull()
     expect(activity(id).map((a) => a.action)).toEqual(["dispatch:cancelled"])
     expect(JSON.parse(activity(id)[0]!.meta)).toMatchObject({ source: "companion", from: "queued" })
     expect(frames.some((f) => f.type === "orchestrator_task")).toBe(true)
@@ -323,7 +323,7 @@ describe("POST /api/orchestrator/task/<id>/cancel", () => {
     seedTask(id, { dispatch_status: "running", dispatch_owner: "zettlab" })
     const res = await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)
     expect(res).toMatchObject({ status: 409, json: { ok: false, error: "running_on_zettlab", owner: "zettlab", dispatchStatus: "running" } })
-    expect(tursoTask(id)).toMatchObject({ dispatch_status: "running", done: 0 })
+    expect(dbTask(id)).toMatchObject({ dispatch_status: "running", done: 0 })
     expect(activity(id)).toHaveLength(0)
   })
 
@@ -337,7 +337,7 @@ describe("POST /api/orchestrator/task/<id>/cancel", () => {
     }
     const res = await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)
     expect(res).toMatchObject({ status: 409, json: { ok: false, error: "conflict", dispatchStatus: "completed" } })
-    expect(tursoTask(id)).toMatchObject({ dispatch_status: "completed", done: 0 })
+    expect(dbTask(id)).toMatchObject({ dispatch_status: "completed", done: 0 })
     expect(activity(id)).toHaveLength(0)
   })
 
@@ -347,7 +347,7 @@ describe("POST /api/orchestrator/task/<id>/cancel", () => {
     seedTask(id, { dispatch_status: "blocked", dispatch_blocker: "?" })
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)).status).toBe(200)
     expect(otherWriter(id, "completed", ["running"])).toBe(0) // DISPATCH_FROM=running → exit 3
-    expect(tursoTask(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
+    expect(dbTask(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
   })
 
   test("completed → 409 conflict; unknown → 404; Notes DB down → 503", async () => {
@@ -357,7 +357,7 @@ describe("POST /api/orchestrator/task/<id>/cancel", () => {
     expect(await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)).toMatchObject({ status: 409, json: { error: "conflict" } })
     expect((await call(handler, "POST", `/api/orchestrator/task/${tid()}/cancel`)).status).toBe(404)
     down = true
-    expect(await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)).toEqual({ status: 503, json: { ok: false, error: "turso_unreachable" } })
+    expect(await call(handler, "POST", `/api/orchestrator/task/${id}/cancel`)).toEqual({ status: 503, json: { ok: false, error: "tls_sqld_unreachable" } })
   })
 })
 
@@ -375,7 +375,7 @@ describe("requeue / unblock", () => {
       const res = await call(handler, "POST", `/api/orchestrator/task/${id}/requeue`)
       expect(res.status).toBe(200)
       expect(res.json.task).toMatchObject({ taskId: id, dispatchStatus: "queued", done: false })
-      expect(tursoTask(id)).toMatchObject({
+      expect(dbTask(id)).toMatchObject({
         dispatch_status: "queued", done: 0, dispatch_run_id: null, dispatch_started_at: null, dispatch_completed_at: null,
         dispatch_blocker: null, dispatch_owner: null, dispatch_result_ref: null, dispatch_pr_url: null,
       })
@@ -403,8 +403,8 @@ describe("requeue / unblock", () => {
     expect(res.status).toBe(200)
     expect(res.json.task).toMatchObject({ dispatchStatus: "queued", blocker: null })
     const today = new Date().toISOString().slice(0, 10)
-    expect(tursoTask(id)!.description).toBe(`Original spec\n\n[unblock ${today}] use tls-dashboard-v2`)
-    expect(tursoTask(id)).toMatchObject({ dispatch_status: "queued", dispatch_blocker: null, done: 0 })
+    expect(dbTask(id)!.description).toBe(`Original spec\n\n[unblock ${today}] use tls-dashboard-v2`)
+    expect(dbTask(id)).toMatchObject({ dispatch_status: "queued", dispatch_blocker: null, done: 0 })
     expect(activity(id)[0]).toMatchObject({ action: "dispatch:queued" })
     expect(JSON.parse(activity(id)[0]!.meta)).toMatchObject({ op: "unblock", from: "blocked", source: "companion" })
     expect(chat.getThread("general", 1000).some((t) => t.taskId === id && t.text.includes("Answer: use tls-dashboard-v2"))).toBe(true)
@@ -417,7 +417,7 @@ describe("requeue / unblock", () => {
     const answer = `${"x".repeat(1996)} END`
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, { answer })).status).toBe(200)
     const today = new Date().toISOString().slice(0, 10)
-    expect(tursoTask(id)!.description).toBe(`Spec\n\n[unblock ${today}] ${answer}`)
+    expect(dbTask(id)!.description).toBe(`Spec\n\n[unblock ${today}] ${answer}`)
   })
 
   test("unblock: not blocked → 409 and description untouched; empty / oversized answer → 400", async () => {
@@ -425,7 +425,7 @@ describe("requeue / unblock", () => {
     const id = tid()
     seedTask(id, { dispatch_status: "failed", description: "keep" })
     expect(await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, { answer: "x" })).toMatchObject({ status: 409, json: { error: "conflict" } })
-    expect(tursoTask(id)!.description).toBe("keep")
+    expect(dbTask(id)!.description).toBe("keep")
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, { answer: " " })).status).toBe(400)
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, { answer: "x".repeat(4001) })).status).toBe(400)
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, "{")).status).toBe(400)
@@ -438,7 +438,7 @@ describe("requeue / unblock", () => {
     const h = { "idempotency-key": `k-${id}` }
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, { answer: "yes" }, h)).status).toBe(200)
     expect((await call(handler, "POST", `/api/orchestrator/task/${id}/unblock`, { answer: "yes" }, h)).status).toBe(200)
-    expect((tursoTask(id)!.description as string).match(/\[unblock /g)).toHaveLength(1)
+    expect((dbTask(id)!.description as string).match(/\[unblock /g)).toHaveLength(1)
   })
 
   test("local tasks: requeue / unblock are refused, unknown action 400", async () => {
@@ -469,9 +469,9 @@ describe("POST /api/orchestrator/dispatch", () => {
     const { handler } = makeWiring()
     const res = await call(handler, "POST", "/api/orchestrator/dispatch", { prompt: "Add a test", noteId: "projects/dash" })
     expect(res).toMatchObject({ status: 200, json: { ok: true, status: "pending_approval" } })
-    expect(tursoTask(res.json.dispatchTaskId)).toMatchObject({ text: "Add a test", assignee: "agent:builder", dispatch_status: "pending" })
+    expect(dbTask(res.json.dispatchTaskId)).toMatchObject({ text: "Add a test", assignee: "agent:builder", dispatch_status: "pending" })
     const live = await call(handler, "POST", "/api/orchestrator/dispatch", { prompt: "Live one", noteId: "projects/dash", mode: "live" })
-    expect(tursoTask(live.json.dispatchTaskId)).toMatchObject({ dispatch_status: "pending", dispatch_owner: null })
+    expect(dbTask(live.json.dispatchTaskId)).toMatchObject({ dispatch_status: "pending", dispatch_owner: null })
     expect((await call(handler, "POST", "/api/orchestrator/dispatch", { prompt: "x" })).status).toBe(422)
   })
 })
@@ -493,9 +493,9 @@ describe("GET /api/orchestrator/pipeline", () => {
     seedTask(ids.blocked, { dispatch_status: "blocked", dispatch_blocker: "needs key" })
     seedTask(ids.failed, { dispatch_status: "failed" })
     seedTask(ids.cancelled, { dispatch_status: "cancelled", done: 1 })
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:local-gates', 'task', ?, ?)")
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:local-gates', 'task', ?, ?)")
       .run(ids.prOpen, JSON.stringify({ url: pr(1), tests: "pass", build: "pass" }))
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'outcome:merged', 'task', ?, '{}')")
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'outcome:merged', 'task', ?, '{}')")
       .run(ids.merged)
 
     const res = await call(handler, "GET", "/api/orchestrator/pipeline")
@@ -515,10 +515,10 @@ describe("GET /api/orchestrator/pipeline", () => {
     expect(by.get(ids.merged)).toMatchObject({ prUrl: pr(2), shepherd: null })
   })
 
-  test("Notes DB down → 503 turso_unreachable", async () => {
+  test("Notes DB down → 503 tls_sqld_unreachable", async () => {
     const { handler } = makeWiring()
     down = true
-    expect(await call(handler, "GET", "/api/orchestrator/pipeline")).toMatchObject({ status: 503, json: { ok: false, error: "turso_unreachable" } })
+    expect(await call(handler, "GET", "/api/orchestrator/pipeline")).toMatchObject({ status: 503, json: { ok: false, error: "tls_sqld_unreachable" } })
   })
 })
 
@@ -568,7 +568,7 @@ describe("#Body triage", () => {
   test("vitals is null when the Body read fails or is slow", async () => {
     const { w } = makeWiring()
     channels.ensureChannel("body", "Body")
-    const failing = routes.createOrchestratorHandler(w, { body: { get: async () => { throw new TursoUnreachable("network") } } })
+    const failing = routes.createOrchestratorHandler(w, { body: { get: async () => { throw new TlsSqldUnreachable("network") } } })
     expect((await call(failing, "GET", "/api/orchestrator/thread?channel=body")).json.vitals).toBeNull()
     const slow = routes.createOrchestratorHandler(w, { body: { get: () => new Promise(() => {}) }, vitalsTimeoutMs: 20 })
     expect((await call(slow, "GET", "/api/orchestrator/thread?channel=body")).json.vitals).toBeNull()

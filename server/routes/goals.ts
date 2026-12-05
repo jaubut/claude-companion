@@ -1,10 +1,10 @@
-import { type QueryFn, type Row, TursoUnreachable, tursoQuery } from "../lib/turso"
+import { type QueryFn, type Row, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldQuery } from "../lib/tls-sqld"
 
 // GET /api/goals — read-only proxy of active projects + their next open tasks
 // from the notes DB (Phase 19 step 6, RES-B9CL). The phone never holds the notes DB
 // token; auth is the `/api/*` bearer gate in companion-server.ts. Responses
 // are cached in memory for 60 s per server; `?fresh=1` bypasses. Any notes DB (GCP tls-sqld)
-// failure maps to 503 `{ error: "turso_unreachable" }` — never a stack, never
+// failure maps to 503 `{ error: TLS_SQLD_UNREACHABLE }` — never a stack, never
 // the SQL. Never log the URL: a `?token=` query would land in the log.
 
 export interface GoalTask {
@@ -183,7 +183,7 @@ export interface GoalsDeps {
 }
 
 export function createGoalsHandler(deps: GoalsDeps = {}) {
-  const query = deps.query ?? tursoQuery
+  const query = deps.query ?? sqldQuery
   const now = deps.now ?? Date.now
   const ttl = deps.ttlMs ?? CACHE_TTL_MS
   let cached: { at: number; body: GoalsResponse; gen: number } | null = null
@@ -201,11 +201,11 @@ export function createGoalsHandler(deps: GoalsDeps = {}) {
       if (!cached || gen > cached.gen) cached = { at: now(), body, gen }
       return Response.json(body)
     } catch (err) {
-      // TursoUnreachable messages are fixed strings (no SQL, no token). A
+      // TlsSqldUnreachable messages are fixed strings (no SQL, no token). A
       // code bug still maps to 503 but is distinguishable in the log.
-      const what = err instanceof TursoUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+      const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
       console.error(`[goals] ${what}`)
-      return Response.json({ error: "turso_unreachable" }, { status: 503 })
+      return Response.json({ error: TLS_SQLD_UNREACHABLE }, { status: 503 })
     }
   }
 }

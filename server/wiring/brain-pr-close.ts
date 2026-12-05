@@ -3,7 +3,7 @@ import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, prState, realGh } from "../lib/triage-pr"
-import { type ExecFn, TursoUnreachable } from "../lib/turso"
+import { type ExecFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { dispatchWiring } from "./dispatch"
 import { orchEmit } from "./orchestrator"
 
@@ -155,8 +155,8 @@ export async function closeDeadPr(p: PrCloseInput, deps: Partial<PrCloseDeps> = 
   try {
     dead = await deadReasons(fullDeps.exec, v)
   } catch (err) {
-    companionLog(`[brain] pr-close: turso ${err instanceof TursoUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
-    return fail(503, "turso_unreachable")
+    companionLog(`[brain] pr-close: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+    return fail(503, TLS_SQLD_UNREACHABLE)
   }
   if (!dead.reasons.length) return fail(409, "not_dead", { branch: v.headRefName, mergeable: v.mergeable })
   const reason = redactSecrets(p.reason).slice(0, REASON_MAX)

@@ -4,7 +4,7 @@
 //   bun scripts/body-investigate.ts <component_id> [--prompt-only] [--model <m>]
 import { buildComponentDetail } from "../server/lib/body"
 import { buildInvestigationPrompt, investigateModel, investigatorArgs, knownPaths, runInvestigatorCli } from "../server/lib/body-investigator"
-import { tursoQuery } from "../server/lib/turso"
+import { sqldQuery } from "../server/lib/tls-sqld"
 
 const args = process.argv.slice(2)
 const id = args.find((a) => !a.startsWith("--"))
@@ -15,7 +15,7 @@ if (!id) {
   process.exit(2)
 }
 
-const detail = await buildComponentDetail(tursoQuery, id)
+const detail = await buildComponentDetail(sqldQuery, id)
 if (!detail) {
   console.error(`no such component: ${id}`)
   process.exit(1)

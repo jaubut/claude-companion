@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import type { GatePass, MergeGateFn } from "./merge-gate"
 import type { ExecOutcome } from "./triage-engine"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 
 // Triage merge / close on a dispatch PR, by its FULL URL (numbers collide across
 // repos — dispatch-reconcile.ts). The state is read back from GitHub before

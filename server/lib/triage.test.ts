@@ -356,7 +356,7 @@ describe("queue hygiene (2026-10-14)", () => {
       prop("fix12", "Fix PR 12", 1),
       prop("fix13", "Fix PR 13", 2),
     ]
-    const component = (id: string) => (id.startsWith("probe") ? "zettlab:turso" : null)
+    const component = (id: string) => (id.startsWith("probe") ? "zettlab:sqld" : null)
     expect(latestProposals(list, component).map((t) => t.taskId)).toEqual(["epic2", "mac2", "probe2", "other", "arch", "fix12", "fix13"])
   })
 })

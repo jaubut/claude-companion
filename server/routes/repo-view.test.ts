@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 import type { TriageItem } from "../lib/triage"
 import type { GhFn } from "../lib/triage-pr"
 import type { TriageEngine } from "../lib/triage-engine"
@@ -41,8 +41,8 @@ let route: typeof import("./triage")
 
 // ── fake notes DB ───────────────────────────────────────────────────────────────
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -58,15 +58,15 @@ turso.exec(`
   );
   INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/ios', 'projects', 'Companion iOS', 'PRJ-IOS1', 'active');
 `)
-let tursoDown = false
+let dbDown = false
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (tursoDown) throw new Error("turso down")
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  const res = turso.query(sql).run(...args)
+  if (dbDown) throw new Error("db down")
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
-const tasks = () => turso.query("SELECT * FROM tasks WHERE text LIKE '[repo:%'").all() as Record<string, any>[]
+const tasks = () => db.query("SELECT * FROM tasks WHERE text LIKE '[repo:%'").all() as Record<string, any>[]
 
 // ── fake gh ──────────────────────────────────────────────────────────────────
 
@@ -89,8 +89,8 @@ const failing = [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "FAI
 function parked(n: number, reason: string) {
   const id = `park${n}`.padEnd(32, "0")
   const url = `https://github.com/jaubut/claude-companion-ios/pull/${n}`
-  turso.query("INSERT INTO tasks (id, note_id, text, assignee, dispatch_status, dispatch_pr_url) VALUES (?, 'projects/ios', ?, 'agent:builder', 'pr', ?)").run(id, `PR ${n}`, url)
-  turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)").run(id, JSON.stringify({ url, reason }))
+  db.query("INSERT INTO tasks (id, note_id, text, assignee, dispatch_status, dispatch_pr_url) VALUES (?, 'projects/ios', ?, 'agent:builder', 'pr', ?)").run(id, `PR ${n}`, url)
+  db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)").run(id, JSON.stringify({ url, reason }))
 }
 
 let items: TriageItem[] = []
@@ -139,8 +139,8 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity")
-  tursoDown = false
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity")
+  dbDown = false
   ghCalls = []
   ghCode = 0
   ghPrs = []
@@ -244,7 +244,7 @@ describe("POST /api/orchestrator/repos/<repo>/agent", () => {
     expect(t.description).toContain("#2 Fix feed — Checks failing")
     expect(t.description).toContain("#3 Notes — Merge conflict")
     expect(t.description).not.toContain("#1 ")
-    const act = turso.query("SELECT * FROM agent_activity WHERE action = 'repo:agent'").all() as Record<string, any>[]
+    const act = db.query("SELECT * FROM agent_activity WHERE action = 'repo:agent'").all() as Record<string, any>[]
     expect(act).toEqual([expect.objectContaining({ agent_slug: "builder", target_kind: "repo", target_id: "jaubut/claude-companion-ios" })])
   })
 
@@ -254,7 +254,7 @@ describe("POST /api/orchestrator/repos/<repo>/agent", () => {
     const b = await call("POST", "claude-companion-ios", "/agent")
     expect(b).toMatchObject({ status: 200, body: { ok: true, result: "existing", agent: { taskId: a.body.agent.taskId, status: "queued" } } })
     expect(tasks()).toHaveLength(1)
-    turso.query("UPDATE tasks SET dispatch_status = 'running' WHERE id = ?").run(a.body.agent.taskId)
+    db.query("UPDATE tasks SET dispatch_status = 'running' WHERE id = ?").run(a.body.agent.taskId)
     expect((await call("GET", "claude-companion-ios")).body.agent).toEqual({ taskId: a.body.agent.taskId, status: "running" })
   })
 
@@ -268,7 +268,7 @@ describe("POST /api/orchestrator/repos/<repo>/agent", () => {
   test("a finished task (done / completed / failed) no longer counts: the next tap files a new one", async () => {
     ghPrs = [ghPr(2, { statusCheckRollup: failing })]
     const a = await call("POST", "claude-companion-ios", "/agent")
-    turso.query("UPDATE tasks SET dispatch_status = 'failed' WHERE id = ?").run(a.body.agent.taskId)
+    db.query("UPDATE tasks SET dispatch_status = 'failed' WHERE id = ?").run(a.body.agent.taskId)
     expect((await call("GET", "claude-companion-ios")).body.agent).toBeNull()
     const b = await call("POST", "claude-companion-ios", "/agent")
     expect(b.body).toMatchObject({ result: "filed" })
@@ -294,11 +294,11 @@ describe("POST /api/orchestrator/repos/<repo>/agent", () => {
     expect(tasks()).toHaveLength(0)
   })
 
-  test("Notes DB down → 503 turso_unreachable, nothing filed", async () => {
+  test("Notes DB down → 503 tls_sqld_unreachable, nothing filed", async () => {
     ghPrs = [ghPr(2, { statusCheckRollup: failing })]
-    tursoDown = true
-    expect(await call("POST", "claude-companion-ios", "/agent")).toMatchObject({ status: 503, body: { error: "turso_unreachable" } })
-    tursoDown = false
+    dbDown = true
+    expect(await call("POST", "claude-companion-ios", "/agent")).toMatchObject({ status: 503, body: { error: "tls_sqld_unreachable" } })
+    dbDown = false
     expect(tasks()).toHaveLength(0)
   })
 

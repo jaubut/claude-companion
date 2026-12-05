@@ -8,7 +8,7 @@ import { localCopyPath, qaDir, removeLocalCopy } from "./receipt-capture"
 import { type ChartEntry, type ChartQuery, type JevDecision, type JevVerdict, type MealRule, askJev, decideJev, loadChart, mealRuleApplies } from "./receipt-jev"
 import { type ExpenseFields, type QaChange, type QaIssue, type QaRow, type QaStatus, getQaRow, nextDue, nextWakeAt, defer, setImagePath, transition } from "./receipt-qa-store"
 import { type SonnetRunner, buildPrompt, parseAnswer, runSonnetCli, validatePatch } from "./receipt-sonnet"
-import { tursoQuery } from "./turso"
+import { sqldQuery } from "./tls-sqld"
 import { vaultUpstream } from "./vault-upstream"
 
 // Receipt QA queue worker (store host only). One row at a time, never on the
@@ -50,7 +50,7 @@ export interface WorkerDeps {
 }
 
 const defaultDupQuery: DupQuery = async (date, excludeId) => {
-  const rows = await tursoQuery("SELECT id, merchant, total FROM accounting_entries WHERE date = ? AND id != ? LIMIT 200", [date, excludeId])
+  const rows = await sqldQuery("SELECT id, merchant, total FROM accounting_entries WHERE date = ? AND id != ? LIMIT 200", [date, excludeId])
   return rows.map((r) => ({ id: String(r.id ?? ""), merchant: String(r.merchant ?? ""), total: String(r.total ?? "") }))
 }
 
@@ -66,7 +66,7 @@ const defaultOfficeDistance = async (address: string): Promise<OfficeDistance> =
 /** Test seam: swap any dependency. */
 export const workerDeps: WorkerDeps = {
   dupQuery: defaultDupQuery,
-  chartQuery: tursoQuery,
+  chartQuery: sqldQuery,
   jev: askJev,
   sonnet: runSonnetCli,
   patch: patchExpense,

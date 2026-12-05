@@ -1,6 +1,6 @@
 import { type CanvasEdge, type CanvasNode, type CanvasStatus, type CanvasStore, NODE_ID, parseEdgeInput, parseNodeInput, parseNodePatch, readReferences, referenceRef, type SendResult } from "../lib/canvas"
 import { noteContextBlocks } from "../lib/note-media"
-import type { QueryFn } from "../lib/turso"
+import type { QueryFn } from "../lib/tls-sqld"
 export type { SendResult }
 
 // Canvas graph REST (PRJ-FL49 P5). Bearer-gated like every /api/*. Every write

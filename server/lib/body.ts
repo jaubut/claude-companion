@@ -1,4 +1,4 @@
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // The "Body" read model (living-system nervous system). Collectors on each host
 // write three notes DB tables; this module only READS them:

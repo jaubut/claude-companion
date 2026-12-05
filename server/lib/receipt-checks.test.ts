@@ -81,5 +81,5 @@ test("duplicate: same merchant (normalized) + total + date elsewhere → issue; 
   expect(r).toEqual([{ field: "total", problem: "possible duplicate of accounting/2026-10/other (same merchant, date and total)" }])
   expect(seen).toEqual([["2026-10-01", "accounting/2026-10/me"]])
   expect(await checkDuplicate("me", { ...GOOD, total: "$1.00" }, q)).toEqual([])
-  await expect(checkDuplicate("me", GOOD, async () => { throw new Error("turso down") })).rejects.toThrow()
+  await expect(checkDuplicate("me", GOOD, async () => { throw new Error("sqld down") })).rejects.toThrow()
 })

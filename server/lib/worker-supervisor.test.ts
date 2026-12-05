@@ -1043,7 +1043,7 @@ sleep 30 & wait $!
         loads++
         return {
           RESEND_API_KEY: "re_secret", CLOUDFLARE_API_TOKEN: "cf_secret",
-          TURSO_AUTH_TOKEN: "turso", TURSO_DATABASE_URL: "libsql://x", COMPANION_AUTH_TOKEN: "comp",
+          TURSO_AUTH_TOKEN: "tok", TURSO_DATABASE_URL: "libsql://x", TLS_SQLD_AUTH_TOKEN: "tok2", TLS_SQLD_DATABASE_URL: "libsql://y", COMPANION_AUTH_TOKEN: "comp",
           GITHUB_WEBHOOK_SECRET: "whsec", PHASE_SERVICE_TOKEN: "phase", OP_SERVICE_ACCOUNT_TOKEN: "op", BROKER_TOKEN: "broker",
         }
       },
@@ -1053,7 +1053,7 @@ sleep 30 & wait $!
       const env = spawned[0]!.env
       expect(env.RESEND_API_KEY).toBe("re_secret")
       expect(env.CLOUDFLARE_API_TOKEN).toBe("cf_secret")
-      for (const k of ["TURSO_AUTH_TOKEN", "TURSO_DATABASE_URL", "COMPANION_AUTH_TOKEN", "GITHUB_WEBHOOK_SECRET", "PHASE_SERVICE_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN", "BROKER_TOKEN"]) {
+      for (const k of ["TURSO_AUTH_TOKEN", "TURSO_DATABASE_URL", "TLS_SQLD_AUTH_TOKEN", "TLS_SQLD_DATABASE_URL", "COMPANION_AUTH_TOKEN", "GITHUB_WEBHOOK_SECRET", "PHASE_SERVICE_TOKEN", "OP_SERVICE_ACCOUNT_TOKEN", "BROKER_TOKEN"]) {
         expect(env[k]).toBeUndefined()
       }
       expect(env.CLAUDE_NO_AGENT_ENV).toBe("1")
@@ -1484,7 +1484,7 @@ sleep 30 & wait $!
       const home = tmpHome()
       const h = harness(home)
       const seeded = {
-        TURSO_AUTH_TOKEN: "t", TURSO_DATABASE_URL: "libsql://x", TURSO_TEST_AUTH_TOKEN: "t", LIBSQL_AUTH_TOKEN: "l", DATABASE_URL: "d",
+        TURSO_AUTH_TOKEN: "t", TURSO_DATABASE_URL: "libsql://x", TURSO_TEST_AUTH_TOKEN: "t", TLS_SQLD_AUTH_TOKEN: "t2", TLS_SQLD_DATABASE_URL: "libsql://y", TLS_SQLD_TEST_AUTH_TOKEN: "t2", LIBSQL_AUTH_TOKEN: "l", DATABASE_URL: "d",
         COMPANION_BODY_PEER_TOKEN: "p", COMPANION_GCAL_TOKEN_FILE: "/f", BROKER_TOKEN: "b", CLAUDE_CODE_OAUTH_TOKEN: "keep-oauth",
       }
       const saved = Object.fromEntries(Object.keys(seeded).map((k) => [k, process.env[k]]))
@@ -1493,10 +1493,10 @@ sleep 30 & wait $!
         for (const [i, family] of (["claude", "codex", "gemini", "kimi"] as const).entries()) {
           await h.sup.dispatchTask({ taskId: `env-${family}`, repo: "claude-companion", prompt: "Ship PR", family })
           const env = h.spawned[i]!.env
-          for (const k of ["TURSO_AUTH_TOKEN", "TURSO_DATABASE_URL", "TURSO_TEST_AUTH_TOKEN", "LIBSQL_AUTH_TOKEN", "DATABASE_URL", "COMPANION_BODY_PEER_TOKEN", "COMPANION_GCAL_TOKEN_FILE", "BROKER_TOKEN"]) {
+          for (const k of ["TURSO_AUTH_TOKEN", "TURSO_DATABASE_URL", "TURSO_TEST_AUTH_TOKEN", "TLS_SQLD_AUTH_TOKEN", "TLS_SQLD_DATABASE_URL", "TLS_SQLD_TEST_AUTH_TOKEN", "LIBSQL_AUTH_TOKEN", "DATABASE_URL", "COMPANION_BODY_PEER_TOKEN", "COMPANION_GCAL_TOKEN_FILE", "BROKER_TOKEN"]) {
             expect(env[k]).toBeUndefined()
           }
-          expect(Object.keys(env).filter((k) => /^(TURSO|LIBSQL)_/i.test(k))).toEqual([])
+          expect(Object.keys(env).filter((k) => /^(TURSO|TLS_SQLD|LIBSQL)_/i.test(k))).toEqual([])
           expect(env.CLAUDE_NO_AGENT_ENV).toBe("1")
           expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("keep-oauth")
           expect(env.PATH).toBe(process.env.PATH)

@@ -1,2 +1,2 @@
 [test]
-preload = ["./server/lib/turso-test-preload.test-util.ts"]
+preload = ["./server/lib/tls-sqld-test-preload.test-util.ts"]

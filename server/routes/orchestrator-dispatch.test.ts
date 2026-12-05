@@ -2,8 +2,8 @@ import { beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { QueryFn, Row } from "../lib/turso"
-import { TursoUnreachable } from "../lib/turso"
+import type { QueryFn, Row } from "../lib/tls-sqld"
+import { TlsSqldUnreachable } from "../lib/tls-sqld"
 
 // Route level for the orchestrator-one-queue read path: real sqlite store
 // (isolated COMPANION_DB_PATH), fake notes DB through the QueryFn seam, the
@@ -27,7 +27,7 @@ let notes: Row[] = []
 let taskRows: Row[] = []
 
 const fakeQuery: QueryFn = async (sql, args) => {
-  if (failing) throw new TursoUnreachable("network")
+  if (failing) throw new TlsSqldUnreachable("network")
   if (sql.includes("pragma_table_info")) return [{ name: "dispatch_pr_url" }, { name: "dispatch_result_ref" }]
   if (sql.includes("FROM notes n WHERE n.folder = 'projects'")) return [{ id: "projects/dash", ref_code: "PRJ-WCLS", title: "TLS Dashboard", open_tasks: 2 }]
   if (sql.includes("FROM tasks t") && sql.includes("WHERE t.id = ?")) return taskRows.filter((r) => r.id === args[0])
@@ -153,7 +153,7 @@ describe("POST /api/orchestrator/channels/<id>/link", () => {
     expect((await call(handler, "POST", `/api/orchestrator/channels/${c.id}/link`, "{")).status).toBe(400)
     failing = true
     expect(await call(handler, "POST", `/api/orchestrator/channels/${c.id}/link`, { noteId: "projects/dash" })).toEqual({
-      status: 503, json: { ok: false, error: "turso_unreachable" },
+      status: 503, json: { ok: false, error: "tls_sqld_unreachable" },
     })
   })
 })

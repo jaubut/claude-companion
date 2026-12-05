@@ -7,7 +7,7 @@ import { createTasksChat, tasksChatModel } from "../lib/tasks-agent-chat"
 import { createCalendarBusy } from "../lib/tasks-agent-load"
 import { loadAssignRules } from "../lib/tasks-agent-rules"
 import { createTasksAgentStore } from "../lib/tasks-agent-store"
-import { tursoExec, tursoQuery, tursoTx } from "../lib/turso"
+import { sqldExec, sqldQuery, sqldTx } from "../lib/tls-sqld"
 import { broadcast } from "../state"
 import { orchEmit } from "./orchestrator"
 
@@ -18,9 +18,9 @@ const SPLIT_MODEL = process.env.COMPANION_TASKS_SPLIT_MODEL || "claude-haiku-4-5
 const calendar = createCalendarBusy({ log: companionLog })
 
 export const tasksAgent = createTasksAgent({
-  query: tursoQuery,
-  exec: tursoExec,
-  tx: tursoTx,
+  query: sqldQuery,
+  exec: sqldExec,
+  tx: sqldTx,
   store: createTasksAgentStore(db),
   busy: (days, tz) => calendar.busy(days, tz),
   splitter: async (task) => parseSplit(await runBrainCall(SPLIT_MODEL, splitPrompt(task))),
@@ -28,9 +28,9 @@ export const tasksAgent = createTasksAgent({
 })
 
 export const tasksChat = createTasksChat({
-  query: tursoQuery,
-  exec: tursoExec,
-  tx: tursoTx,
+  query: sqldQuery,
+  exec: sqldExec,
+  tx: sqldTx,
   plan: (prompt) => runBrainCall(tasksChatModel(), prompt),
   emitTurn: (text, channelId) => orchEmit(appendTurn("orchestrator", text, null, channelId)),
   notify: (frame) => {

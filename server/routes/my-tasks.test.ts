@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
-import { TursoUnreachable } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
+import { TlsSqldUnreachable } from "../lib/tls-sqld"
 import { createMyTasks } from "./my-tasks"
 
 // In-memory stand-in for the notes DB: answers the exact statements my-tasks issues.
@@ -11,7 +11,7 @@ function fakeDb(tasks: T[]) {
   let down = false
   const mineOf = (args: SqlArg[], from: number) => new Set(args.slice(from).map(String))
   const query: QueryFn = async (sql, args) => {
-    if (down) throw new TursoUnreachable("down")
+    if (down) throw new TlsSqldUnreachable("down")
     if (!sql.includes("FROM tasks t LEFT JOIN notes")) throw new Error(`unexpected read: ${sql}`)
     const mine = new Set(args.slice(0, -1).map(String))
     return tasks.filter((t) => t.done === 0 && t.assignee && mine.has(t.assignee)).map((t): Row => ({
@@ -19,7 +19,7 @@ function fakeDb(tasks: T[]) {
     }))
   }
   const exec: ExecFn = async (sql, args) => {
-    if (down) throw new TursoUnreachable("down")
+    if (down) throw new TlsSqldUnreachable("down")
     if (sql.startsWith("INSERT INTO agent_activity")) { activity.push(args); return { rows: [], affected: 1 } }
     if (sql.startsWith("SELECT done, due_date, text FROM tasks")) {
       const mine = mineOf(args, 1)
@@ -101,12 +101,12 @@ describe("GET /api/tasks/mine", () => {
     expect(b.sections.find((s) => s.key === "today")!.count).toBe(1)
   })
 
-  test("Notes DB down → 503 turso_unreachable", async () => {
+  test("Notes DB down → 503 tls_sqld_unreachable", async () => {
     const { call, db } = setup([task(ID)])
     db.setDown(true)
     const res = (await call("/api/tasks/mine"))!
     expect(res.status).toBe(503)
-    expect(await res.json()).toEqual({ error: "turso_unreachable" })
+    expect(await res.json()).toEqual({ error: "tls_sqld_unreachable" })
   })
 
   test("other paths fall through; wrong method 405", async () => {

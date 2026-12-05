@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { toolsDir } from "./live-repo"
 import { companionLog } from "./log"
 import type { GhFn } from "./triage-pr"
-import type { ExecFn, Row } from "./turso"
+import type { ExecFn, Row } from "./tls-sqld"
 
 // The one call every Companion merge makes before `gh pr merge`: bin/pr-merge
 // (wiring/brain-pr-merge.ts) and the tap, with the Opus resolver behind it

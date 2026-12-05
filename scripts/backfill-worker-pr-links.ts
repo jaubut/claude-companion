@@ -5,7 +5,7 @@
 //   bun scripts/backfill-worker-pr-links.ts [--apply] [--state <file>]
 import { homedir } from "node:os"
 import { realGh } from "../server/lib/triage-pr"
-import { tursoExec } from "../server/lib/turso"
+import { sqldExec } from "../server/lib/tls-sqld"
 import { backfillWorkerPrLinks } from "../server/lib/worker-pr-link"
 import { workerStateFile } from "../server/lib/worker-supervisor"
 
@@ -13,5 +13,5 @@ const args = process.argv.slice(2)
 const at = args.indexOf("--state")
 const file = at >= 0 ? args[at + 1]! : workerStateFile(homedir())
 const write = args.includes("--apply")
-const done = await backfillWorkerPrLinks({ gh: realGh, exec: tursoExec, log: (l) => console.log(l) }, file, { write })
+const done = await backfillWorkerPrLinks({ gh: realGh, exec: sqldExec, log: (l) => console.log(l) }, file, { write })
 console.log(`${done.length} PR(s) checked${write ? "" : " (dry run; --apply to write)"}`)

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { approvalRow } from "../lib/triage-pr"
 import type { GhFn, GhResult } from "../lib/triage-pr"
-import type { ExecFn, Row } from "../lib/turso"
+import type { ExecFn, Row } from "../lib/tls-sqld"
 
 // bin/pr-update-branch gate (wiring/brain-pr-update-branch.ts): every refusal and
 // the update, gh faked at the process boundary, notes DB a real sqlite with the prod columns.
@@ -78,7 +78,7 @@ describe("bin/pr-update-branch gate", () => {
   test("a failed activity row does not fail the update", async () => {
     const w = world(open())
     const exec: ExecFn = async (sql, args) => {
-      if (/^INSERT/i.test(sql)) throw new Error("turso down")
+      if (/^INSERT/i.test(sql)) throw new Error("sqld down")
       return w.deps.exec(sql, args)
     }
     const out = await updateAgentPr(input, { ...w.deps, exec })
@@ -146,10 +146,10 @@ describe("bin/pr-update-branch gate", () => {
     })
   }
 
-  test("503 turso_unreachable refuses before attempting the update", async () => {
+  test("503 tls_sqld_unreachable refuses before attempting the update", async () => {
     const w = world(open())
-    const out = await updateAgentPr(input, { ...w.deps, exec: async () => { throw new Error("turso down") } })
-    expect(out).toEqual({ status: 503, body: { ok: false, error: "turso_unreachable" } })
+    const out = await updateAgentPr(input, { ...w.deps, exec: async () => { throw new Error("sqld down") } })
+    expect(out).toEqual({ status: 503, body: { ok: false, error: "tls_sqld_unreachable" } })
     expect(updates(w.calls)).toHaveLength(0)
     expect(w.events).toHaveLength(0)
     expect(activity(w.db)).toHaveLength(0)

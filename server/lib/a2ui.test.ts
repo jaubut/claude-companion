@@ -25,7 +25,7 @@ import {
 import { computeReviewState } from "./a2ui-pr-state"
 import { isBrainInternalEvent } from "./brain"
 import { classifyBrainEvent } from "./brain-event-triage"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 
 process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-a2ui-test-")), "test.db")
 

@@ -14,7 +14,7 @@ import { companionLog } from "../lib/log"
 import { appendTurn, findA2UITurn } from "../lib/orchestrator-chat"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
-import type { ExecFn } from "../lib/turso"
+import type { ExecFn } from "../lib/tls-sqld"
 import { dispatchWiring } from "./dispatch"
 import { orchEmit } from "./orchestrator"
 

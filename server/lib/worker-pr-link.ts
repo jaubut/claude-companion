@@ -3,7 +3,7 @@ import { isLocalHandoffPendingSync } from "./brain-store"
 import { verifyHandoffClaim } from "./handoff-claim"
 import { companionLog } from "./log"
 import type { GhFn } from "./triage-pr"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 import { REPO_NAME_RE, TASK_ID_RE } from "./worker-invocation"
 import { LINK_RE } from "./worker-task-store"
 

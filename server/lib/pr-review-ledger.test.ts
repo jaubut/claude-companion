@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { toolsDir } from "./live-repo"
 import { headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { APPROVED_MERGE, approvalRow as tapApprovalRow } from "./triage-pr"
-import type { ExecFn, Row } from "./turso"
+import type { ExecFn, Row } from "./tls-sqld"
 
 // pr-review-ledger (the PR gates' read of the pr-flow ledger): fixtures are built
 // from the REAL writer shapes — roundRow (claude-config tools/pr-flow.ts:394),

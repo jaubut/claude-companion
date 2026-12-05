@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 import { passGate } from "../lib/merge-gate.test-util"
 import type { GhFn } from "../lib/triage-pr"
 import type { ResolverConfig } from "../lib/resolver"
@@ -32,8 +32,8 @@ let triageWiring: typeof import("../wiring/triage")
 let triageRoute: typeof import("./triage")
 let invLib: typeof import("../lib/body-investigate")
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -48,15 +48,15 @@ turso.exec(`
   );
 `)
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  const res = turso.query(sql).run(...args)
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
-const row = (id: string) => turso.query("SELECT * FROM tasks WHERE id = ?").get(id) as Record<string, any>
+const row = (id: string) => db.query("SELECT * FROM tasks WHERE id = ?").get(id) as Record<string, any>
 // Other route test files share the companion.db (Bun's module cache): their pending proposals reach the
 // resolver too (the mock fails them), so every assertion is scoped to this file's rows.
-const activity = (action: string, target?: string) => (turso.query("SELECT * FROM agent_activity WHERE action = ? ORDER BY id").all(action) as Record<string, any>[])
+const activity = (action: string, target?: string) => (db.query("SELECT * FROM agent_activity WHERE action = ? ORDER BY id").all(action) as Record<string, any>[])
   .filter((r) => target === undefined || r.target_id === target)
 const promptFor = (needle: string) => prompts.find((p) => p.includes(needle)) ?? ""
 
@@ -64,14 +64,14 @@ let seq = 0
 const hex = () => (++seq).toString(16).padStart(32, "e")
 function blockedTask(text: string, blocker: string): string {
   const id = hex()
-  turso.query("INSERT INTO tasks (id, note_id, text, description, assignee, dispatch_status, dispatch_blocker) VALUES (?, 'projects/dash', ?, 'Original brief', 'agent:builder', 'blocked', ?)").run(id, text, blocker)
+  db.query("INSERT INTO tasks (id, note_id, text, description, assignee, dispatch_status, dispatch_blocker) VALUES (?, 'projects/dash', ?, 'Original brief', 'agent:builder', 'blocked', ?)").run(id, text, blocker)
   return id
 }
 function parkedPr(n: number, reason: string): { id: string; url: string } {
   const id = hex()
   const url = `https://github.com/jaubut/tls-review/pull/${n}`
-  turso.query("INSERT INTO tasks (id, note_id, text, assignee, dispatch_status, dispatch_pr_url) VALUES (?, 'projects/dash', ?, 'agent:builder', 'pr', ?)").run(id, `PR task ${n}`, url)
-  turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?, ?)")
+  db.query("INSERT INTO tasks (id, note_id, text, assignee, dispatch_status, dispatch_pr_url) VALUES (?, 'projects/dash', ?, 'agent:builder', 'pr', ?)").run(id, `PR task ${n}`, url)
+  db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?, ?)")
     .run(id, `tls-review#${n}: ${reason}`, JSON.stringify({ reason, url, pr: n, repo: "tls-review" }))
   return { id, url }
 }
@@ -167,8 +167,8 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status, body) VALUES ('projects/dash', 'projects', 'Dashboard', 'PRJ-WCLS', 'active', 'Decision 2026-09-30: invoices round per line.')").run()
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status, body) VALUES ('projects/dash', 'projects', 'Dashboard', 'PRJ-WCLS', 'active', 'Decision 2026-09-30: invoices round per line.')").run()
   rules = []
   beforeReply = null
   prompts.length = 0
@@ -182,9 +182,9 @@ describe("failed task", () => {
   // The resolver holds its source through the Opus run and never re-reads it: the requeue's status bound is the last guard.
   test("cancelled during the Opus run: a sure requeue changes nothing", async () => {
     const id = blockedTask("Flaky run", "claude exited 1: rate limit")
-    turso.query("UPDATE tasks SET dispatch_status = 'failed' WHERE id = ?").run(id)
+    db.query("UPDATE tasks SET dispatch_status = 'failed' WHERE id = ?").run(id)
     rules = [{ needle: "claude exited 1: rate limit", reply: reply({ action: { kind: "requeue" }, category: "transient", summary: "Transient" }) }]
-    beforeReply = () => { turso.query("UPDATE tasks SET dispatch_status = 'cancelled', done = 1, dispatch_blocker = 'Cancelled by the brain: obsolete' WHERE id = ?").run(id) }
+    beforeReply = () => { db.query("UPDATE tasks SET dispatch_status = 'cancelled', done = 1, dispatch_blocker = 'Cancelled by the brain: obsolete' WHERE id = ?").run(id) }
     await sync()
     await until(() => prompts.length > 0)
     await Bun.sleep(50)

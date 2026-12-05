@@ -1,4 +1,4 @@
-import type { ExecFn } from "../lib/turso"
+import type { ExecFn } from "../lib/tls-sqld"
 
 // The shepherd's client-origin / sensitive-path human-review parks are retired, except tainted or human-merge parks.
 // Every other park (conflict unresolved, fix budget spent, infra hold, no CI…) means the work is broken: refuse.

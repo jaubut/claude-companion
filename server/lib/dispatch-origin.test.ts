@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { type FileInput, type WriteCtx, fileTask } from "./dispatch-tasks"
-import type { SqlArg } from "./turso"
+import type { SqlArg } from "./tls-sqld"
 
 // The notes DB queue guard refuses a `queued` insert unless origin is trusted, so a
 // tap/typed filing must write origin "jeremie"; anything else leaves it unset.

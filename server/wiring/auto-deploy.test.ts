@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { type ShFn, realSh } from "../lib/live-repo"
-import type { ExecFn, Row } from "../lib/turso"
+import type { ExecFn, Row } from "../lib/tls-sqld"
 
 // wiring/auto-deploy.ts: the repo allowlist, the fast-forward-only guard, dirty trees, the debounce. git is real
 // (a bare origin + the two checkouts under a temp HOME); systemctl and bun are faked at the shell seam.

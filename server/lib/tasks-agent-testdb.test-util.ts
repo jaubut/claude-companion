@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
-import type { ExecFn, QueryFn, Row, SqlArg, TxFn } from "./turso"
-import { TursoUnreachable } from "./turso"
+import type { ExecFn, QueryFn, Row, SqlArg, TxFn } from "./tls-sqld"
+import { TlsSqldUnreachable } from "./tls-sqld"
 
 // Test-only: a real SQLite (bun:sqlite, in memory) with the notes DB `tasks`,
 // `notes` and `agent_activity` schemas, exposed as QueryFn / ExecFn — so the
@@ -32,7 +32,7 @@ export function testDb() {
   `)
   let down = false
   const run = (sql: string, args: SqlArg[]): { rows: Row[]; affected: number } => {
-    if (down) throw new TursoUnreachable("down")
+    if (down) throw new TlsSqldUnreachable("down")
     const stmt = db.query(sql)
     if (/^\s*(SELECT|WITH)/i.test(sql) || /\bRETURNING\b/i.test(sql)) {
       const rows = stmt.all(...args) as Row[]
@@ -62,7 +62,7 @@ export function testDb() {
   return { db, query, exec, tx: txOver(exec), note, task, activity, get, activities, setDown: (v: boolean) => { down = v } }
 }
 
-/** A TxFn over an ExecFn on one SQLite connection (BEGIN … COMMIT, ROLLBACK + rethrow on any failure), like tursoTx. */
+/** A TxFn over an ExecFn on one SQLite connection (BEGIN … COMMIT, ROLLBACK + rethrow on any failure), like sqldTx. */
 export function txOver(exec: ExecFn): TxFn {
   return async (stmts) => {
     await exec("BEGIN", [])

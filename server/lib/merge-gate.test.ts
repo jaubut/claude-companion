@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { type GateDeps, GATE_BUDGET_MS, mergeGate } from "./merge-gate"
 import { STUB_GATE, writeStubTools } from "./merge-gate.test-util"
 import { type GhFn, GhUnreachable } from "./triage-pr"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 
 // The gate's loader and every way it fails closed. The acceptance matrix on both callers is
 // wiring/merge-gate-callers.test.ts.
@@ -13,7 +13,7 @@ const URL = "https://github.com/o/r/pull/7"
 const SHA = "1111111111111111111111111111111111111111"
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" })
 
-function world(over: { heads?: string[]; bases?: string[]; files?: string; origin?: string | null; labels?: string[]; failOn?: string; hang?: string; turso?: "down"; diff?: string } = {}): GateDeps {
+function world(over: { heads?: string[]; bases?: string[]; files?: string; origin?: string | null; labels?: string[]; failOn?: string; hang?: string; sqld?: "down"; diff?: string } = {}): GateDeps {
   const heads = [...(over.heads ?? [SHA])]
   const bases = [...(over.bases ?? ["main"])]
   const gh: GhFn = async (args) => {
@@ -27,7 +27,7 @@ function world(over: { heads?: string[]; bases?: string[]; files?: string; origi
     return ok(JSON.stringify({ url: URL, headRefOid: head, baseRefName: base, labels: (over.labels ?? []).map((name) => ({ name })) }))
   }
   const exec: ExecFn = async () => {
-    if (over.turso) throw new Error("turso down")
+    if (over.sqld) throw new Error("sqld down")
     return { rows: over.origin === undefined ? [{ origin: "jeremie" }] : over.origin === null ? [] : [{ origin: over.origin }], affected: 0 }
   }
   return { gh, exec }
@@ -267,6 +267,6 @@ describe("mergeGate: fails closed", () => {
     expect(await run(world({ files }), writeStubTools())).toEqual(unavailable("file list too long to trust"))
   })
   test("Notes DB down", async () => {
-    expect(await run(world({ turso: "down" }), writeStubTools())).toEqual(unavailable("gate error"))
+    expect(await run(world({ sqld: "down" }), writeStubTools())).toEqual(unavailable("gate error"))
   })
 })

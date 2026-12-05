@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { conflictTaskId } from "../lib/conflict-resolver"
 import { approvalRow } from "../lib/triage-pr"
 import type { GhFn } from "../lib/triage-pr"
-import type { ExecFn, Row } from "../lib/turso"
+import type { ExecFn, Row } from "../lib/tls-sqld"
 import type { DispatchTaskInput } from "../lib/worker-supervisor"
 
 // bin/pr-resolve-conflicts gate (wiring/brain-pr-resolve-conflicts.ts): every refusal and the dispatch, gh and the
@@ -183,9 +183,9 @@ describe("bin/pr-resolve-conflicts gate", () => {
     expect(w.dispatched).toHaveLength(0)
   })
 
-  test("503 turso_unreachable refuses before dispatching", async () => {
+  test("503 tls_sqld_unreachable refuses before dispatching", async () => {
     const w = world(open())
-    expect(await resolveAgentPrConflicts(input, { ...w.deps, exec: async () => { throw new Error("turso down") } })).toEqual({ status: 503, body: { ok: false, error: "turso_unreachable" } })
+    expect(await resolveAgentPrConflicts(input, { ...w.deps, exec: async () => { throw new Error("sqld down") } })).toEqual({ status: 503, body: { ok: false, error: "tls_sqld_unreachable" } })
     untouched(w)
   })
 
@@ -229,7 +229,7 @@ describe("bin/pr-resolve-conflicts gate", () => {
   test("a failed activity row does not fail the dispatch", async () => {
     const w = world(open())
     const exec: ExecFn = async (sql, args) => {
-      if (/^INSERT/i.test(sql)) throw new Error("turso down")
+      if (/^INSERT/i.test(sql)) throw new Error("sqld down")
       return w.deps.exec(sql, args)
     }
     expect((await resolveAgentPrConflicts(input, { ...w.deps, exec })).status).toBe(200)

@@ -3,7 +3,7 @@ import { companionLog } from "../lib/log"
 import { type Task, appendTurn, getTaskByDispatchId } from "../lib/orchestrator-chat"
 import { redactSecrets } from "../lib/secret-redact"
 import { prState, realGh } from "../lib/triage-pr"
-import { type ExecFn, type Row, type TxFn, TursoUnreachable, tursoTx } from "../lib/turso"
+import { type ExecFn, type Row, type TxFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldTx } from "../lib/tls-sqld"
 import { REASON_MAX } from "./brain-pr-close"
 import { hasRecentUserTaskCancelApproval } from "./brain-pr-merge"
 import { dispatchWiring } from "./dispatch"
@@ -90,8 +90,8 @@ export async function cancelAgentTask(p: TaskCancelInput, deps: TaskCancelDeps =
     ])
     if (!upd!.affected || !log!.rows.length) return fail(409, "changed")
   } catch (err) {
-    companionLog(`[brain] task-cancel: turso ${err instanceof TursoUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
-    return fail(503, "turso_unreachable")
+    companionLog(`[brain] task-cancel: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+    return fail(503, TLS_SQLD_UNREACHABLE)
   }
   // Committed: nothing below may turn the answer into a failure.
   const id = String(t.id)
@@ -127,7 +127,7 @@ export async function cancelAgentTask(p: TaskCancelInput, deps: TaskCancelDeps =
 
 const realDeps: TaskCancelDeps = {
   exec: (sql, args) => dispatchWiring.exec(sql, args),
-  tx: tursoTx,
+  tx: sqldTx,
   proposalOf: getTaskByDispatchId,
   prState: (url) => prState(realGh, url),
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),

@@ -5,12 +5,12 @@ import { mkdtempSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type HranaStubOptions, installHranaStub } from "../lib/hrana-stub.test-util"
-import { type SqlArg, type TxFn, tursoExec, tursoTx } from "../lib/turso"
-import { openTestDb, schemaDb, testDbConfigured } from "../lib/turso-test-db.test-util"
+import { type SqlArg, type TxFn, sqldExec, sqldTx } from "../lib/tls-sqld"
+import { openTestDb, schemaDb, testDbConfigured } from "../lib/tls-sqld-test-db.test-util"
 
 // bin/task-cancel gate (wiring/brain-task-cancel.ts): every refusal and the cancel, with the production
-// tursoExec / tursoTx. Default: the Hrana stub over bun:sqlite on production's schema, which also carries the
-// fault injection. With TURSO_TEST_URL and TURSO_TEST_AUTH_TOKEN the same cases run on tls-test, shared with
+// sqldExec / sqldTx. Default: the Hrana stub over bun:sqlite on production's schema, which also carries the
+// fault injection. With TLS_SQLD_TEST_URL and TLS_SQLD_TEST_AUTH_TOKEN (or the legacy TURSO_TEST_* names) the same cases run on tls-test, shared with
 // other runs: ids are unique per test, and a statement that scans every row stays on the stub.
 
 process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-brain-taskcancel-")), "test.db")
@@ -48,7 +48,7 @@ beforeEach(async () => {
 })
 afterEach(() => restore())
 
-const sql = (s: string, args: SqlArg[] = []) => tursoExec(s, args)
+const sql = (s: string, args: SqlArg[] = []) => sqldExec(s, args)
 const ID = (n: number) => `${prefix}${String(n).padStart(24, "0")}`
 const PR = "https://github.com/o/r/pull/7"
 
@@ -80,7 +80,7 @@ function deps(over: { tx?: TxFn; prState?: (url: string) => Promise<string>; eve
   return {
     events, pr, refreshed: () => refreshed,
     d: {
-      exec: tursoExec, tx: over.tx ?? tursoTx, proposalOf: chat.getTaskByDispatchId,
+      exec: sqldExec, tx: over.tx ?? sqldTx, proposalOf: chat.getTaskByDispatchId,
       prState: over.prState ?? (async (url: string) => { pr.push(url); return "OPEN" }),
       event: over.event ?? ((t: string) => events.push(t)),
       refresh: () => { refreshed += 1 },
@@ -189,7 +189,7 @@ describe("bin/task-cancel gate", () => {
   test("a reassign between the read and the write refuses with nothing written (#260's same-second bug)", async () => {
     await brainTask(ID(1))
     const before = await row(ID(1))
-    const w = deps({ tx: async (stmts) => { await sql("UPDATE tasks SET assignee = 'human:jeremie', updated_at = ? WHERE id = ?", [String(before.updated_at), ID(1)]); return tursoTx(stmts) } })
+    const w = deps({ tx: async (stmts) => { await sql("UPDATE tasks SET assignee = 'human:jeremie', updated_at = ? WHERE id = ?", [String(before.updated_at), ID(1)]); return sqldTx(stmts) } })
     expect(await cancel(ID(1), w.d)).toEqual({ status: 409, body: { ok: false, error: "changed" } })
     expect(await row(ID(1))).toEqual({ ...before, assignee: "human:jeremie" })
     expect(await ledger(ID(1))).toHaveLength(0)
@@ -203,7 +203,7 @@ describe("bin/task-cancel gate", () => {
   ] as const) {
     test(`a ${what} change between the read and the write refuses`, async () => {
       await brainTask(ID(1))
-      const w = deps({ tx: async (stmts) => { await sql(change, [ID(1)]); return tursoTx(stmts) } })
+      const w = deps({ tx: async (stmts) => { await sql(change, [ID(1)]); return sqldTx(stmts) } })
       expect((await cancel(ID(1), w.d)).body.error).toBe("changed")
       expect((await row(ID(1))).dispatch_status).not.toBe("cancelled")
       expect(await ledger(ID(1))).toHaveLength(0)
@@ -212,8 +212,8 @@ describe("bin/task-cancel gate", () => {
 
   test("the record failing rolls the cancel back: both or neither", async () => {
     await brainTask(ID(1))
-    const w = deps({ tx: (stmts) => tursoTx([stmts[0]!, { sql: "INSERT INTO no_such_table VALUES (1)", args: [] }]) })
-    expect(await cancel(ID(1), w.d)).toEqual({ status: 503, body: { ok: false, error: "turso_unreachable" } })
+    const w = deps({ tx: (stmts) => sqldTx([stmts[0]!, { sql: "INSERT INTO no_such_table VALUES (1)", args: [] }]) })
+    expect(await cancel(ID(1), w.d)).toEqual({ status: 503, body: { ok: false, error: "tls_sqld_unreachable" } })
     expect((await row(ID(1))).dispatch_status).toBe("blocked")
     expect(await ledger(ID(1))).toHaveLength(0)
     expect(w.events).toHaveLength(0)
@@ -238,7 +238,7 @@ describe("bin/task-cancel gate", () => {
       await brainTask(ID(1))
       hooks.failOn = (s) => s.startsWith(stmt)
       const w = deps()
-      expect(await cancel(ID(1), w.d)).toEqual({ status: 503, body: { ok: false, error: "turso_unreachable" } })
+      expect(await cancel(ID(1), w.d)).toEqual({ status: 503, body: { ok: false, error: "tls_sqld_unreachable" } })
       delete hooks.failOn
       expect((await row(ID(1))).dispatch_status).toBe("blocked")
       expect(await ledger(ID(1))).toHaveLength(0)
@@ -291,10 +291,10 @@ describe("bin/task-cancel gate", () => {
     }
   })
 
-  test.skipIf(!!REAL)("Notes DB down: 503 turso_unreachable", async () => {
+  test.skipIf(!!REAL)("Notes DB down: 503 tls_sqld_unreachable", async () => {
     await brainTask(ID(1))
     hooks.failOn = () => true
-    expect(await cancel(ID(1))).toEqual({ status: 503, body: { ok: false, error: "turso_unreachable" } })
+    expect(await cancel(ID(1))).toEqual({ status: 503, body: { ok: false, error: "tls_sqld_unreachable" } })
   })
 
   test("the cancel passes all three notes DB guards, even for a tainted row with no stamp", async () => {
@@ -333,7 +333,7 @@ describe("bin/task-cancel gate", () => {
 
 // Each statement is a copy of a runner's own SQL (claude-config tools): a cancelled row must match none of them.
 describe("a cancelled row is never picked up again", () => {
-  const ctx = () => ({ exec: tursoExec, cols: { prUrl: true, resultRef: true, origin: true }, host: "t", channel: null })
+  const ctx = () => ({ exec: sqldExec, cols: { prUrl: true, resultRef: true, origin: true }, host: "t", channel: null })
   const zero = (): [string, string, SqlArg[]][] => [
     ["dispatch-run.ts:249 claim", "UPDATE tasks SET dispatch_status='running', dispatch_owner=?, dispatch_started_at=datetime('now'), dispatch_blocker=NULL, updated_at=datetime('now') WHERE id=? AND dispatch_status='queued'", ["zettlab", ID(1)]],
     ["dispatch-run.ts:323 stall requeue", "UPDATE tasks SET dispatch_status='queued', dispatch_run_id=NULL, dispatch_started_at=NULL, dispatch_completed_at=NULL, dispatch_owner=NULL, dispatch_blocker=NULL, updated_at=datetime('now') WHERE id=? AND dispatch_status='running'", [ID(1)]],

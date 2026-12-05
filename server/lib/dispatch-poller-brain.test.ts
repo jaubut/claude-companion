@@ -3,7 +3,7 @@ import { type Mirror, type Seen, createDispatchWiring } from "./dispatch-poller"
 import { type DispatchTask, phaseOf, seenKey } from "./dispatch-tasks"
 import type { Channel } from "./orchestrator-channels"
 import type { Turn, TurnCard } from "./orchestrator-chat"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // brain-v2 (lib/dispatch-poller.ts): an announced transition also lands in the
 // brain thread as a dispatch card turn — role orchestrator, Turn.taskId null,

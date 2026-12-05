@@ -1,6 +1,6 @@
 import { companionLog } from "../lib/log"
 import { type MyTasksResponse, TASKS_TZ, buildCascade, fingerprint, listMine, localDay, normDate, setDone, setDue } from "../lib/my-tasks"
-import { type ExecFn, type QueryFn, TursoUnreachable, tursoExec, tursoQuery } from "../lib/turso"
+import { type ExecFn, type QueryFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldExec, sqldQuery } from "../lib/tls-sqld"
 import { broadcast } from "../state"
 import { jsonObject } from "../lib/json-body"
 
@@ -10,7 +10,7 @@ import { jsonObject } from "../lib/json-body"
 //   POST /api/tasks/:id/due  {due}  → { ok, done, due }   (due: "YYYY-MM-DD" | null)
 // Every write and every change the 60 s watcher sees (dashboard edits, agents)
 // pushes `{ type: "tasks_changed" }` so the phone refetches. Auth = the /api/*
-// bearer gate. Notes DB (GCP tls-sqld) failures → 503 turso_unreachable, never SQL or a stack.
+// bearer gate. Notes DB (GCP tls-sqld) failures → 503 tls_sqld_unreachable, never SQL or a stack.
 
 export const CACHE_TTL_MS = 30_000
 export const WATCH_MS = 60_000
@@ -29,14 +29,14 @@ export interface MyTasksDeps {
 }
 
 function fail(err: unknown): Response {
-  const what = err instanceof TursoUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
   companionLog(`[tasks] ${what}`)
-  return Response.json({ error: "turso_unreachable" }, { status: 503 })
+  return Response.json({ error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }
 
 export function createMyTasks(deps: MyTasksDeps = {}) {
-  const query = deps.query ?? tursoQuery
-  const exec = deps.exec ?? tursoExec
+  const query = deps.query ?? sqldQuery
+  const exec = deps.exec ?? sqldExec
   const now = deps.now ?? Date.now
   const notify = deps.notify ?? broadcast
   const ttl = deps.ttlMs ?? CACHE_TTL_MS

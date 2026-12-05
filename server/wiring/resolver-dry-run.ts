@@ -10,7 +10,7 @@ import { type PlanReport, type WorkSeams, createResolverWork } from "../lib/reso
 import { type SourceItem, itemId } from "../lib/triage"
 import { realGh } from "../lib/triage-pr"
 import { bodySources, prSources, proposalSource, queryPrRows, taskSources } from "../lib/triage-sources"
-import { type ExecFn, tursoQuery } from "../lib/turso"
+import { type ExecFn, sqldQuery } from "../lib/tls-sqld"
 import { investigationStore } from "./body-investigate"
 import { liveSeams } from "./resolver"
 
@@ -36,9 +36,9 @@ export interface DryRunRow {
 const refuse = (what: string) => async (): Promise<never> => { throw new Error(`dry run: ${what} refused`) }
 
 export async function collectReadOnly(now: number = Date.now()): Promise<SourceItem[]> {
-  const cols = await detectColumns(tursoQuery)
-  const tasks = taskSources(await listDispatchTasks(tursoQuery, cols), () => null)
-  const prs = prSources(await queryPrRows(tursoQuery, cols), now)
+  const cols = await detectColumns(sqldQuery)
+  const tasks = taskSources(await listDispatchTasks(sqldQuery, cols), () => null)
+  const prs = prSources(await queryPrRows(sqldQuery, cols), now)
   const proposals = listProposals().map((t) => {
     const ch = getChannel(t.threadId)
     return proposalSource(t, { channelName: ch?.name ?? null, project: ch?.noteTitle ?? null, macFix: false })
@@ -51,7 +51,7 @@ export async function resolverDryRun(opts: { limit: number; only?: string | null
   const cfg = resolverConfig({ ...process.env, COMPANION_RESOLVER: "1" }, () => false)
   const log = opts.log ?? (() => {})
   const noExec: ExecFn = async () => { throw new Error("dry run: Notes DB write refused") }
-  const dispatch = { query: tursoQuery, exec: noExec, columns: () => detectColumns(tursoQuery), cached: () => null, threadIdFor: () => "general" } as unknown as DispatchWiring
+  const dispatch = { query: sqldQuery, exec: noExec, columns: () => detectColumns(sqldQuery), cached: () => null, threadIdFor: () => "general" } as unknown as DispatchWiring
   const store = createResolverStore(new Database(":memory:"))
   const live = liveSeams({ dispatch, gh: realGh, execute: refuse("execute"), store })
   const seams: WorkSeams = {

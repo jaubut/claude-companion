@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { type CanvasStore, createCanvasStore, NOTE_TRUNCATED, readReferences, referenceContext } from "./canvas"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // canvas-note-refs (PRJ-FL49 Phase 1): a note linked to an agent or the brain is a live read-only
 // reference. Real stores: the canvas tables in bun:sqlite, and the notes DB's real `notes` CREATE TABLE
@@ -82,13 +82,13 @@ test("read: the linked note's CURRENT content — an edit is seen on the next re
   s.addEdge({ kind: "reference", from: "sticky", to: "agent" }, 5)
 
   const first = await readReferences(s.references({ key: KEY, sid: "sid-1" }), query)
-  expect(first.map((n) => [n.ref, n.source, n.body])).toEqual([["RES-SPEC", "turso", "v1: use sqlite"], ["canvas:sticky", "canvas", "use bun, not node"]])
+  expect(first.map((n) => [n.ref, n.source, n.body])).toEqual([["RES-SPEC", "notes", "v1: use sqlite"], ["canvas:sticky", "canvas", "use bun, not node"]])
   expect(first[0]).toMatchObject({ refCode: "RES-SPEC", title: "Spec", truncated: false })
 
-  db.query("UPDATE notes SET body = 'v2: use turso', updated_at = datetime('now', '+1 minute') WHERE ref_code = 'RES-SPEC'").run()
+  db.query("UPDATE notes SET body = 'v2: use sqld', updated_at = datetime('now', '+1 minute') WHERE ref_code = 'RES-SPEC'").run()
   s.patchNode("sticky", { data: { text: "use bun everywhere" } }, 9)
   const second = await readReferences(s.references({ key: KEY, sid: "sid-1" }), query)
-  expect(second.map((n) => n.body)).toEqual(["v2: use turso", "use bun everywhere"])
+  expect(second.map((n) => n.body)).toEqual(["v2: use sqld", "use bun everywhere"])
   expect(second[0]!.updatedAt).not.toBe(first[0]!.updatedAt)
 })
 
@@ -101,7 +101,7 @@ test("read: a note by id, a deleted note is `missing`, a huge body is capped wit
   const [big, gone] = await readReferences([s.node("big")!, s.node("gone")!], query)
   expect(big).toMatchObject({ ref: "projects/big", title: "Big", truncated: true })
   expect(big!.body.endsWith(NOTE_TRUNCATED)).toBe(true)
-  expect(gone).toMatchObject({ ref: "RES-GONE", missing: true, body: "" })
+  expect(gone).toMatchObject({ ref: "RES-GONE", missing: true, body: "", source: "notes" })
 })
 
 test("hook context: notes by ref (never their body), stickies quoted and capped, '' when nothing is linked", () => {

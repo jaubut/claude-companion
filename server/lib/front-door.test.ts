@@ -237,7 +237,7 @@ describe("tasks tool (PRJ-CT4M WP5)", () => {
 
   test("a tasks tool crash falls through to the brain", async () => {
     const h = harness("live", decided("my_tasks", 0.9, false), {
-      tasks: { hint: () => false, confirmReply: async () => false, handle: async () => { throw new Error("turso down") } },
+      tasks: { hint: () => false, confirmReply: async () => false, handle: async () => { throw new Error("sqld down") } },
     })
     await h.fd.handle("x", CH)
     expect(h.calls.brain.length).toBe(1)

@@ -117,7 +117,7 @@
             "routes/canvas.ts",
             "routes/canvas-event-log.ts",
             "routes/design-state.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/canvas.ts",
             "wiring/design-state.ts",
             "lib/vault-guard.ts",
@@ -208,7 +208,7 @@
             "lib/a2ui-pr-state.ts",
             "lib/pr-review-ledger.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/auto-deploy.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
@@ -1382,7 +1382,7 @@
             "lib/dispatch-tasks.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -1515,7 +1515,7 @@
             "lib/body.ts",
             "lib/my-tasks.ts",
             "lib/model-prices.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -1559,7 +1559,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2143,7 +2143,7 @@
           "imports": [
             "lib/activity.ts",
             "lib/sessions.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2751,7 +2751,7 @@
             "lib/my-tasks.ts",
             "lib/orchestrator-channels.ts",
             "lib/orchestrator-chat.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2780,7 +2780,7 @@
             "lib/dispatch-tasks.ts",
             "lib/pr-review-ledger.ts",
             "lib/triage-sources.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2856,7 +2856,7 @@
             "lib/agents-home.ts",
             "lib/dashboard-client.ts",
             "lib/orchestrator-chat.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -3908,7 +3908,7 @@
             "lib/live-repo.ts",
             "lib/log.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -4004,7 +4004,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -4036,7 +4036,7 @@
             "lib/my-tasks.ts",
             "lib/triage.ts",
             "lib/triage-engine.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -4095,7 +4095,7 @@
             "lib/dashboard-client.ts",
             "lib/media.ts",
             "lib/sent-files.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/voice-memo.ts"
           ],
           "listeners": [],
@@ -4486,7 +4486,7 @@
           "imports": [
             "lib/dispatch-stage.ts",
             "lib/dispatch-tasks.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -4508,7 +4508,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -5013,7 +5013,7 @@
             "lib/receipt-jev.ts",
             "lib/receipt-qa-store.ts",
             "lib/receipt-sonnet.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/vault-upstream.ts"
           ],
           "listeners": [],
@@ -6250,7 +6250,7 @@
             "lib/my-tasks.ts",
             "lib/tasks-agent.ts",
             "lib/tasks-agent-row.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6318,7 +6318,7 @@
           "apiCalls": [],
           "imports": [
             "lib/my-tasks.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6410,7 +6410,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6472,7 +6472,7 @@
             "lib/tasks-agent-load.ts",
             "lib/tasks-agent-row.ts",
             "lib/tasks-agent-store.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6511,6 +6511,99 @@
             "lib/shell-sessions.ts",
             "lib/vault-guard.ts"
           ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/tls-sqld-test-db.test-util.ts",
+          "lines": 99,
+          "kind": "lib",
+          "exports": [
+            "schemaDb",
+            "Shape",
+            "schemaGaps",
+            "testDbConfigured",
+            "openTestDb"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/tls-sqld.ts",
+            "lib/tls-sqld-test-guard.test-util.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/tls-sqld-test-guard.test-util.ts",
+          "lines": 30,
+          "kind": "lib",
+          "exports": [
+            "TEST_HOST",
+            "testDbUrl",
+            "guardFetch"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/tls-sqld-test-preload.test-util.ts",
+          "lines": 57,
+          "kind": "lib",
+          "exports": [],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/tls-sqld.ts",
+            "lib/tls-sqld-test-guard.test-util.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/tls-sqld.ts",
+          "lines": 202,
+          "kind": "lib",
+          "exports": [
+            "SqlArg",
+            "Row",
+            "QueryFn",
+            "ExecFn",
+            "Stmt",
+            "TxFn",
+            "TLS_SQLD_UNREACHABLE",
+            "TlsSqldUnreachable",
+            "SqldEnvKind",
+            "tlsSqldEnv",
+            "sqldQuery",
+            "sqldExec",
+            "sqldTx"
+          ],
+          "state": [
+            "let agentTokens",
+            "let agentEnvRead"
+          ],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -6784,7 +6877,7 @@
             "lib/triage.ts",
             "lib/triage-repos.ts",
             "lib/triage-store.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6825,7 +6918,7 @@
           "imports": [
             "lib/merge-gate.ts",
             "lib/triage-engine.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6912,7 +7005,7 @@
             "lib/body-investigate.ts",
             "lib/orchestrator-chat.ts",
             "lib/triage.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -7039,7 +7132,7 @@
             "lib/trip-classify.ts",
             "lib/trip-dashboard.ts",
             "lib/trip-service.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -7128,7 +7221,7 @@
             "lib/dashboard-client.ts",
             "lib/trip-classify.ts",
             "lib/trip-model.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -7283,95 +7376,6 @@
           "imports": [
             "lib/trip-model.ts"
           ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/turso-test-db.test-util.ts",
-          "lines": 93,
-          "kind": "lib",
-          "exports": [
-            "schemaDb",
-            "Shape",
-            "schemaGaps",
-            "testDbConfigured",
-            "openTestDb"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/turso.ts",
-            "lib/turso-test-guard.test-util.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/turso-test-guard.test-util.ts",
-          "lines": 30,
-          "kind": "lib",
-          "exports": [
-            "TEST_HOST",
-            "testDbUrl",
-            "guardFetch"
-          ],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/turso-test-preload.test-util.ts",
-          "lines": 50,
-          "kind": "lib",
-          "exports": [],
-          "state": [],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [
-            "lib/turso-test-guard.test-util.ts"
-          ],
-          "listeners": [],
-          "sheets": 0,
-          "externals": []
-        },
-        {
-          "path": "lib/turso.ts",
-          "lines": 168,
-          "kind": "lib",
-          "exports": [
-            "SqlArg",
-            "Row",
-            "QueryFn",
-            "ExecFn",
-            "Stmt",
-            "TxFn",
-            "TursoUnreachable",
-            "tursoQuery",
-            "tursoExec",
-            "tursoTx"
-          ],
-          "state": [
-            "let agentToken",
-            "let agentEnvRead"
-          ],
-          "emits": [],
-          "consumes": [],
-          "endpoints": [],
-          "apiCalls": [],
-          "imports": [],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -7709,7 +7713,7 @@
             "lib/handoff-claim.ts",
             "lib/log.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/worker-invocation.ts",
             "lib/worker-task-store.ts"
           ],
@@ -8345,7 +8349,7 @@
             "lib/body-tokens.ts",
             "lib/body-investigate.ts",
             "lib/log.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/body.ts",
             "lib/body-investigator.ts",
             "lib/auto-compact-stats.ts",
@@ -8417,7 +8421,7 @@
             "lib/outbound.ts",
             "lib/sessions.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/vault-guard.ts",
             "lib/worker-invocation.ts",
             "lib/worker-mcp.ts",
@@ -8530,7 +8534,7 @@
           "imports": [
             "lib/canvas.ts",
             "lib/note-media.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -8816,7 +8820,7 @@
           ],
           "apiCalls": [],
           "imports": [
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -9017,7 +9021,7 @@
           "imports": [
             "lib/log.ts",
             "lib/my-tasks.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "state.ts",
             "lib/json-body.ts"
           ],
@@ -9129,7 +9133,7 @@
             "wiring/front-door.ts",
             "lib/idempotency.ts",
             "wiring/body.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/dispatch.ts",
             "lib/secret-store.ts",
             "lib/body.ts",
@@ -9186,7 +9190,7 @@
             "lib/log.ts",
             "lib/tasks-agent.ts",
             "lib/tasks-agent-chat.ts",
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -9414,7 +9418,7 @@
             "lib/db-path.ts",
             "lib/my-tasks.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/log.ts",
             "lib/sessions.ts",
             "lib/discover.ts",
@@ -9467,7 +9471,7 @@
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/dispatch.ts",
             "wiring/orchestrator.ts"
           ],
@@ -9505,7 +9509,7 @@
         },
         {
           "path": "wiring/body-agent.ts",
-          "lines": 171,
+          "lines": 172,
           "kind": "lib",
           "exports": [
             "BodyAgentDeps",
@@ -9531,6 +9535,7 @@
             "lib/body-investigate-engine.ts",
             "lib/body-investigator.ts",
             "lib/dispatch-tasks.ts",
+            "lib/tls-sqld.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/orchestrator-channels.ts",
@@ -9579,7 +9584,7 @@
             "lib/orchestrator-channels.ts",
             "lib/orchestrator-db.ts",
             "lib/push.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "state.ts",
             "wiring/body.ts"
           ],
@@ -9619,7 +9624,7 @@
             "lib/orchestrator-chat.ts",
             "lib/orchestrator-channels.ts",
             "lib/push.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "state.ts"
           ],
           "listeners": [],
@@ -9678,7 +9683,7 @@
             "lib/handoff-claim.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/brain.ts",
             "wiring/dispatch.ts",
             "wiring/orchestrator.ts",
@@ -9791,7 +9796,7 @@
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/dispatch.ts",
             "wiring/orchestrator.ts"
           ],
@@ -9822,7 +9827,7 @@
             "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/brain-pr-park.ts",
             "wiring/dispatch.ts",
             "wiring/orchestrator.ts"
@@ -9846,7 +9851,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/turso.ts"
+            "lib/tls-sqld.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -9873,7 +9878,7 @@
             "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/worker-supervisor.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
@@ -9905,7 +9910,7 @@
             "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
             "wiring/brain-pr-park.ts",
@@ -9980,7 +9985,7 @@
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/dispatch.ts",
             "wiring/orchestrator.ts"
           ],
@@ -10010,7 +10015,7 @@
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
             "wiring/dispatch.ts",
@@ -10038,7 +10043,7 @@
             "lib/brain-trace.ts",
             "lib/dispatch-tasks.ts",
             "lib/my-tasks.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/dispatch.ts",
             "wiring/brain.ts"
           ],
@@ -10156,7 +10161,7 @@
             "lib/activity.ts",
             "lib/log.ts",
             "lib/sessions.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "state.ts",
             "wiring/design-state.ts"
           ],
@@ -10322,7 +10327,7 @@
             "lib/orchestrator-channels.ts",
             "lib/orchestrator-db.ts",
             "lib/push.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "state.ts",
             "lib/brain.ts",
             "lib/brain-trace.ts"
@@ -10552,7 +10557,7 @@
             "wiring/body.ts",
             "wiring/body-investigate.ts",
             "lib/dispatch-tasks.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/dispatch.ts"
           ],
           "listeners": [],
@@ -10673,7 +10678,7 @@
         },
         {
           "path": "wiring/repo-view.ts",
-          "lines": 203,
+          "lines": 204,
           "kind": "lib",
           "exports": [
             "RepoAgent",
@@ -10701,6 +10706,7 @@
             "lib/triage-pr.ts",
             "lib/triage-sources.ts",
             "lib/live-repo.ts",
+            "lib/tls-sqld.ts",
             "state.ts",
             "wiring/dispatch.ts",
             "wiring/orchestrator.ts",
@@ -10737,7 +10743,7 @@
             "lib/triage.ts",
             "lib/triage-pr.ts",
             "lib/triage-sources.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/body-investigate.ts",
             "wiring/resolver.ts"
           ],
@@ -10791,7 +10797,7 @@
             "lib/triage.ts",
             "lib/triage-engine.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/body-investigate.ts",
             "wiring/brain.ts",
             "wiring/orchestrator.ts",
@@ -10859,7 +10865,7 @@
             "lib/tasks-agent-load.ts",
             "lib/tasks-agent-rules.ts",
             "lib/tasks-agent-store.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "state.ts",
             "wiring/orchestrator.ts"
           ],
@@ -10894,7 +10900,7 @@
             "lib/triage-engine.ts",
             "lib/triage-repos.ts",
             "lib/triage-store.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "wiring/triage.ts"
           ],
           "listeners": [],
@@ -10945,7 +10951,7 @@
             "lib/triage-sources.ts",
             "lib/triage-store.ts",
             "lib/mytask-triage.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/live-repo.ts",
             "state.ts",
             "wiring/body.ts",
@@ -10994,7 +11000,7 @@
             "lib/trip-model.ts",
             "lib/trip-service.ts",
             "lib/trip-store.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/vault-upstream.ts"
           ],
           "listeners": [],
@@ -11057,7 +11063,7 @@
           "lines": 214,
           "kind": "lib",
           "exports": [
-            "syncWorkerTaskToTurso",
+            "syncWorkerTaskToSqld",
             "supervisorStateFile",
             "workerSupervisor",
             "runWorktreeSweep",
@@ -11069,7 +11075,7 @@
             "workerMcp"
           ],
           "state": [
-            "lastTursoSync: Map",
+            "lastSqldSync: Map",
             "let relayStarted",
             "let relaying",
             "let relayAgain"
@@ -11089,7 +11095,7 @@
             "lib/sessions.ts",
             "lib/spawn-session.ts",
             "lib/triage-pr.ts",
-            "lib/turso.ts",
+            "lib/tls-sqld.ts",
             "lib/worker-mcp.ts",
             "lib/worker-invocation.ts",
             "lib/worker-pr-link.ts",
@@ -11301,12 +11307,12 @@
             "companion-server.ts"
           ]
         },
-        "tursoQuery": {
-          "module": "lib/turso.ts",
+        "sqldQuery": {
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "companion-server.ts",
             "lib/receipt-qa-worker.ts",
-            "lib/turso-test-db.test-util.ts",
+            "lib/tls-sqld-test-db.test-util.ts",
             "routes/body.ts",
             "routes/goals.ts",
             "routes/my-tasks.ts",
@@ -12304,7 +12310,7 @@
           ]
         },
         "Row": {
-          "module": "lib/turso.ts",
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/a2ui-macros.ts",
             "lib/body-tokens.ts",
@@ -12318,9 +12324,9 @@
             "lib/tasks-agent-row.ts",
             "lib/tasks-agent-testdb.test-util.ts",
             "lib/tasks-agent.ts",
+            "lib/tls-sqld-test-db.test-util.ts",
             "lib/triage-sources.ts",
             "lib/trip-dashboard.ts",
-            "lib/turso-test-db.test-util.ts",
             "routes/goals.ts",
             "wiring/auto-compact.ts",
             "wiring/brain-task-cancel.ts"
@@ -12345,7 +12351,7 @@
           ]
         },
         "ExecFn": {
-          "module": "lib/turso.ts",
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/a2ui-macros.ts",
             "lib/body-investigate-engine.ts",
@@ -13807,7 +13813,7 @@
           ]
         },
         "QueryFn": {
-          "module": "lib/turso.ts",
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/body-tokens.ts",
             "lib/body.ts",
@@ -13839,7 +13845,7 @@
           ]
         },
         "SqlArg": {
-          "module": "lib/turso.ts",
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/body-tokens.ts",
             "lib/dispatch-stage.ts",
@@ -14699,13 +14705,13 @@
             "lib/dispatch-poller.ts"
           ]
         },
-        "TursoUnreachable": {
-          "module": "lib/turso.ts",
+        "TlsSqldUnreachable": {
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/dispatch-poller.ts",
             "lib/tasks-agent-testdb.test-util.ts",
+            "lib/tls-sqld-test-db.test-util.ts",
             "lib/triage-engine.ts",
-            "lib/turso-test-db.test-util.ts",
             "routes/body.ts",
             "routes/goals.ts#GET /api/goals",
             "routes/my-tasks.ts",
@@ -17038,7 +17044,7 @@
           ]
         },
         "TxFn": {
-          "module": "lib/turso.ts",
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/tasks-agent-chat.ts",
             "lib/tasks-agent-testdb.test-util.ts",
@@ -17142,7 +17148,7 @@
           ]
         },
         "Stmt": {
-          "module": "lib/turso.ts",
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/tasks-agent.ts"
           ]
@@ -17229,6 +17235,34 @@
           "module": "lib/shell-sessions.ts",
           "callers": [
             "lib/terminal-bridge.ts"
+          ]
+        },
+        "tlsSqldEnv": {
+          "module": "lib/tls-sqld.ts",
+          "callers": [
+            "lib/tls-sqld-test-db.test-util.ts",
+            "lib/tls-sqld-test-preload.test-util.ts"
+          ]
+        },
+        "testDbUrl": {
+          "module": "lib/tls-sqld-test-guard.test-util.ts",
+          "callers": [
+            "lib/tls-sqld-test-db.test-util.ts",
+            "lib/tls-sqld-test-preload.test-util.ts"
+          ]
+        },
+        "sqldTx": {
+          "module": "lib/tls-sqld.ts",
+          "callers": [
+            "lib/tls-sqld-test-db.test-util.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/tasks-agent.ts"
+          ]
+        },
+        "guardFetch": {
+          "module": "lib/tls-sqld-test-guard.test-util.ts",
+          "callers": [
+            "lib/tls-sqld-test-preload.test-util.ts"
           ]
         },
         "KeyGateTimeout": {
@@ -17681,27 +17715,6 @@
           "module": "lib/trip-store.ts",
           "callers": [
             "lib/trip-service.ts"
-          ]
-        },
-        "testDbUrl": {
-          "module": "lib/turso-test-guard.test-util.ts",
-          "callers": [
-            "lib/turso-test-db.test-util.ts",
-            "lib/turso-test-preload.test-util.ts"
-          ]
-        },
-        "tursoTx": {
-          "module": "lib/turso.ts",
-          "callers": [
-            "lib/turso-test-db.test-util.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/tasks-agent.ts"
-          ]
-        },
-        "guardFetch": {
-          "module": "lib/turso-test-guard.test-util.ts",
-          "callers": [
-            "lib/turso-test-preload.test-util.ts"
           ]
         },
         "finalizeRecording": {
@@ -18759,6 +18772,26 @@
             "routes/body.ts"
           ]
         },
+        "TLS_SQLD_UNREACHABLE": {
+          "module": "lib/tls-sqld.ts",
+          "callers": [
+            "routes/body.ts",
+            "routes/goals.ts#GET /api/goals",
+            "routes/my-tasks.ts",
+            "routes/orchestrator.ts",
+            "routes/tasks-agent.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-handoff.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/brain-todo.ts",
+            "wiring/orchestrator.ts",
+            "wiring/repo-view.ts"
+          ]
+        },
         "bodySnapshot": {
           "module": "wiring/body.ts",
           "callers": [
@@ -19778,8 +19811,8 @@
             "routes/model.ts#POST /api/model/set"
           ]
         },
-        "tursoExec": {
-          "module": "lib/turso.ts",
+        "sqldExec": {
+          "module": "lib/tls-sqld.ts",
           "callers": [
             "routes/my-tasks.ts",
             "wiring/body-investigate.ts",

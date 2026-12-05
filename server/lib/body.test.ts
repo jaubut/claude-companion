@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { QueryFn, Row, SqlArg } from "./turso"
+import type { QueryFn, Row, SqlArg } from "./tls-sqld"
 import {
   humanDetail,
   BODY_CACHE_TTL_MS, DIGEST_MAX, type BodyResponse, buildBody, buildBodyDigest, buildComponentDetail,
@@ -12,7 +12,7 @@ interface Comp { id: string; host?: string; kind?: string; name?: string; critic
 interface Vit { component_id: string; observed_at: string; state: string; consecutive_failures?: number; detail?: string; last_ok_at?: string }
 interface Ev { id: number; component_id: string; at: string; kind: string; from_state: string; to_state: string; detail?: string }
 
-function fakeTurso(comps: Comp[], vitals: Vit[], events: Ev[]) {
+function fakeDb(comps: Comp[], vitals: Vit[], events: Ev[]) {
   const calls: { sql: string; args: SqlArg[] }[] = []
   const latest = (id: string) => vitals.filter((v) => v.component_id === id).sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0]
   const compRow = (c: Comp): Row => ({ host: null, kind: null, name: null, criticality: null, depends_on: null, retired: 0, schedule_s: null, notes: null, first_seen: null, last_seen: null, ...c })
@@ -60,7 +60,7 @@ const EVENTS: Ev[] = Array.from({ length: 60 }, (_, i) => ({
 
 describe("GET /api/body read model", () => {
   test("shape, summary, retired excluded, dependents_count from live components only", async () => {
-    const { query } = fakeTurso(COMPS, VITALS, EVENTS)
+    const { query } = fakeDb(COMPS, VITALS, EVENTS)
     const body = await buildBody(query, { now: () => 0 })
     expect(body.ok).toBe(true)
     expect(body.generated_at).toBe(new Date(0).toISOString())
@@ -80,7 +80,7 @@ describe("GET /api/body read model", () => {
   })
 
   test("?all=1 includes retired components", async () => {
-    const { query } = fakeTurso(COMPS, VITALS, [])
+    const { query } = fakeDb(COMPS, VITALS, [])
     const body = await buildBody(query, { all: true })
     expect(body.components.map((c) => c.id)).toContain("cloud:cron:old")
     expect(body.summary.stopped).toBe(1)
@@ -88,7 +88,7 @@ describe("GET /api/body read model", () => {
   })
 
   test("queries are parameterized (events limit is an arg)", async () => {
-    const { query, calls } = fakeTurso(COMPS, VITALS, EVENTS)
+    const { query, calls } = fakeDb(COMPS, VITALS, EVENTS)
     await buildBody(query)
     expect(calls.find((c) => c.sql.includes("FROM body_events"))!.args).toEqual([50])
   })
@@ -107,7 +107,7 @@ describe("GET /api/body read model", () => {
 
 describe("GET /api/body/component/:id read model", () => {
   test("component id with colons: component + latest vitals + its last 50 events", async () => {
-    const { query, calls } = fakeTurso(COMPS, VITALS, EVENTS)
+    const { query, calls } = fakeDb(COMPS, VITALS, EVENTS)
     const d = (await buildComponentDetail(query, "zettlab:zfs:tank", () => 0))!
     expect(calls[0]!.args).toEqual(["zettlab:zfs:tank"])
     expect(d.component.id).toBe("zettlab:zfs:tank")
@@ -124,14 +124,14 @@ describe("GET /api/body/component/:id read model", () => {
   })
 
   test("unknown component → null", async () => {
-    const { query } = fakeTurso(COMPS, VITALS, EVENTS)
+    const { query } = fakeDb(COMPS, VITALS, EVENTS)
     expect(await buildComponentDetail(query, "nope:x")).toBeNull()
   })
 })
 
 describe("snapshot cache", () => {
   test("30 s TTL per all-flag, fresh bypasses", async () => {
-    const { query, calls } = fakeTurso(COMPS, VITALS, [])
+    const { query, calls } = fakeDb(COMPS, VITALS, [])
     let t = 1_000
     const snap = createBodySnapshot(query, () => t)
     await snap.get()
@@ -152,7 +152,7 @@ describe("snapshot cache", () => {
 
 describe("brain digest", () => {
   test("summary line + problems ordered by criticality, recent changes", async () => {
-    const { query } = fakeTurso(COMPS, VITALS, EVENTS)
+    const { query } = fakeDb(COMPS, VITALS, EVENTS)
     const digest = buildBodyDigest(await buildBody(query, { now: () => 0 }))
     expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX)
     expect(digest).toContain("4 components — 1 ok, 1 failing, 1 dead, 1 unknown.")
@@ -203,7 +203,7 @@ describe("health intent predicate", () => {
 
 describe("warning state (token-burn spikes)", () => {
   test("normalized as warning, counted in summary, never a problem", async () => {
-    const { query } = fakeTurso(
+    const { query } = fakeDb(
       [{ id: "zettlab:tokens:burn", host: "zettlab", kind: "tokens", name: "burn" }, { id: "mac:cron:a", host: "mac" }],
       [{ component_id: "zettlab:tokens:burn", observed_at: "2026-10-05T10:00:00Z", state: "warning" }, { component_id: "mac:cron:a", observed_at: "2026-10-05T10:00:00Z", state: "ok" }],
       [],
