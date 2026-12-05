@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/turso"
+import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
 import type { SourceItem } from "../lib/triage"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
 import { passGate, writeStubTools } from "../lib/merge-gate.test-util"
@@ -41,8 +41,8 @@ let channelId: string
 
 // ── fake notes DB ───────────────────────────────────────────────────────────────
 
-const turso = new Database(":memory:")
-turso.exec(`
+const db = new Database(":memory:")
+db.exec(`
   CREATE TABLE notes (id TEXT PRIMARY KEY, folder TEXT, title TEXT, ref_code TEXT, status TEXT, type TEXT, body TEXT, updated_at TEXT DEFAULT (datetime('now')));
   CREATE TABLE tasks (
     id TEXT PRIMARY KEY, note_id TEXT NOT NULL, parent_id TEXT DEFAULT '', text TEXT NOT NULL, description TEXT DEFAULT '',
@@ -58,18 +58,18 @@ turso.exec(`
   );
 `)
 const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
-  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: turso.query(sql).all(...args) as Row[], affected: 0 }
-  const res = turso.query(sql).run(...args)
+  if (/^\s*(SELECT|WITH)/i.test(sql)) return { rows: db.query(sql).all(...args) as Row[], affected: 0 }
+  const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
 const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
-const row = (id: string) => turso.query("SELECT * FROM tasks WHERE id = ?").get(id) as Record<string, any>
+const row = (id: string) => db.query("SELECT * FROM tasks WHERE id = ?").get(id) as Record<string, any>
 
 let seq = 0
 const hex = () => (++seq).toString(16).padStart(32, "c")
 function turTask(status: string, blocker: string | null, over: Record<string, unknown> = {}): string {
   const id = hex()
-  turso.query(
+  db.query(
     "INSERT INTO tasks (id, note_id, text, description, assignee, dispatch_status, dispatch_blocker, dispatch_pr_url, done) VALUES (?, 'projects/dash', ?, 'Original brief', 'agent:builder', ?, ?, ?, ?)",
   ).run(id, String(over.text ?? `Task ${id.slice(-4)}`), status, blocker, (over.pr as string) ?? null, Number(over.done ?? 0))
   return id
@@ -190,8 +190,8 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  turso.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
-  turso.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Dashboard', 'PRJ-WCLS', 'active')").run()
+  db.exec("DELETE FROM tasks; DELETE FROM agent_activity; DELETE FROM notes")
+  db.query("INSERT INTO notes (id, folder, title, ref_code, status) VALUES ('projects/dash', 'projects', 'Dashboard', 'PRJ-WCLS', 'active')").run()
   // Proposals left by an earlier case would show up again: close them.
   sqlite.query("UPDATE orchestrator_tasks SET status = 'rejected' WHERE thread_id = ? AND status = 'proposed'").run(channelId)
   ghCalls.length = 0
@@ -234,7 +234,7 @@ describe("choose → the existing guarded paths", () => {
     expect(r).toMatchObject({ status: 200, json: { ok: true, result: "done" } })
     expect(row(id)).toMatchObject({ dispatch_status: "queued", done: 0 })
     expect(row(id).description).toContain("] Use CAD.")
-    expect(turso.query("SELECT action FROM agent_activity WHERE target_id = ?").all(id)).toEqual([{ action: "dispatch:queued" }])
+    expect(db.query("SELECT action FROM agent_activity WHERE target_id = ?").all(id)).toEqual([{ action: "dispatch:queued" }])
     expect((await get()).items.find((i) => i.id === item.id)).toBeUndefined()
   })
 
@@ -263,7 +263,7 @@ describe("choose → the existing guarded paths", () => {
     const id = turTask("blocked", "Stuck")
     await sync()
     const item = await itemOf(`task:${id}`)
-    turso.query("UPDATE tasks SET dispatch_status = 'cancelled', done = 1, updated_at = '2030-01-01 00:00:00' WHERE id = ?").run(id)
+    db.query("UPDATE tasks SET dispatch_status = 'cancelled', done = 1, updated_at = '2030-01-01 00:00:00' WHERE id = ?").run(id)
     expect((await choose(item.id, { optionId: opt(item, "requeue") })).status).toBe(409)
     expect(row(id)).toMatchObject({ dispatch_status: "cancelled", done: 1 })
   })
@@ -272,7 +272,7 @@ describe("choose → the existing guarded paths", () => {
     const id = turTask("blocked", "Old question?")
     await sync()
     const item = await itemOf(`task:${id}`)
-    turso.query("UPDATE tasks SET dispatch_blocker = 'New question?', updated_at = '2030-01-01 00:00:00' WHERE id = ?").run(id)
+    db.query("UPDATE tasks SET dispatch_blocker = 'New question?', updated_at = '2030-01-01 00:00:00' WHERE id = ?").run(id)
     const r = await choose(item.id, { optionId: opt(item, "requeue") })
     expect(r.status).toBe(409)
     expect(r.json).toMatchObject({ ok: false, error: "stale", next: { id: item.id, problem: "New question?" } })
@@ -298,7 +298,7 @@ describe("choose → the existing guarded paths", () => {
     const a = await choose(`proposal:${p.taskId}`, { optionId: opt(await itemOf(`proposal:${p.taskId}`), "approve") })
     expect(a).toMatchObject({ status: 200, json: { ok: true, detail: { status: "pending_approval" } } })
     expect(chat.getTask(p.taskId)!.status).toBe("filed")
-    const rows = turso.query("SELECT dispatch_status, assignee FROM tasks").all()
+    const rows = db.query("SELECT dispatch_status, assignee FROM tasks").all()
     expect(rows).toEqual([{ dispatch_status: "pending", assignee: "agent:builder" }])
     expect((await choose(`proposal:${r2.taskId}`, { optionId: opt(await itemOf(`proposal:${r2.taskId}`), "reject") })).status).toBe(200)
     expect(chat.getTask(r2.taskId)!.status).toBe("rejected")
@@ -312,7 +312,7 @@ describe("choose → the existing guarded paths", () => {
     expect(item.options[0].label).toBe("Run the fix on the Mac")
     const r = await choose(item.id, { optionId: opt(item, "approve") })
     expect(r).toMatchObject({ status: 200, json: { ok: true, detail: { status: "pending_approval" } } })
-    const rows = turso.query("SELECT dispatch_status, dispatch_owner, requires_host FROM tasks").all()
+    const rows = db.query("SELECT dispatch_status, dispatch_owner, requires_host FROM tasks").all()
     expect(rows).toEqual([{ dispatch_status: "pending", dispatch_owner: null, requires_host: "mac" }])
     expect(chat.getTask(p.taskId)!.status).toBe("filed")
   })
@@ -321,7 +321,7 @@ describe("choose → the existing guarded paths", () => {
     const m = turTask("completed", "⚠ review: CHANGES", { pr: "https://github.com/jaubut/x/pull/3" })
     const c = turTask("completed", null, { pr: "https://github.com/jaubut/x/pull/4" })
     for (const [id, n] of [[m, 3], [c, 4]] as const) {
-      turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('shepherd', 'pr:needs-human', 'task', ?, ?)")
+      db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('shepherd', 'pr:needs-human', 'task', ?, ?)")
         .run(id, JSON.stringify({ reason: "touches auth", repo: "x", pr: n, url: `https://github.com/jaubut/x/pull/${n}` }))
     }
     await sync()
@@ -333,7 +333,7 @@ describe("choose → the existing guarded paths", () => {
     ghState = "OPEN"
     const ci = await itemOf("pr:jaubut/x#4")
     expect((await choose(ci.id, { optionId: opt(ci, "close_pr") })).status).toBe(200)
-    expect(turso.query("SELECT action FROM agent_activity WHERE target_id = ? AND action LIKE 'outcome:%'").all(c)).toEqual([{ action: "outcome:rejected" }])
+    expect(db.query("SELECT action FROM agent_activity WHERE target_id = ? AND action LIKE 'outcome:%'").all(c)).toEqual([{ action: "outcome:rejected" }])
     expect(await itemOf("pr:jaubut/x#4")).toBeUndefined()
   })
 
@@ -341,7 +341,7 @@ describe("choose → the existing guarded paths", () => {
     const parked = async (n: number) => {
       const url = `https://github.com/jaubut/x/pull/${n}`
       const id = turTask("completed", null, { pr: url })
-      turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('shepherd', 'pr:needs-human', 'task', ?, ?)")
+      db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('shepherd', 'pr:needs-human', 'task', ?, ?)")
         .run(id, JSON.stringify({ reason: "touches hooks/x.py — human merge only", repo: "x", pr: n, url }))
       await sync()
       return await itemOf(`pr:jaubut/x#${n}`)
@@ -357,7 +357,7 @@ describe("choose → the existing guarded paths", () => {
       expect(res.status).toBe(403)
       expect(res.json).toEqual({ ok: false, error: "human-merge-path", id: item.id, ...stop })
       expect(ghCalls.some((c) => c[1] === "merge")).toBe(false)
-      expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:approved-merge'").get()).toEqual({ n: 0 })
+      expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:approved-merge'").get()).toEqual({ n: 0 })
       expect(await itemOf(item.id)).toBeDefined()
       expect((await choose(item.id, { optionId: opt(item, "merge") }, "k-31")).json.result).not.toBe("replay")
     })
@@ -413,9 +413,9 @@ describe("choose → the existing guarded paths", () => {
     const url = "https://github.com/jaubut/dash/pull/164"
     // Own id (not hex()): the shared companion.db keys thread turns by task id across route test files.
     const id = "d164".padEnd(32, "d")
-    turso.query("INSERT INTO tasks (id, note_id, text, assignee, dispatch_status, dispatch_pr_url) VALUES (?, 'projects/dash', ?, 'agent:builder', 'completed', ?)")
+    db.query("INSERT INTO tasks (id, note_id, text, assignee, dispatch_status, dispatch_pr_url) VALUES (?, 'projects/dash', ?, 'agent:builder', 'completed', ?)")
       .run(id, "Quotes out of the books: safe to merge", url)
-    const park = () => turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
+    const park = () => db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
       .run(id, JSON.stringify({ reason: "touches src/lib/books — needs your review", repo: "dash", pr: 164, url }))
     park()
     ghReady = { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY", headRefOid: "feed164", baseRefName: "main", statusCheckRollup: [{ __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }] }
@@ -427,7 +427,7 @@ describe("choose → the existing guarded paths", () => {
     expect(res.status).toBe(202)
     expect(res.json).toMatchObject({ ok: true, id: item.id, result: "queued", detail: { state: "approved_pending", reason: "conflict" } })
     expect(ghCalls.some((c) => c[1] === "merge")).toBe(false)
-    const approval = turso.query("SELECT target_kind, target_id, meta FROM agent_activity WHERE action = 'pr:approved-merge'").all() as Record<string, string>[]
+    const approval = db.query("SELECT target_kind, target_id, meta FROM agent_activity WHERE action = 'pr:approved-merge'").all() as Record<string, string>[]
     expect(approval).toHaveLength(1)
     expect(approval[0]).toMatchObject({ target_kind: "task", target_id: id })
     expect(JSON.parse(String(approval[0]?.meta))).toMatchObject({ repo: "dash", pr: 164, url, approvedHeadSha: "feed164", by: "jeremie", via: "triage" })
@@ -439,20 +439,20 @@ describe("choose → the existing guarded paths", () => {
     expect(queued.title.startsWith("Approved — merging once the conflict clears")).toBe(true)
     // A replay of the same tap answers from the stored choice; no second row.
     expect((await choose(item.id, { optionId: opt(item, "merge") }, "k-164")).json.result).toBe("replay")
-    expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:approved-merge'").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'pr:approved-merge'").get()).toEqual({ n: 1 })
   })
 
   test("PR review cascade: the ' · Opus:' park reason reaches the card; a url-targeted pr:cascade row changes nothing", async () => {
     const url = "https://github.com/jaubut/x/pull/7"
     const id = turTask("completed", null, { pr: url })
     const reason = "touches src/lib/auth · Opus: session cookie flag dropped, check before merge"
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
       .run(id, JSON.stringify({ reason, repo: "x", pr: 7, url, cascade: { stage: "opus", verdict: "ESCALATE", model: "opus", confidence: 0.8, brief: "session cookie flag dropped, check before merge" } }))
     await sync()
     const before = await itemOf("pr:jaubut/x#7")
     expect(before).toMatchObject({ source: "pr", problem: reason })
     // The shepherd's cascade log is keyed by PR url (target_kind 'pr'): triage never reads it.
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:cascade', 'pr', ?, ?)")
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:cascade', 'pr', ?, ?)")
       .run(url, JSON.stringify({ stage: "sonnet", verdict: "APPROVE", model: "sonnet", confidence: 0.9 }))
     await sync()
     const after = await itemOf("pr:jaubut/x#7")
@@ -462,8 +462,8 @@ describe("choose → the existing guarded paths", () => {
   test("48 h safety net: a task-targeted pr:hold (waiting on an infra task) suppresses it; no pr:* row at all still trips it", async () => {
     const held = turTask("completed", null, { pr: "https://github.com/jaubut/x/pull/8" })
     const quiet = turTask("completed", null, { pr: "https://github.com/jaubut/x/pull/9" })
-    turso.query("UPDATE tasks SET updated_at = datetime('now', '-3 days') WHERE id IN (?, ?)").run(held, quiet)
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta, ts) VALUES ('pr-shepherd', 'pr:hold', 'task', ?, ?, datetime('now', '-3 days'))")
+    db.query("UPDATE tasks SET updated_at = datetime('now', '-3 days') WHERE id IN (?, ?)").run(held, quiet)
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta, ts) VALUES ('pr-shepherd', 'pr:hold', 'task', ?, ?, datetime('now', '-3 days'))")
       .run(held, JSON.stringify({ url: "https://github.com/jaubut/x/pull/8", infra_task: "f".repeat(32), reason: "waits on the CI runner fix", host: "zettlab" }))
     await sync()
     expect(await itemOf("pr:jaubut/x#8")).toBeUndefined()
@@ -473,8 +473,8 @@ describe("choose → the existing guarded paths", () => {
   test("hygiene (1): GitHub says CLOSED → no card, parked or 48 h safety net (tls-review #15: closed, done=0, no outcome row)", async () => {
     const quiet = turTask("completed", null, { pr: "https://github.com/jaubut/tls-review/pull/15" })
     const parked = turTask("completed", null, { pr: "https://github.com/jaubut/tls-review/pull/16" })
-    turso.query("UPDATE tasks SET updated_at = datetime('now', '-3 days') WHERE id = ?").run(quiet)
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
+    db.query("UPDATE tasks SET updated_at = datetime('now', '-3 days') WHERE id = ?").run(quiet)
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
       .run(parked, JSON.stringify({ reason: "touches auth", url: "https://github.com/jaubut/tls-review/pull/16" }))
     ghReady = { state: "CLOSED" }
     await sync()
@@ -493,8 +493,8 @@ describe("choose → the existing guarded paths", () => {
     const url = "https://github.com/jaubut/remorquage-pelchat/pull/66"
     const done = turTask("completed", null, { pr: url, done: 1 })
     const plain = turTask("completed", null, { pr: "https://github.com/jaubut/x/pull/67", done: 1 })
-    turso.query("UPDATE tasks SET updated_at = datetime('now', '-5 days') WHERE id IN (?, ?)").run(done, plain)
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
+    db.query("UPDATE tasks SET updated_at = datetime('now', '-5 days') WHERE id IN (?, ?)").run(done, plain)
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
       .run(done, JSON.stringify({ reason: "needs your review", url }))
     await sync()
     expect(await itemOf("pr:jaubut/remorquage-pelchat#66")).toMatchObject({ source: "pr", problem: "needs your review" })
@@ -509,7 +509,7 @@ describe("choose → the existing guarded paths", () => {
     const done = turTask("completed", null, { pr: "https://github.com/jaubut/x/pull/70", done: 1 })
     const open = turTask("completed", null, { pr: "https://github.com/jaubut/x/pull/71" })
     for (const [id, n] of [[done, 70], [open, 71]] as const) {
-      turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
+      db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('pr-shepherd', 'pr:needs-human', 'task', ?, ?)")
         .run(id, JSON.stringify({ reason: "needs your review", url: `https://github.com/jaubut/x/pull/${n}` }))
     }
     ghDown = true
@@ -521,18 +521,18 @@ describe("choose → the existing guarded paths", () => {
   test("hygiene (3): a blocked task idle 14+ days leaves triage with a triage:expired row in agent_activity", async () => {
     const stale = turTask("blocked", "Which currency?")
     const fresh = turTask("blocked", "Which bank?")
-    turso.query("UPDATE tasks SET updated_at = datetime('now', '-15 days') WHERE id = ?").run(stale)
+    db.query("UPDATE tasks SET updated_at = datetime('now', '-15 days') WHERE id = ?").run(stale)
     await sync()
     expect(await itemOf(`task:${stale}`)).toBeUndefined()
     expect(await itemOf(`task:${fresh}`)).toBeDefined()
-    const rows = turso.query("SELECT agent_slug, target_kind, target_id, summary, meta FROM agent_activity WHERE action = 'triage:expired'").all() as Record<string, string>[]
+    const rows = db.query("SELECT agent_slug, target_kind, target_id, summary, meta FROM agent_activity WHERE action = 'triage:expired'").all() as Record<string, string>[]
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ agent_slug: "companion", target_kind: "task", target_id: stale })
     expect(rows[0]!.summary).toStartWith("Triage card dismissed after 15 days idle")
     expect(JSON.parse(String(rows[0]!.meta))).toMatchObject({ itemId: `task:${stale}`, idleDays: 15 })
     expect(harness.engine.expiredSince(Date.now() - 60_000).map((c) => c.itemId)).toContain(`task:${stale}`)
     await sync()
-    expect(turso.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'triage:expired'").get()).toEqual({ n: 1 })
+    expect(db.query("SELECT COUNT(*) AS n FROM agent_activity WHERE action = 'triage:expired'").get()).toEqual({ n: 1 })
   })
 
   test("a Body component whose diagnosis failed twice: requeue forces a new investigation", async () => {
@@ -590,7 +590,7 @@ describe("repo on every item (needs-you-by-repo, 2026-10-15)", () => {
     const marked = turTask("blocked", "Which hero?", { text: "[repo:tlstudio] Hero swap" })
     const p = chat.createProposal("Ship the export", "", "Jeremie asked", channelId, { noteId: "projects/dash" })
     const pr = turTask("completed", null, { pr: "https://github.com/jaubut/claude-companion-ios/pull/12" })
-    turso.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('shepherd', 'pr:needs-human', 'task', ?, ?)")
+    db.query("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, meta) VALUES ('shepherd', 'pr:needs-human', 'task', ?, ?)")
       .run(pr, JSON.stringify({ reason: "touches auth", url: "https://github.com/jaubut/claude-companion-ios/pull/12" }))
     for (let i = 0; i < 2; i++) {
       const r = invStore.insert({ componentId: "zettlab:svc:repo", host: "zettlab", state: "dead", trigger: "sweep", status: "running", runOn: "local", attempt: i + 1 }, Date.now() - 1000 + i)

@@ -4,7 +4,7 @@ import { type AssignRule, type DueChange, type Proposal, type ProposalKind, type
 import { type LoadResponse, LOAD_DAYS, buildLoad } from "./tasks-agent-load"
 import { ROW_COLUMNS, type RawTask, type RowRaw, guardedWrite, parseRowVersions, readTask, rowGuard, rowVersion, toRawTask, versionOf } from "./tasks-agent-row"
 import type { TasksAgentStore } from "./tasks-agent-store"
-import type { ExecFn, QueryFn, Row, SqlArg, Stmt, TxFn } from "./turso"
+import type { ExecFn, QueryFn, Row, SqlArg, Stmt, TxFn } from "./tls-sqld"
 
 // Tasks agent core (PRJ-CT4M WP5): DIGEST (what agents changed on Jeremie's
 // tasks since his last open, with Undo), PROPOSALS (deterministic rules in
@@ -350,7 +350,7 @@ export type Splitter = (task: { text: string; description: string | null; projec
 export interface TasksAgentDeps {
   query: QueryFn
   exec: ExecFn
-  /** All-or-nothing writes (tursoTx). */
+  /** All-or-nothing writes (sqldTx). */
   tx: TxFn
   store: TasksAgentStore
   /** Busy hours per day (null = calendar unavailable). */

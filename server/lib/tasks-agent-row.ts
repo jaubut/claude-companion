@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { normDate } from "./my-tasks"
-import type { ExecFn, Row, SqlArg } from "./turso"
+import type { ExecFn, Row, SqlArg } from "./tls-sqld"
 
 // One row version for every Tasks-agent write (PRJ-CT4M WP5). The agent only
 // ever acts on a task as it was when it decided (a proposal, a draft, a chat

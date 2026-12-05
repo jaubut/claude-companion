@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import type { Server, ServerWebSocket } from "bun"
 import { createCanvasStore, type CanvasNode } from "../lib/canvas"
-import type { Row } from "../lib/turso"
+import type { Row } from "../lib/tls-sqld"
 import { broadcast, clients, type WsData } from "../state"
 import { type SendResult, createCanvasRoute } from "./canvas"
 
@@ -163,7 +163,7 @@ describe("context edges (P6)", () => {
     expect(refused.status).toBe(409)
     expect(refused.json).toMatchObject({ ok: false, error: "pane_not_ready", reason: "busy", edge: { state: "failed", error: "pane_not_ready" } })
 
-    sendResult = new Error("turso down")
+    sendResult = new Error("sqld down")
     const thrown = await call("POST", `/api/canvas/edges/${e.id}/send`)
     expect(thrown.status).toBe(503)
     expect(store.edge(e.id)).toMatchObject({ state: "failed", error: "send_failed" })
@@ -217,7 +217,7 @@ describe("context edges (P6)", () => {
 
     const q = "?session=" + encodeURIComponent("claude:tty:/dev/ttys009")
     const list = await call("GET", "/api/canvas/linked-notes" + q)
-    expect(list.json.notes).toEqual([expect.objectContaining({ nodeId: "ln-spec", ref: "RES-LN01", refCode: "RES-LN01", title: "Spec", body: "body v1", source: "turso" })])
+    expect(list.json.notes).toEqual([expect.objectContaining({ nodeId: "ln-spec", ref: "RES-LN01", refCode: "RES-LN01", title: "Spec", body: "body v1", source: "notes" })])
 
     notes.query("UPDATE notes SET body = 'body v2' WHERE ref_code = 'RES-LN01'").run()
     expect((await call("GET", "/api/canvas/linked-notes/RES-LN01" + q)).json.note).toMatchObject({ body: "body v2" })

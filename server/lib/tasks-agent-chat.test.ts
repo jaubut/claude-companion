@@ -3,7 +3,7 @@ import { createTasksAgentRoute } from "../routes/tasks-agent"
 import type { TasksAgent } from "./tasks-agent"
 import { CONFIRM_OVER, createTasksChat, parsePlan, planPrompt, renderList, tasksHint } from "./tasks-agent-chat"
 import { type TaskRow, listMine, openMine } from "./my-tasks"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 import { testDb, txOver } from "./tasks-agent-testdb.test-util"
 
 const NOW = Date.parse("2026-10-06T15:00:00Z") // Tuesday 11:00 Toronto
@@ -194,7 +194,7 @@ describe("chat tool", () => {
   test("a chat move and its activity row commit together: a failing log insert rolls the move back", async () => {
     const t = testDb()
     const flaky: ExecFn = async (sql, args) => {
-      if (sql.startsWith("INSERT INTO agent_activity")) throw new Error("turso blip")
+      if (sql.startsWith("INSERT INTO agent_activity")) throw new Error("sqld blip")
       return t.exec(sql, args)
     }
     const turns: string[] = []

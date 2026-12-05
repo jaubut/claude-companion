@@ -1,7 +1,7 @@
 import { type DispatchTask, parseTs } from "./dispatch-tasks"
 import { roundVerdict } from "./pr-review-ledger"
 import { APPROVAL_TTL_MS, APPROVED_MERGE, NEEDS_HUMAN, approvalTime, parkPrefix, parsePrUrl } from "./triage-sources"
-import type { QueryFn, Row, SqlArg } from "./turso"
+import type { QueryFn, Row, SqlArg } from "./tls-sqld"
 
 // Pipeline stage of a notes DB agent task (brain-tab-queue-graph F1): the graph
 // Queue → Dispatch → Builder → Shepherd → Merged (+ Blocked, Failed, Cancelled),

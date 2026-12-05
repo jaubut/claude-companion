@@ -4,7 +4,7 @@ import { appendTurn } from "../lib/orchestrator-chat"
 import { hasLedgerApproval } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
-import type { ExecFn } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, type ExecFn } from "../lib/tls-sqld"
 import { REASON_MAX } from "./brain-pr-close"
 import { hasRecentUserMergeApproval } from "./brain-pr-merge"
 import { parked } from "./brain-pr-park"
@@ -16,7 +16,7 @@ import { orchEmit } from "./orchestrator"
 // check is made here from GitHub and the notes DB, never from the brain's word:
 //   open (409 not_open) · head `dispatch/*` (403 not_agent_branch) ·
 //   no client origin (403 client_origin), live shepherd park or hold (403 parked) ·
-//   notes DB (GCP tls-sqld) must answer (503 turso_unreachable) ·
+//   notes DB (GCP tls-sqld) must answer (503 tls_sqld_unreachable) ·
 //   no conflict with the base (409 conflict, before or from the update).
 // A failed update answers 502 update_failed, whatever the head does after.
 // `gh pr update-branch` without --rebase: a merge commit on the PR branch, never
@@ -77,8 +77,8 @@ export async function updateAgentPr(p: PrUpdateInput, deps: PrUpdateDeps = realD
     const ledgerApproved = await hasLedgerApproval(deps.exec, v.url, v.headRefOid)
     park = await parked(deps.exec, v, humanApproved || ledgerApproved)
   } catch (err) {
-    companionLog(`[brain] pr-update-branch: turso ${(err as Error)?.name ?? "error"}`)
-    return fail(503, "turso_unreachable")
+    companionLog(`[brain] pr-update-branch: tls-sqld ${(err as Error)?.name ?? "error"}`)
+    return fail(503, TLS_SQLD_UNREACHABLE)
   }
   if (park.clientOrigin) return fail(403, "client_origin")
   if (park.reasons.length) return fail(403, "parked", { reasons: park.reasons })

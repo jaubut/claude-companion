@@ -1,4 +1,4 @@
-import type { ExecFn, QueryFn, Row } from "./turso"
+import type { ExecFn, QueryFn, Row } from "./tls-sqld"
 
 // Jeremie's own tasks as a cascade: urgency section → project (the task's note)
 // → task → subtasks (PRJ-CT4M WP1). Notes DB `tasks` is the only store; the phone

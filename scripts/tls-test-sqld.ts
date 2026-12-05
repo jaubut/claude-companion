@@ -3,7 +3,8 @@
 // Used by `.github/workflows/ci.yml` when no external GCP `tls-test-sqld` secret is set.
 
 import { timingSafeEqual } from "node:crypto"
-import { schemaDb } from "../server/lib/turso-test-db.test-util"
+import { tlsSqldEnv } from "../server/lib/tls-sqld"
+import { schemaDb } from "../server/lib/tls-sqld-test-db.test-util"
 
 type SqlScalar = string | bigint | Buffer | number | null
 
@@ -81,9 +82,9 @@ function encodeValue(v: unknown): HranaValue {
   return { type: "text", value: String(v) }
 }
 
-const token = (process.env.TURSO_TEST_AUTH_TOKEN ?? "").trim()
+const token = (tlsSqldEnv("testToken") ?? "").trim()
 if (!token) {
-  console.error("TURSO_TEST_AUTH_TOKEN must be non-empty")
+  console.error("TLS_SQLD_TEST_AUTH_TOKEN (or the legacy TURSO_TEST_AUTH_TOKEN) must be non-empty")
   process.exit(1)
 }
 

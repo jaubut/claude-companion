@@ -1,7 +1,7 @@
 import { companionLog } from "../lib/log"
 import type { TasksAgent } from "../lib/tasks-agent"
 import type { TasksChat } from "../lib/tasks-agent-chat"
-import { TursoUnreachable } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 
 // Brain → Tasks agent tab (PRJ-CT4M WP5, contract docs/tasks-agent-api.md):
 //   GET  /api/tasks/agent                      → { generatedAt, today, tz, digest, proposals, load }
@@ -9,7 +9,7 @@ import { TursoUnreachable } from "../lib/turso"
 //   POST /api/tasks/agent/proposals/:id {action:"accept"|"dismiss", due?, subtasks?, parentVersion?, rowVersions?}
 //   POST /api/tasks/agent/chat/:planId {confirm} → apply / drop a held chat move
 // Device = `X-Companion-Device` (the digest baseline is per device). Every
-// write pushes `tasks_changed`. Notes DB (GCP tls-sqld) failures → 503 turso_unreachable.
+// write pushes `tasks_changed`. Notes DB (GCP tls-sqld) failures → 503 tls_sqld_unreachable.
 
 const PROPOSAL = /^\/api\/tasks\/agent\/proposals\/([^/]+)$/
 const CHAT = /^\/api\/tasks\/agent\/chat\/([A-Za-z0-9]{8,64})$/
@@ -22,9 +22,9 @@ export interface TasksAgentRouteDeps {
 }
 
 function fail(err: unknown): Response {
-  const what = err instanceof TursoUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
   companionLog(`[tasks-agent] ${what}`)
-  return Response.json({ error: "turso_unreachable" }, { status: 503 })
+  return Response.json({ error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }
 
 const err = (status: number, error: string) => Response.json({ error }, { status })

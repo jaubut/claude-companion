@@ -141,7 +141,7 @@ never re-announces. Blocked / PR transitions push (category `dispatch_task`,
 | `GET /api/orchestrator/pipeline` | `{items:[PipelineItem], generatedAt}` (epoch ms), see [Pipeline list](#pipeline-list) |
 | `POST /hooks/dispatch-event` `{taskId?}` | 202 `{ok:true, polled:bool}`; a nudge inside 2 s arms one trailing poll. Loopback peer (dispatch.sh → 127.0.0.1) needs no header; any other peer needs the bearer, else 403 |
 
-Errors: any notes DB (GCP `tls-sqld`) failure → 503 `{ok:false, error:"turso_unreachable"}`; never the SQL.
+Errors: any notes DB (GCP `tls-sqld`) failure → 503 `{ok:false, error:"tls_sqld_unreachable"}`; never the SQL.
 
 ## Pipeline list
 
@@ -170,7 +170,7 @@ There is no generic SQL route. Approve, cancel, requeue and unblock honour `Idem
 
 | route | body | 200 | errors |
 |---|---|---|---|
-| `POST /api/orchestrator/proposal/<id>/approve` | optional `{agent?, noteId?}` | `{ok, taskId, status:"queued"|"pending_approval", dispatchTaskId, approveUrl?, replay}` (`queued` for a tap on his own conversation's proposal) (replay=true when it was already filed: same id, no new row) | 404 `no such proposal` · 409 `not proposable (status X)` · 422 `no_project` (no brain pick, no `noteId`, unlinked channel) · 400 `unknown_agent` · 404 `no such note` · 503 `turso_unreachable` (the proposal stays `proposed` and can be retried) |
+| `POST /api/orchestrator/proposal/<id>/approve` | optional `{agent?, noteId?}` | `{ok, taskId, status:"queued"|"pending_approval", dispatchTaskId, approveUrl?, replay}` (`queued` for a tap on his own conversation's proposal) (replay=true when it was already filed: same id, no new row) | 404 `no such proposal` · 409 `not proposable (status X)` · 422 `no_project` (no brain pick, no `noteId`, unlinked channel) · 400 `unknown_agent` · 404 `no such note` · 503 `tls_sqld_unreachable` (the proposal stays `proposed` and can be retried) |
 | `POST /api/orchestrator/proposal/<id>/reject` | — | `{ok, taskId, status:"rejected"}` | 404 · 409. Never reaches the notes DB |
 | `POST /api/orchestrator/task/<id>/cancel` | — | local id: `{ok, taskId, status:"cancelled"}` (tmux kill, as before). Notes DB id: `{ok, taskId, status:"cancelled", task}`. Allowed from pending / queued / blocked / failed; sets `done=1` | 409 `{ok:false, error:"running_on_<owner>", owner, dispatchStatus:"running", task}` for a running task · 409 `{ok:false, error:"conflict", dispatchStatus, owner, task}` when not cancellable or another writer moved it first (`task` = the current, unchanged row) · 404 `no such task` · 503 |
 | `POST /api/orchestrator/task/<id>/requeue` | — | `{ok, task}` (`dispatchStatus:"queued"`, `done:false`) | from blocked / failed / cancelled / completed-not-done only; same 409 / 404 / 503 shapes. Local ids → 409 |

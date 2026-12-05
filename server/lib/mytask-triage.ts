@@ -1,7 +1,7 @@
 import { TASKS_TZ, type TaskRow, addDays, listMine, localDay, setDone, setDue } from "./my-tasks"
 import type { SourceItem, TriageOption } from "./triage"
 import type { ExecOutcome } from "./triage-engine"
-import type { ExecFn, QueryFn } from "./turso"
+import type { ExecFn, QueryFn } from "./tls-sqld"
 
 // Triage source `mytask` (PRJ-CT4M WP3): Jeremie's OVERDUE dated tasks, so the
 // pile is honest before the calendar sync starts. One card per task, or one card
@@ -96,7 +96,7 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
     }
   }
 
-  /** Fresh re-read of one card: null once nothing in it is overdue any more. Throws TursoUnreachable. */
+  /** Fresh re-read of one card: null once nothing in it is overdue any more. Throws TlsSqldUnreachable. */
   async function current(src: SourceItem): Promise<SourceItem | null> {
     if (src.ref.source !== "mytask") return null
     return (await build()).find((i) => i.refId === src.refId) ?? null

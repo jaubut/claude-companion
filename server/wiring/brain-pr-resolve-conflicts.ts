@@ -5,7 +5,7 @@ import { appendTurn } from "../lib/orchestrator-chat"
 import { hasLedgerApproval } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
-import type { ExecFn } from "../lib/turso"
+import { TLS_SQLD_UNREACHABLE, type ExecFn } from "../lib/tls-sqld"
 import type { DispatchTaskInput } from "../lib/worker-supervisor"
 import { REASON_MAX } from "./brain-pr-close"
 import { hasRecentUserMergeApproval } from "./brain-pr-merge"
@@ -19,7 +19,7 @@ import { orchEmit } from "./orchestrator"
 //   repo jaubut/* (403 not_own_repo) · open (409 not_open) · head `dispatch/*` (403 not_agent_branch) ·
 //   not a fork (403 cross_repository) · base plain ref characters (403 unsafe_base) ·
 //   no client origin (403 client_origin), no live park or hold (403 parked) ·
-//   notes DB (GCP tls-sqld) must answer (503 turso_unreachable) ·
+//   notes DB (GCP tls-sqld) must answer (503 tls_sqld_unreachable) ·
 //   mergeable CONFLICTING (409 not_conflicting when MERGEABLE; 409 mergeable_unknown when UNKNOWN after one retry).
 // The worker merges the base into the head locally and pushes the head branch; the new head has no
 // ledger review yet, so bin/pr-merge answers not_approved until the cascade reviews it again.
@@ -76,8 +76,8 @@ export async function resolveAgentPrConflicts(p: ResolveInput, deps: ResolveDeps
     const ledgerApproved = await hasLedgerApproval(deps.exec, v.url, v.headRefOid)
     park = await parked(deps.exec, v, humanApproved || ledgerApproved)
   } catch (err) {
-    companionLog(`[brain] pr-resolve-conflicts: turso ${(err as Error)?.name ?? "error"}`)
-    return fail(503, "turso_unreachable")
+    companionLog(`[brain] pr-resolve-conflicts: tls-sqld ${(err as Error)?.name ?? "error"}`)
+    return fail(503, TLS_SQLD_UNREACHABLE)
   }
   if (park.clientOrigin) return fail(403, "client_origin")
   if (park.reasons.length) return fail(403, "parked", { reasons: park.reasons })

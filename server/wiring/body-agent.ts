@@ -9,6 +9,7 @@ import { type BodyHost, type InvestigationRecord, hostFromId, localBodyHost, own
 import { DEFAULT_NOTE_ID } from "../lib/body-investigate-engine"
 import { type KnownPaths, knownPaths } from "../lib/body-investigator"
 import { approveUrl, resolveAgent } from "../lib/dispatch-tasks"
+import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 import { companionLog } from "../lib/log"
 import { createProposal, getTask, setTaskStatus } from "../lib/orchestrator-chat"
 import { ensureChannel } from "../lib/orchestrator-channels"
@@ -63,9 +64,9 @@ const starting = new Set<string>()
 const err = (status: number, error: string, extra: Record<string, unknown> = {}): Response =>
   Response.json({ ok: false, error, ...extra }, { status })
 
-const turso = (e: unknown): Response => {
-  companionLog(`[body-agent] turso: ${(e as Error)?.message ?? e}`)
-  return err(503, "turso_unreachable")
+const sqldDown = (e: unknown): Response => {
+  companionLog(`[body-agent] tls-sqld: ${(e as Error)?.message ?? e}`)
+  return err(503, TLS_SQLD_UNREACHABLE)
 }
 
 /** Open = the last run's notes DB row is still pending / queued / running / blocked. */
@@ -141,7 +142,7 @@ export async function startBodyAgent(componentId: string, instruction: string | 
     try {
       detail = await deps.detail(componentId, dispatch)
     } catch (e) {
-      return turso(e)
+      return sqldDown(e)
     }
     if (!detail) return err(404, "no such component")
     const state = detail.vitals?.state ?? "unknown"
@@ -152,7 +153,7 @@ export async function startBodyAgent(componentId: string, instruction: string | 
       const open = await openRun(componentId, dispatch)
       if (open) return open
     } catch (e) {
-      return turso(e)
+      return sqldDown(e)
     }
     const p = plan(detail, owner, instruction)
     const started = await file(componentId, p, dispatch)

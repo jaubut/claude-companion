@@ -124,10 +124,10 @@ describe("blocked task", () => {
 
   test("a write error → Jeremie's card, with what Opus tried", async () => {
     model = reply({ action: { kind: "answer", text: "CAD" } })
-    execOut = { kind: "error", status: 503, error: "turso_unreachable" }
+    execOut = { kind: "error", status: 503, error: "tls_sqld_unreachable" }
     const out = await work()(job(task()))
     expect(out.kind).toBe("prepared")
-    if (out.kind === "prepared") expect(out.phrase.context).toContain("Opus tried to answer but it did not go through: turso_unreachable")
+    if (out.kind === "prepared") expect(out.phrase.context).toContain("Opus tried to answer but it did not go through: tls_sqld_unreachable")
   })
 })
 
@@ -279,17 +279,17 @@ describe("honest outcome + loop guard", () => {
 
   test("a failed hand-back says so first, offers a retry, never 'Ask for changes'; the 2nd identical failure gives up; no 3rd try", async () => {
     ctx.sensitive = true
-    unparkErr = "turso_unreachable"
+    unparkErr = "tls_sqld_unreachable"
     model = reply({ action: { kind: "fix", instructions: "Protect paid" }, review: problems, summary: "Hand back for your 7 points" })
     const w = createResolverWork(guarded())
     const one = await w(job(pr("touches server/lib/auth.ts"), "elevated", "Fix on the PR branch: status overwrite"))
-    expect(one).toMatchObject({ kind: "prepared", outcome: "failed", summary: "Fix failed: hand-back failed: turso_unreachable" })
+    expect(one).toMatchObject({ kind: "prepared", outcome: "failed", summary: "Fix failed: hand-back failed: tls_sqld_unreachable" })
     if (one.kind !== "prepared") throw new Error("not prepared")
     expect(one.phrase.problem.startsWith("Fix failed: hand-back failed")).toBe(true)
     expect(one.phrase.options[0]).toMatchObject({ label: "Ask Opus to retry", action: { kind: "ask_opus", instruction: "Try the fix again on the PR branch: Protect paid" } })
     expect(one.phrase.options.some((o) => o.label === "Ask for changes")).toBe(false)
     const two = await w(job(pr("touches server/lib/auth.ts"), "elevated", "Try the fix again on the PR branch: Protect paid"))
-    expect(two).toMatchObject({ kind: "prepared", outcome: "failed", summary: "Opus tried twice: hand-back failed: turso_unreachable" })
+    expect(two).toMatchObject({ kind: "prepared", outcome: "failed", summary: "Opus tried twice: hand-back failed: tls_sqld_unreachable" })
     if (two.kind === "prepared") {
       expect(two.phrase.options[0]!.action).toEqual({ kind: "open_url", url: "https://github.com/jaubut/tls-review/pull/9" })
       expect(two.phrase.options.some((o) => o.action.kind === "ask_opus")).toBe(false)
@@ -297,7 +297,7 @@ describe("honest outcome + loop guard", () => {
     calls = []
     const three = await w(job(pr("touches server/lib/auth.ts"), "elevated", "Fix on the PR branch: status overwrite"))
     expect(calls.some((c) => c.startsWith("unpark:"))).toBe(false)
-    expect(three).toMatchObject({ outcome: "failed", summary: "Opus tried twice: hand-back failed: turso_unreachable" })
+    expect(three).toMatchObject({ outcome: "failed", summary: "Opus tried twice: hand-back failed: tls_sqld_unreachable" })
     // Jeremie's own "retry" lifts the guard.
     await w(job(pr("touches server/lib/auth.ts"), "elevated", "retry"))
     expect(calls.some((c) => c.startsWith("unpark:"))).toBe(true)

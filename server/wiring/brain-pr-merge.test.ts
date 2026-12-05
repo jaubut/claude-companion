@@ -7,7 +7,7 @@ import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
 import { passGate, writeStubTools } from "../lib/merge-gate.test-util"
 import { approvalRow } from "../lib/triage-pr"
 import type { GhFn, GhResult } from "../lib/triage-pr"
-import type { ExecFn, Row } from "../lib/turso"
+import type { ExecFn, Row } from "../lib/tls-sqld"
 
 // bin/pr-merge gate (wiring/brain-pr-merge.ts): every refusal and the merge,
 // gh faked at the process boundary, notes DB a real sqlite with the prod columns.
@@ -45,7 +45,7 @@ function green(over: Record<string, unknown> = {}): Record<string, unknown> {
   }
 }
 
-function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: boolean; tursoDown?: boolean; review?: boolean } = {}) {
+function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: boolean; dbDown?: boolean; review?: boolean } = {}) {
   const db = new Database(":memory:")
   db.exec(`
     CREATE TABLE tasks (id TEXT PRIMARY KEY, origin TEXT, done INTEGER DEFAULT 0, dispatch_status TEXT, dispatch_pr_url TEXT);
@@ -54,7 +54,7 @@ function world(pr: Record<string, unknown>, seed = TASK, opts: { mergeSticks?: b
   `)
   if (opts.review !== false) db.exec(LEDGER_APPROVE)
   const exec: ExecFn = async (sql, args) => {
-    if (opts.tursoDown) throw new Error("down")
+    if (opts.dbDown) throw new Error("down")
     return /^\s*SELECT/i.test(sql)
       ? { rows: db.query(sql).all(...args) as Row[], affected: 0 }
       : { rows: [], affected: db.query(sql).run(...args).changes }
@@ -230,10 +230,10 @@ describe("bin/pr-merge gate: refusals", () => {
     expect((await mergeAgentPr(input, world(green(), `${TASK}\n${rows}`).deps)).status).toBe(200)
   })
 
-  test("503 turso_unreachable never merges", async () => {
-    const w = world(green(), TASK, { tursoDown: true })
+  test("503 tls_sqld_unreachable never merges", async () => {
+    const w = world(green(), TASK, { dbDown: true })
     const out = await mergeAgentPr(input, w.deps)
-    expect([out.status, out.body.error]).toEqual([503, "turso_unreachable"])
+    expect([out.status, out.body.error]).toEqual([503, "tls_sqld_unreachable"])
     expect(merges(w.calls)).toHaveLength(0)
   })
 })

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite"
 import type { Activity } from "./activity"
 import type { Session } from "./sessions"
-import type { QueryFn } from "./turso"
+import type { QueryFn } from "./tls-sqld"
 
 // Canvas graph store (PRJ-FL49 P5): the Mac board's nodes and edges live on the
 // server (companion.db `canvas_nodes` / `canvas_edges`) so every client renders
@@ -451,7 +451,7 @@ export interface ReferencedNote {
   refCode: string
   title: string
   body: string
-  source: "turso" | "canvas"
+  source: "notes" | "canvas"
   updatedAt: string | number
   truncated: boolean
   /** note gone (or deleted since the link was made). */
@@ -474,10 +474,10 @@ export async function readReferences(nodes: CanvasNode[], query: QueryFn): Promi
       return { nodeId: n.id, ref: referenceRef(n), refCode: "", title: str(n.data.title), body: clip(text, BODY_MAX), source: "canvas", updatedAt: n.updatedAt, truncated: text.length > BODY_MAX }
     }
     const row = rows.find((r) => r.id === n.ref || r.ref_code === n.ref)
-    if (!row) return { nodeId: n.id, ref: n.ref, refCode: "", title: str(n.data.title), body: "", source: "turso", updatedAt: "", truncated: false, missing: true }
+    if (!row) return { nodeId: n.id, ref: n.ref, refCode: "", title: str(n.data.title), body: "", source: "notes", updatedAt: "", truncated: false, missing: true }
     const body = typeof row.body === "string" ? row.body : ""
     return {
-      nodeId: n.id, ref: n.ref, refCode: str(row.ref_code), title: str(row.title), body: clip(body, BODY_MAX), source: "turso",
+      nodeId: n.id, ref: n.ref, refCode: str(row.ref_code), title: str(row.title), body: clip(body, BODY_MAX), source: "notes",
       updatedAt: str(row.updated_at), truncated: body.length > BODY_MAX,
     }
   })

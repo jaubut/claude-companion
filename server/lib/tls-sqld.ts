@@ -2,13 +2,13 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { readFileSync } from "node:fs"
 
-// Minimal notes DB client (tls-sqld on GCP, libSQL Hrana-over-HTTP; the module keeps its legacy turso name): read-only proxy routes, plus
-// the guarded dispatch-task writes (tursoExec, orchestrator-one-queue P2).
+// Minimal notes DB client (tls-sqld on GCP, libSQL Hrana-over-HTTP): read-only proxy routes, plus
+// the guarded dispatch-task writes (sqldExec, orchestrator-one-queue P2).
 // The phone never holds the notes DB token; the server does. Token source is
-// TURSO_AUTH_TOKEN from the shell env, ~/.claude-companion/.env (loaded by
+// TLS_SQLD_AUTH_TOKEN from the shell env, ~/.claude-companion/.env (loaded by
 // cli.ts), or the agent env files ~/.config/tls-agent/{env,secrets.env}. Never log it, and
 // never put SQL or the token into an error message — callers surface
-// `TursoUnreachable` as a generic 503.
+// `TlsSqldUnreachable` as a generic 503.
 
 export type SqlArg = string | number | null
 export type Row = Record<string, string | number | null>
@@ -19,46 +19,80 @@ export interface Stmt { sql: string; args: SqlArg[] }
 /** Statements run in ONE transaction: all commit or none (any failure rolls back and throws). */
 export type TxFn = (stmts: Stmt[]) => Promise<{ rows: Row[]; affected: number }[]>
 
-export class TursoUnreachable extends Error {
+/** The 503 wire code for a notes DB outage. Shipped iOS builds pin the legacy "turso_unreachable"
+ *  until the dual-read build is the floor; nothing server-side may branch on either literal. */
+export const TLS_SQLD_UNREACHABLE = "tls_sqld_unreachable"
+
+export class TlsSqldUnreachable extends Error {
   constructor(reason: string) {
-    super(`turso unreachable: ${reason}`)
-    this.name = "TursoUnreachable"
+    super(`tls-sqld unreachable: ${reason}`)
+    this.name = "TlsSqldUnreachable"
   }
 }
 
 const DEFAULT_URL = "https://tls-sqld-1016439101738.northamerica-northeast1.run.app"
 const TIMEOUT_MS = 8000
 
-let agentToken: string | undefined
-let agentEnvRead = false
+// De-Turso shim (2026-12): every notes-DB env var is read under its TLS_SQLD_* name first, with the
+// legacy TURSO_* name as fallback so un-flipped hosts keep working. The legacy names live ONLY here
+// and in the agent-file regex arm below.
+const ENV_NAMES = {
+  url: ["TLS_SQLD_DATABASE_URL", "TURSO_DATABASE_URL"],
+  token: ["TLS_SQLD_AUTH_TOKEN", "TURSO_AUTH_TOKEN"],
+  testUrl: ["TLS_SQLD_TEST_URL", "TURSO_TEST_URL"],
+  testToken: ["TLS_SQLD_TEST_AUTH_TOKEN", "TURSO_TEST_AUTH_TOKEN"],
+  testRequired: ["TLS_SQLD_TEST_REQUIRED", "TURSO_TEST_REQUIRED"],
+} as const
+export type SqldEnvKind = keyof typeof ENV_NAMES
 
-// Only TURSO_AUTH_TOKEN is read from the agent env file — never the whole
-// file into process.env, which every spawned tmux/inject child would inherit.
-function readAgentToken(): string | undefined {
-  if (agentEnvRead) return agentToken
-  agentEnvRead = true
-  // Zettlab keeps the token in secrets.env (the vault store); the Mac in env.
-  for (const file of ["env", "secrets.env"]) {
-    try {
-      const raw = readFileSync(join(homedir(), ".config", "tls-agent", file), "utf8")
-      for (const line of raw.split("\n")) {
-        const m = /^\s*(?:export\s+)?TURSO_AUTH_TOKEN\s*=\s*([^#]*?)\s*(?:#.*)?$/.exec(line)
-        if (!m) continue
-        const v = m[1]!.trim().replace(/^["']|["']$/g, "")
-        if (v) agentToken = v
-      }
-    } catch { /* file absent on this host */ }
-    if (agentToken) break
-  }
-  return agentToken
+/** Env read with the legacy fallback: the TLS_SQLD_* name wins, the TURSO_* name keeps working. */
+export function tlsSqldEnv(kind: SqldEnvKind): string | undefined {
+  const [next, legacy] = ENV_NAMES[kind]
+  return process.env[next] || process.env[legacy] || undefined
 }
 
+let agentTokens: { tlsSqld?: string; turso?: string } | undefined
+let agentEnvRead = false
+
+// Only the notes DB token is read from the agent env files — never the whole
+// file into process.env, which every spawned tmux/inject child would inherit.
+// Both names are collected from both files (env first, then secrets.env, within
+// each name) so the new name wins regardless of line order or file.
+function readAgentTokens(): { tlsSqld?: string; turso?: string } {
+  if (agentEnvRead) return agentTokens ?? {}
+  agentEnvRead = true
+  const found: { tlsSqld?: string; turso?: string } = {}
+  // Zettlab keeps the token in secrets.env (the vault store); the Mac in env.
+  // process.env.HOME first: os.homedir() ignores a runtime HOME override (Bun), which the tests rely on.
+  const home = process.env.HOME || homedir()
+  for (const file of ["env", "secrets.env"]) {
+    try {
+      const raw = readFileSync(join(home, ".config", "tls-agent", file), "utf8")
+      for (const line of raw.split("\n")) {
+        const m = /^\s*(?:export\s+)?(TLS_SQLD_AUTH_TOKEN|TURSO_AUTH_TOKEN)\s*=\s*([^#]*?)\s*(?:#.*)?$/.exec(line)
+        if (!m) continue
+        const v = m[2]!.trim().replace(/^["']|["']$/g, "")
+        if (!v) continue
+        if (m[1] === "TLS_SQLD_AUTH_TOKEN") found.tlsSqld ??= v
+        else found.turso ??= v
+      }
+    } catch { /* file absent on this host */ }
+  }
+  agentTokens = found
+  return found
+}
+
+// New-name-anywhere beats old-name-anywhere: a stale legacy systemd export must not defeat a fresh
+// TLS_SQLD_* token in the agent file — the 401 re-read would otherwise return the stale env token,
+// find nothing fresher, and hard-fail.
 function token(): string | undefined {
-  return process.env.TURSO_AUTH_TOKEN || readAgentToken()
+  const [next, legacy] = ENV_NAMES.token
+  const file = readAgentTokens()
+  return process.env[next] || file.tlsSqld || process.env[legacy] || file.turso || undefined
 }
 
 function baseUrl(): string {
-  const raw = process.env.TURSO_DATABASE_URL || DEFAULT_URL
+  const raw = tlsSqldEnv("url") || DEFAULT_URL
   return raw.replace(/^libsql:\/\//, "https://").replace(/\/+$/, "")
 }
 
@@ -86,7 +120,7 @@ interface ExecResult {
 function parseResult(body: unknown): ExecResult {
   const results = (body as { results?: unknown[] })?.results
   const first = results?.[0] as { type?: string; response?: { result?: ExecResult } } | undefined
-  if (first?.type !== "ok" || !first.response?.result) throw new TursoUnreachable("query failed")
+  if (first?.type !== "ok" || !first.response?.result) throw new TlsSqldUnreachable("query failed")
   return first.response.result
 }
 
@@ -99,18 +133,18 @@ async function post(auth: string, request: unknown): Promise<Response> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch {
-    throw new TursoUnreachable("network")
+    throw new TlsSqldUnreachable("network")
   }
 }
 
 /** One pipeline request (execute or batch) → the parsed body. */
 async function send(request: unknown): Promise<unknown> {
   let auth = token()
-  if (!auth) throw new TursoUnreachable("no token configured")
+  if (!auth) throw new TlsSqldUnreachable("no token configured")
   let res = await post(auth, request)
   if (res.status === 401) {
-    // Token rotated under us: drop the cached agent token and re-read it once.
-    agentToken = undefined
+    // Token rotated under us: drop the cached agent tokens and re-read them once.
+    agentTokens = undefined
     agentEnvRead = false
     const fresh = token()
     if (fresh && fresh !== auth) {
@@ -118,11 +152,11 @@ async function send(request: unknown): Promise<unknown> {
       res = await post(auth, request)
     }
   }
-  if (!res.ok) throw new TursoUnreachable(`http ${res.status}`)
+  if (!res.ok) throw new TlsSqldUnreachable(`http ${res.status}`)
   try {
     return await res.json()
   } catch {
-    throw new TursoUnreachable("bad response")
+    throw new TlsSqldUnreachable("bad response")
   }
 }
 
@@ -154,14 +188,14 @@ async function transaction(stmts: Stmt[]): Promise<{ rows: Row[]; affected: numb
   const r = first?.type === "ok" ? first.response?.result : undefined
   const results = r?.step_results ?? []
   // Committed only if every statement and the COMMIT itself returned a result.
-  if (!r || results.length < n + 2 || results.slice(0, n + 2).some((x) => !x)) throw new TursoUnreachable("transaction failed")
+  if (!r || results.length < n + 2 || results.slice(0, n + 2).some((x) => !x)) throw new TlsSqldUnreachable("transaction failed")
   return results.slice(1, n + 1).map((x) => toRows(x!))
 }
 
-export const tursoQuery: QueryFn = async (sql, args) => (await execute(sql, args)).rows
+export const sqldQuery: QueryFn = async (sql, args) => (await execute(sql, args)).rows
 
 /** Writes only through the named functions in lib/dispatch-tasks.ts — never a generic SQL route. */
-export const tursoExec: ExecFn = execute
+export const sqldExec: ExecFn = execute
 
 /** All-or-nothing writes (tasks agent: the activity row and its mutation commit together). */
-export const tursoTx: TxFn = transaction
+export const sqldTx: TxFn = transaction

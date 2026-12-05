@@ -7,7 +7,7 @@ import {
 } from "./triage"
 import { type RepoCard, buildRepoCards } from "./triage-repos"
 import type { TriageStore } from "./triage-store"
-import { TursoUnreachable } from "./turso"
+import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "./tls-sqld"
 
 // The triage loop over injected seams (wiring/triage.ts is the live instance).
 //   refresh  collect → cached phrase for (id, version) or the fallback now +
@@ -46,7 +46,7 @@ export interface TriageEngineDeps {
   phrase: (src: SourceItem) => Promise<string | null>
   /** Optional pre-classifier (Jev); null = heuristics. */
   severity?: (src: SourceItem, phrase: Phrase) => Promise<Severity | null>
-  /** Re-read one source now; null = it no longer needs Jeremie. May throw TursoUnreachable. */
+  /** Re-read one source now; null = it no longer needs Jeremie. May throw TlsSqldUnreachable. */
   current: (src: SourceItem) => Promise<SourceItem | null>
   /** `by` names the actor in turns ("triage" when absent: Jeremie's tap). */
   execute: (src: SourceItem, option: TriageOption, text: string | null, by?: string, signal?: AbortSignal) => Promise<ExecOutcome>
@@ -294,7 +294,7 @@ export function createTriageEngine(deps: TriageEngineDeps) {
   /**
    * The one action core (a card's choose and the repo runner): re-read the source now, refuse when its
    * version is not the one the caller saw (stale), else run the option through the executor. Throws
-   * when a source is unreachable (TursoUnreachable, gh down).
+   * when a source is unreachable (TlsSqldUnreachable, gh down).
    */
   async function actOn(id: string, option: TriageOption, text: string | null, expectVersion: string | null, by?: string, signal?: AbortSignal): Promise<ExecOutcome> {
     const src = sources.get(id)
@@ -328,7 +328,7 @@ export function createTriageEngine(deps: TriageEngineDeps) {
 
   function unavailable(err: unknown): ChooseResult {
     const name = (err as Error)?.name
-    const what = err instanceof TursoUnreachable ? "turso_unreachable" : name === "GhUnreachable" ? "gh_unreachable"
+    const what = err instanceof TlsSqldUnreachable ? TLS_SQLD_UNREACHABLE : name === "GhUnreachable" ? "gh_unreachable"
       : name === "DashboardUnreachable" || name === "DashboardKeyMissing" ? "dashboard_unreachable" : "unavailable"
     log(`[triage] choose failed: ${(err as Error)?.message ?? err}`)
     return fail(503, what)

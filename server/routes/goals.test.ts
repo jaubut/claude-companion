@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test"
-import { type QueryFn, type Row, type SqlArg, TursoUnreachable } from "../lib/turso"
+import { type QueryFn, type Row, type SqlArg, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { CACHE_TTL_MS, type GoalsResponse, PROJECT_CAP, createGoalsHandler, extractStatusParagraph, isoDate } from "./goals"
 
 // Handler tests with an injected query function — no network, no token. The
@@ -102,18 +102,18 @@ describe("GET /api/goals", () => {
     expect(calls).toHaveLength(6)
   })
 
-  test("Notes DB failure → 503 turso_unreachable, no SQL, no stack; failure is not cached", async () => {
+  test("Notes DB failure → 503 tls_sqld_unreachable, no SQL, no stack; failure is not cached", async () => {
     let fail = true
     const ok = fakeDb([note(1)], [])
     const query: QueryFn = async (sql, args) => {
-      if (fail) throw new TursoUnreachable("network")
+      if (fail) throw new TlsSqldUnreachable("network")
       return ok.query(sql, args)
     }
     const h = createGoalsHandler({ query })
     const res = await get(h)
     expect(res?.status).toBe(503)
     const text = await res!.text()
-    expect(JSON.parse(text)).toEqual({ error: "turso_unreachable" })
+    expect(JSON.parse(text)).toEqual({ error: "tls_sqld_unreachable" })
     expect(text).not.toMatch(/SELECT|at |stack/i)
     fail = false
     expect((await get(h))?.status).toBe(200)
@@ -123,7 +123,7 @@ describe("GET /api/goals", () => {
     const query: QueryFn = async () => { throw new Error("SELECT * FROM notes blew up") }
     const res = await get(createGoalsHandler({ query }))
     expect(res?.status).toBe(503)
-    expect(await res!.json()).toEqual({ error: "turso_unreachable" })
+    expect(await res!.json()).toEqual({ error: "tls_sqld_unreachable" })
   })
 
   test("other paths and methods → null", async () => {

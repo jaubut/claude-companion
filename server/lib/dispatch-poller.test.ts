@@ -4,8 +4,8 @@ import { type Mirror, type Seen, buildDispatchDigest, createDispatchWiring } fro
 import { type DispatchTask, phaseOf, seenKey } from "./dispatch-tasks"
 import type { Channel } from "./orchestrator-channels"
 import type { Turn } from "./orchestrator-chat"
-import type { QueryFn, Row } from "./turso"
-import { TursoUnreachable } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
+import { TlsSqldUnreachable } from "./tls-sqld"
 
 // Poller policy against a fake notes DB (QueryFn seam) and an in-memory cursor
 // with the production key/phase functions: diff per value, silent seed,
@@ -21,7 +21,7 @@ let store: Map<string, Seen & { at: number }>
 let turns: Turn[]
 
 const fakeQuery: QueryFn = async (sql) => {
-  if (failing) throw new TursoUnreachable("network")
+  if (failing) throw new TlsSqldUnreachable("network")
   if (sql.includes("pragma_table_info")) return columns.map((name) => ({ name }))
   // Like notes DB: an optional column comes back only when the SELECT names it.
   if (sql.includes("FROM tasks t")) {

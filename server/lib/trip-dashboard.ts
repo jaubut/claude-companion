@@ -1,7 +1,7 @@
 import { DashboardKeyMissing, DashboardUnreachable, dashboardJson, dashboardValue, encodeIdPath } from "./dashboard-client"
 import { type ClientInfo, HISTORY_MIN_CONF } from "./trip-classify"
 import { type Trip, normalizeTrip } from "./trip-model"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // Travel log ↔ tls-dashboard-v2. Writes and phone-facing reads go through the
 // dashboard API with the server-held key (lib/dashboard-client.ts). The

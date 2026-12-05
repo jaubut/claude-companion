@@ -16,7 +16,7 @@ import { type GhFn, type PrReadiness, closePr, holdReason, mergePr, prReadiness,
 import { type ApprovedPr, type BodyLookup, NEEDS_HUMAN, bodySources, latestProposals, prApprovals, prGone, prSources, proposalSource, queryPrRows, taskSource, taskSources } from "../lib/triage-sources"
 import { type TriageStore, createTriageStore } from "../lib/triage-store"
 import { type MyTaskTriage, createMyTaskTriage } from "../lib/mytask-triage"
-import { tursoExec, tursoQuery } from "../lib/turso"
+import { sqldExec, sqldQuery } from "../lib/tls-sqld"
 import { type RepoEntry, repoEntriesSafe, repoNameFor } from "../lib/live-repo"
 import { HOST_INFO, broadcast as wsBroadcast } from "../state"
 import { bodySnapshot } from "./body"
@@ -135,7 +135,7 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
   const body = opts.body ?? bodySnapshot
   const now = opts.now ?? Date.now
   const mytasks = opts.mytasks !== undefined ? opts.mytasks
-    : ownsTrips() && process.env.NODE_ENV !== "test" ? createMyTaskTriage({ query: tursoQuery, exec: tursoExec, log: companionLog, onWrite: () => wsBroadcast({ type: "tasks_changed", why: "triage" }) }) : null
+    : ownsTrips() && process.env.NODE_ENV !== "test" ? createMyTaskTriage({ query: sqldQuery, exec: sqldExec, log: companionLog, onWrite: () => wsBroadcast({ type: "tasks_changed", why: "triage" }) }) : null
   const outbound = opts.outbound !== undefined ? opts.outbound
     : { store: opts.db ? createOutboundStore(opts.db) : outboundStore(), sender: gmailSender }
   let prCache: { at: number; items: SourceItem[] } | null = null

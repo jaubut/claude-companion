@@ -39,7 +39,7 @@ import {
 } from "./a2ui-pr-state"
 import { headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { type GhFn, realGh } from "./triage-pr"
-import type { ExecFn } from "./turso"
+import type { ExecFn } from "./tls-sqld"
 import type { DeployResult } from "../wiring/auto-deploy"
 import type { closeDeadPr } from "../wiring/brain-pr-close"
 import type { mergeAgentPr } from "../wiring/brain-pr-merge"

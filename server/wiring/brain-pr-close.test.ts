@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { GhFn, GhResult } from "../lib/triage-pr"
-import { type ExecFn, type Row, TursoUnreachable } from "../lib/turso"
+import { type ExecFn, type Row, TlsSqldUnreachable } from "../lib/tls-sqld"
 
 // bin/pr-close gate (wiring/brain-pr-close.ts): every refusal and the close,
 // gh faked at the process boundary, notes DB a real sqlite with the prod columns.
@@ -196,9 +196,9 @@ describe("bin/pr-close gate", () => {
     expect(staleUrlOut.body.error).toBe("pr_metadata_stale")
     expect(closes(staleWorld.calls)).toHaveLength(0)
 
-    // 3. Turso hiccup is non-fatal when humanApproved === true
-    const tursoDownWorld = world(open({ headRefName: "dispatch/abcd1234", mergeable: "MERGEABLE", title: "feat: resilient close" }))
-    const tursoDownOut = await closeDeadPr(
+    // 3. A notes DB hiccup is non-fatal when humanApproved === true
+    const dbDownWorld = world(open({ headRefName: "dispatch/abcd1234", mergeable: "MERGEABLE", title: "feat: resilient close" }))
+    const dbDownOut = await closeDeadPr(
       {
         repo: "o/r",
         pr: 7,
@@ -208,16 +208,16 @@ describe("bin/pr-close gate", () => {
         expectedUrl: URL,
       },
       {
-        ...tursoDownWorld.deps,
+        ...dbDownWorld.deps,
         exec: async () => {
-          throw new TursoUnreachable("sqld timeout")
+          throw new TlsSqldUnreachable("sqld timeout")
         },
       },
     )
-    expect(tursoDownOut.status).toBe(200)
-    expect(tursoDownOut.body.closed).toBe(true)
-    expect(closes(tursoDownWorld.calls)).toHaveLength(1)
-    expect(tursoDownWorld.events).toEqual(["Closed o/r#7 via PR Gate card"])
+    expect(dbDownOut.status).toBe(200)
+    expect(dbDownOut.body.closed).toBe(true)
+    expect(closes(dbDownWorld.calls)).toHaveLength(1)
+    expect(dbDownWorld.events).toEqual(["Closed o/r#7 via PR Gate card"])
   })
 
   const human = { repo: "o/r", pr: 7, reason: "Closed via A2UI PR Gate card", humanApproved: true }

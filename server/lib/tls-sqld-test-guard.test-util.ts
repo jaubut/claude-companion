@@ -1,11 +1,11 @@
 // Test-only: the one definition of what a test may connect to. The tls-test host is public by design,
-// like production's URL in turso.ts; the allowlist means a wrong URL refuses whatever it is. Refusals
+// like production's URL in tls-sqld.ts; the allowlist means a wrong URL refuses whatever it is. Refusals
 // never repeat their input, because a libsql URL can carry `?authToken=`.
 
 export const TEST_HOST = "tls-sqld-test-1016439101738.northamerica-northeast1.run.app"
-const REFUSED = `refused: the only Turso database tests may use is ${TEST_HOST}`
+const REFUSED = `refused: the only tls-sqld database tests may use is ${TEST_HOST}`
 
-/** The tls-test URL in the form turso.ts wants, or a throw. Scripts writing to tls-test go through this too. */
+/** The tls-test URL in the form tls-sqld.ts wants, or a throw. Scripts writing to tls-test go through this too. */
 export function testDbUrl(raw: string | undefined): string {
   let u: URL
   try { u = new URL(raw ?? "") } catch { throw new Error(REFUSED) }

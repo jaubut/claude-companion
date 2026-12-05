@@ -3,7 +3,7 @@ import { validateAlert } from "../lib/body-alert"
 import { type TokensSnapshot, parseRange } from "../lib/body-tokens"
 import { type InvestigationRecord, investigationDto } from "../lib/body-investigate"
 import { companionLog } from "../lib/log"
-import { type QueryFn, TursoUnreachable, tursoQuery } from "../lib/turso"
+import { type QueryFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldQuery } from "../lib/tls-sqld"
 import { type BodyAlertSink, bodyAlertSink, bodySnapshot, tokensSnapshot } from "../wiring/body"
 import { parseInvestigateBody } from "../lib/body-investigator"
 import { type CompactionStats, localDayStart } from "../lib/auto-compact-stats"
@@ -22,7 +22,7 @@ import { type BodyInvestigator, HOP_HEADER, bodyInvestigator } from "../wiring/b
 //                                     (+ a problem state triggers an auto-investigation)
 //   POST /api/body/investigate        {component_id,…} investigate on this host / {report} from a peer
 //   POST /api/body/component/:id/agent  "Get an agent on it": files a pending agent task tagged for the owning host
-// Notes DB (GCP tls-sqld) failures map to 503 `{ok:false, error:"turso_unreachable"}`; never the SQL.
+// Notes DB (GCP tls-sqld) failures map to 503 `{ok:false, error:TLS_SQLD_UNREACHABLE}`; never the SQL.
 
 export interface BodyRouteDeps {
   query?: QueryFn
@@ -42,13 +42,13 @@ const COMPONENT_PREFIX = "/api/body/component/"
 const AGENT_SUFFIX = "/agent"
 
 function unreachable(err: unknown): Response {
-  const what = err instanceof TursoUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
   console.error(`[body] ${what}`)
-  return Response.json({ ok: false, error: "turso_unreachable" }, { status: 503 })
+  return Response.json({ ok: false, error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }
 
 export function createBodyHandler(deps: BodyRouteDeps = {}) {
-  const query = deps.query ?? tursoQuery
+  const query = deps.query ?? sqldQuery
   const snapshot = deps.snapshot ?? bodySnapshot
   const tokens = deps.tokens ?? tokensSnapshot
   const compactions = deps.compactions ?? compactionStatsSince

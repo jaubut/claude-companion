@@ -1,7 +1,7 @@
 import type { ClassifyInput, ClassifyResult } from "./trip-classify"
 import { readBackfill, readHumanSince } from "./trip-dashboard"
 import { type TripService, rowInput } from "./trip-service"
-import type { QueryFn } from "./turso"
+import type { QueryFn } from "./tls-sqld"
 
 // Background auto-file (trips-auto-quarterly). Every closed, located trip ends
 // up business or personal with no confidence gate; Jeremie approves per

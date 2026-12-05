@@ -5,7 +5,7 @@ import { REPO_YES_INSTRUCTION } from "../lib/resolver"
 import type { SourceItem, TriageOption } from "../lib/triage"
 import { type ExecOutcome, createTriageEngine } from "../lib/triage-engine"
 import { type TriageStore, createTriageStore } from "../lib/triage-store"
-import { TursoUnreachable } from "../lib/turso"
+import { TlsSqldUnreachable } from "../lib/tls-sqld"
 import type { DispatchTask } from "../lib/dispatch-tasks"
 import { actionTurn } from "./triage"
 import { type RepoRunnerDeps, createRepoRunner, sweepInterruptedRuns } from "./triage-repos"
@@ -72,13 +72,13 @@ function setup(over: Partial<RepoRunnerDeps> = {}) {
   const runner = createRepoRunner({
     engine, store,
     unparkPr: async (src) => {
-      if (unparkFails) throw new TursoUnreachable("turso 503")
+      if (unparkFails) throw new TlsSqldUnreachable("sqld 503")
       unparked.push(`${src.source}:${src.refId}`)
       return "done"
     },
     revise: async (src, title, prompt) => { revised.push({ id: `${src.source}:${src.refId}`, title, prompt }); return "p-new" },
     rework: async (prompt) => { reworkPrompts.push(prompt); return reworkOut },
-    probe: async () => { if (probeFails) throw new TursoUnreachable("down") },
+    probe: async () => { if (probeFails) throw new TlsSqldUnreachable("down") },
     turn: (text) => { turns.push(text) },
     now: () => clock,
     ...over,
@@ -151,7 +151,7 @@ describe("Yes", () => {
     await runner.submit({ repo: "dash", decision: "yes", version: card.version, members: snapshot(card), idemKey: "k4" })
     await runner.idle()
     const run = store.repoRun("dash", "k4")!
-    expect(run.summary).toBe("1 with Opus · 2 failed (live cap, turso_unreachable)")
+    expect(run.summary).toBe("1 with Opus · 2 failed (live cap, tls_sqld_unreachable)")
     const next = engine.repos().find((c) => c.repo === "dash")!
     expect(next.members.map((m) => m.id)).toContain("proposal:p")
     expect(next.version).not.toBe(card.version)
@@ -175,7 +175,7 @@ describe("Yes", () => {
     expect((await runner.submit({ repo: "nope", decision: "yes", version: "x", members: [{ id: "task:a", version: "v1" }], idemKey: "k7" })).status).toBe(404)
     probeFails = true
     const down = await runner.submit({ repo: "dash", decision: "yes", version: card.version, members: snapshot(card), idemKey: "k8" })
-    expect(down).toMatchObject({ status: 503, body: { error: "turso_unreachable" } })
+    expect(down).toMatchObject({ status: 503, body: { error: "tls_sqld_unreachable" } })
     expect(store.repoRun("dash", "k8")).toBeNull()
     expect(store.repoRun("dash", "k6")).toBeNull()
   })

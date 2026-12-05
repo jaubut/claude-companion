@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { schemaDb, schemaGaps } from "./turso-test-db.test-util"
-import { TEST_HOST, guardFetch, testDbUrl } from "./turso-test-guard.test-util"
-import { tursoExec } from "./turso"
+import { schemaDb, schemaGaps, testDbConfigured } from "./tls-sqld-test-db.test-util"
+import { TEST_HOST, guardFetch, testDbUrl } from "./tls-sqld-test-guard.test-util"
+import { sqldExec } from "./tls-sqld"
 
 // The wall in front of production: the allowlist, the fetch wrap, and the bunfig preload that installs both.
-// No case here opens a socket to Turso: the fake URLs stop at the guard, the spy stands in for the network.
+// No case here opens a socket to a real host: the fake URLs stop at the guard, the spy stands in for the network.
 
 const LEGACY_PROD = "tls-dashboard-jaubut.aws-us-east-1.turso.io"
 const SQD_PROD = "tls-sqld-1016439101738.northamerica-northeast1.run.app"
@@ -43,7 +43,8 @@ describe("testDbUrl: only the tls-test host or loopback sqld passes", () => {
 
 describe("guardFetch", () => {
   const realFetch = globalThis.fetch
-  const saved = { home: process.env.HOME, token: process.env.TURSO_AUTH_TOKEN, url: process.env.TURSO_DATABASE_URL }
+  const ENV_KEYS = ["HOME", "TLS_SQLD_AUTH_TOKEN", "TURSO_AUTH_TOKEN", "TLS_SQLD_DATABASE_URL", "TURSO_DATABASE_URL"] as const
+  const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
   const seen: { url: string; auth: string | null }[] = []
   const spy = (async (input: Request | string | URL, init?: RequestInit) => {
     seen.push({ url: String(input instanceof Request ? input.url : input), auth: new Headers(init?.headers).get("authorization") })
@@ -53,7 +54,8 @@ describe("guardFetch", () => {
   beforeEach(() => { seen.length = 0 })
   afterEach(() => {
     globalThis.fetch = realFetch
-    for (const [k, v] of [["HOME", saved.home], ["TURSO_AUTH_TOKEN", saved.token], ["TURSO_DATABASE_URL", saved.url]] as const) {
+    for (const k of ENV_KEYS) {
+      const v = saved[k]
       if (v === undefined) delete process.env[k]
       else process.env[k] = v
     }
@@ -69,10 +71,10 @@ describe("guardFetch", () => {
     expect(seen).toHaveLength(0)
   })
 
-  test("the preload wrapped fetch, and turso.ts has no transport around it", async () => {
+  test("the preload wrapped fetch, and tls-sqld.ts has no transport around it", async () => {
     await expect(fetch(`https://${LEGACY_PROD}/v2/pipeline`)).rejects.toThrow("refused")
     await expect(fetch(`https://${SQD_PROD}/v2/pipeline`)).rejects.toThrow("refused")
-    const src = await Bun.file(join(import.meta.dir, "turso.ts")).text()
+    const src = await Bun.file(join(import.meta.dir, "tls-sqld.ts")).text()
     expect(src).toContain("await fetch(")
     expect(src).not.toMatch(/Bun\.fetch|node:https?|node:net|node:tls|Bun\.connect|new WebSocket/)
   })
@@ -86,21 +88,56 @@ describe("guardFetch", () => {
 
   test("the production client, with no URL set, stops at the guard: its default URL is production's", async () => {
     globalThis.fetch = guardFetch(spy)
+    delete process.env.TLS_SQLD_DATABASE_URL
     delete process.env.TURSO_DATABASE_URL
-    process.env.TURSO_AUTH_TOKEN = "dummy"
-    await expect(tursoExec("SELECT 1", [])).rejects.toThrow("network")
+    process.env.TLS_SQLD_AUTH_TOKEN = "dummy"
+    await expect(sqldExec("SELECT 1", [])).rejects.toThrow("network")
     expect(seen).toHaveLength(0)
   })
 
-  test("a 401 on tls-test never swaps in the agent token file", async () => {
-    const home = mkdtempSync(join(tmpdir(), "cc-guard-home-"))
-    mkdirSync(join(home, ".config", "tls-agent"), { recursive: true })
-    writeFileSync(join(home, ".config", "tls-agent", "env"), "TURSO_AUTH_TOKEN=from-the-agent-file\n")
-    process.env.HOME = home
-    process.env.TURSO_DATABASE_URL = `https://${TEST_HOST}`
-    globalThis.fetch = guardFetch(spy)
-    await expect(tursoExec("SELECT 1", [])).rejects.toThrow("http 401")
-    expect(seen.map((s) => s.auth)).toEqual(["Bearer test-token"])
+  test("a 401 on tls-test never swaps in the agent token file, under either name", async () => {
+    for (const fileBody of ["TURSO_AUTH_TOKEN=from-the-agent-file\n", "TLS_SQLD_AUTH_TOKEN=from-the-agent-file\n"]) {
+      seen.length = 0
+      const home = mkdtempSync(join(tmpdir(), "cc-guard-home-"))
+      mkdirSync(join(home, ".config", "tls-agent"), { recursive: true })
+      writeFileSync(join(home, ".config", "tls-agent", "env"), fileBody)
+      process.env.HOME = home
+      delete process.env.TURSO_DATABASE_URL
+      process.env.TLS_SQLD_DATABASE_URL = `https://${TEST_HOST}`
+      globalThis.fetch = guardFetch(spy)
+      await expect(sqldExec("SELECT 1", [])).rejects.toThrow("http 401")
+      expect(seen.map((s) => s.auth)).toEqual(["Bearer test-token"])
+    }
+  })
+})
+
+describe("testDbConfigured: dual-name, so a legacy-only CI still runs the integration cases (H4)", () => {
+  const KEYS = ["TLS_SQLD_TEST_URL", "TURSO_TEST_URL", "TLS_SQLD_TEST_AUTH_TOKEN", "TURSO_TEST_AUTH_TOKEN"] as const
+  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]))
+  afterEach(() => {
+    for (const k of KEYS) {
+      const v = saved[k]
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
+  const clear = () => { for (const k of KEYS) delete process.env[k] }
+
+  test("legacy names only → configured", () => {
+    clear()
+    process.env.TURSO_TEST_URL = `https://${TEST_HOST}`
+    process.env.TURSO_TEST_AUTH_TOKEN = "tok"
+    expect(testDbConfigured()).toBe(true)
+  })
+  test("new names only → configured", () => {
+    clear()
+    process.env.TLS_SQLD_TEST_URL = `https://${TEST_HOST}`
+    process.env.TLS_SQLD_TEST_AUTH_TOKEN = "tok"
+    expect(testDbConfigured()).toBe(true)
+  })
+  test("neither set → not configured", () => {
+    clear()
+    expect(testDbConfigured()).toBe(false)
   })
 })
 
@@ -127,36 +164,70 @@ describe("the bunfig preload", () => {
   const ROOT = join(import.meta.dir, "../..")
   const dir = mkdtempSync(join(tmpdir(), "cc-guard-fixture-"))
   const FIXTURE = join(dir, "fixture.test.ts")
-  writeFileSync(FIXTURE, `console.log("FIXTURE-LOADED")\nimport { test } from "bun:test"\ntest("x", () => { console.log("REAL-FETCH", String(process.env.TURSO_AUTH_TOKEN), String(process.env.TURSO_DATABASE_URL)) })\n`)
+  writeFileSync(FIXTURE, `console.log("FIXTURE-LOADED")\nimport { test } from "bun:test"\ntest("x", () => { console.log("REAL-FETCH", String(process.env.TLS_SQLD_AUTH_TOKEN), String(process.env.TLS_SQLD_DATABASE_URL), String(process.env.TURSO_AUTH_TOKEN), String(process.env.TURSO_DATABASE_URL)) })\n`)
 
   const run = async (env: Record<string, string>) => {
-    const { TURSO_TEST_URL: _u, TURSO_TEST_AUTH_TOKEN: _t, TURSO_TEST_REQUIRED: _r, ...rest } = process.env
+    const {
+      TLS_SQLD_TEST_URL: _nu, TURSO_TEST_URL: _u,
+      TLS_SQLD_TEST_AUTH_TOKEN: _nt, TURSO_TEST_AUTH_TOKEN: _t,
+      TLS_SQLD_TEST_REQUIRED: _nr, TURSO_TEST_REQUIRED: _r,
+      ...rest
+    } = process.env
     const p = Bun.spawn(["bun", "test", "--isolate", FIXTURE], { cwd: ROOT, env: { ...rest, ...env }, stdout: "pipe", stderr: "pipe" })
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
     return { all: out + err, code }
   }
 
-  test("production's URL: refused before any test file loads", async () => {
+  test("production's URL: refused before any test file loads, under either name set", async () => {
     for (const url of [`libsql://${LEGACY_PROD}`, `https://${SQD_PROD}`]) {
-      const r = await run({ TURSO_TEST_URL: url, TURSO_TEST_AUTH_TOKEN: "dummy" })
+      for (const env of [
+        { TURSO_TEST_URL: url, TURSO_TEST_AUTH_TOKEN: "dummy" },
+        { TLS_SQLD_TEST_URL: url, TLS_SQLD_TEST_AUTH_TOKEN: "dummy" },
+      ] as Record<string, string>[]) {
+        const r = await run(env)
+        expect(r.code).not.toBe(0)
+        expect(r.all).toContain("refused")
+        expect(r.all).not.toContain("FIXTURE-LOADED")
+      }
+    }
+  }, 30_000)
+
+  test("TEST_REQUIRED with the vars missing: refused the same way under either name, any non-empty value (H7)", async () => {
+    for (const env of [
+      { TURSO_TEST_REQUIRED: "1" },
+      { TLS_SQLD_TEST_REQUIRED: "1" },
+      { TURSO_TEST_REQUIRED: "0" }, // truthiness, not =="1": preserved from the legacy check
+      { TLS_SQLD_TEST_REQUIRED: "yes" },
+    ] as Record<string, string>[]) {
+      const r = await run(env)
       expect(r.code).not.toBe(0)
-      expect(r.all).toContain("refused")
+      expect(r.all).toContain("TLS_SQLD_TEST_URL")
+      expect(r.all).toContain("TURSO_TEST_URL")
       expect(r.all).not.toContain("FIXTURE-LOADED")
     }
-  }, 20_000)
+  }, 30_000)
 
-  test("TURSO_TEST_REQUIRED with the vars missing: refused the same way", async () => {
-    const r = await run({ TURSO_TEST_REQUIRED: "1" })
-    expect(r.code).not.toBe(0)
-    expect(r.all).toContain("TURSO_TEST_URL")
-    expect(r.all).not.toContain("FIXTURE-LOADED")
-  }, 20_000)
+  test("a configured tls-test passes the preload under either name set", async () => {
+    for (const env of [
+      { TURSO_TEST_URL: `https://${TEST_HOST}`, TURSO_TEST_AUTH_TOKEN: "dummy" },
+      { TLS_SQLD_TEST_URL: `https://${TEST_HOST}`, TLS_SQLD_TEST_AUTH_TOKEN: "dummy" },
+    ] as Record<string, string>[]) {
+      const r = await run(env)
+      expect(r.code).toBe(0)
+      expect(r.all).toContain("FIXTURE-LOADED")
+    }
+  }, 30_000)
 
-  test("nothing set, not required: the suite runs, with production's env replaced", async () => {
-    const r = await run({ TURSO_AUTH_TOKEN: "looks-like-production", TURSO_DATABASE_URL: `libsql://${LEGACY_PROD}` })
+  test("nothing set, not required: the suite runs, with production's env replaced under BOTH names (H5)", async () => {
+    const r = await run({
+      TLS_SQLD_AUTH_TOKEN: "looks-like-production",
+      TURSO_AUTH_TOKEN: "looks-like-production",
+      TLS_SQLD_DATABASE_URL: `libsql://${LEGACY_PROD}`,
+      TURSO_DATABASE_URL: `libsql://${LEGACY_PROD}`,
+    })
     expect(r.code).toBe(0)
     expect(r.all).toContain("FIXTURE-LOADED")
-    expect(r.all).toContain("REAL-FETCH test-token undefined")
+    expect(r.all).toContain("REAL-FETCH test-token undefined undefined undefined")
     expect(r.all).not.toContain("looks-like-production")
   }, 20_000)
 })

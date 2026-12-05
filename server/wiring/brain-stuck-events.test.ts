@@ -5,7 +5,7 @@ import { buildPrGateSurface } from "../lib/a2ui-macros"
 import { BRAIN_THREAD, deliveryText } from "../lib/brain"
 import { appendTurn, findA2UITurn, getThread, type Turn } from "../lib/orchestrator-chat"
 import type { GhFn } from "../lib/triage-pr"
-import type { ExecFn } from "../lib/turso"
+import type { ExecFn } from "../lib/tls-sqld"
 import { createStuckEvents, emitStuckPrGateCard, greenPrWakeLine, needsPrMergeCard, sanitizePrWakeReason, stuckLine } from "./brain-stuck-events"
 
 const url = (n: number) => `https://github.com/jaubut/r/pull/${n}`
@@ -156,7 +156,7 @@ describe("the reader", () => {
   test("a failed read moves nothing", async () => {
     const events: string[] = []
     let saved: string | null = "5"
-    const r = createStuckEvents({ exec: async () => { throw new Error("turso unreachable") }, event: (t) => { events.push(t) }, getCursor: () => saved, setCursor: (id) => { saved = id }, log: () => {} })
+    const r = createStuckEvents({ exec: async () => { throw new Error("tls-sqld unreachable") }, event: (t) => { events.push(t) }, getCursor: () => saved, setCursor: (id) => { saved = id }, log: () => {} })
     await r.tick()
     expect([events, saved]).toEqual([[], "5"])
   })

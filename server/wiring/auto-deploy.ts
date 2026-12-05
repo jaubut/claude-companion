@@ -7,7 +7,7 @@ import { type ShFn, realSh } from "../lib/live-repo"
 import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
 import { redactSecrets } from "../lib/secret-redact"
-import { type ExecFn } from "../lib/turso"
+import { type ExecFn } from "../lib/tls-sqld"
 import { dispatchWiring } from "./dispatch"
 import { orchEmit } from "./orchestrator"
 

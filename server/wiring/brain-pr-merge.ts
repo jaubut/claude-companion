@@ -5,7 +5,7 @@ import { type Turn, appendTurn, getThread } from "../lib/orchestrator-chat"
 import { headReview, hasLedgerApproval } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, prReadiness, prState, realGh } from "../lib/triage-pr"
-import { type ExecFn, TursoUnreachable } from "../lib/turso"
+import { type ExecFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { parked } from "./brain-pr-park"
 import { dispatchWiring } from "./dispatch"
 import { orchEmit } from "./orchestrator"
@@ -252,8 +252,8 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   if (!/^dispatch\/[\w.-]+$/.test(v.headRefName) || !parkRes) return fail(403, "not_agent_branch", { branch: v.headRefName })
   if (!parkRes.ok) {
     const err = parkRes.err
-    companionLog(`[brain] pr-merge: turso ${err instanceof TursoUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
-    return fail(503, "turso_unreachable")
+    companionLog(`[brain] pr-merge: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+    return fail(503, TLS_SQLD_UNREACHABLE)
   }
   const park = parkRes.value
   if (park.reasons.length) return fail(403, "parked", { reasons: park.reasons })
@@ -262,8 +262,8 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   if (!humanApproved) {
     if (!reviewRes || !reviewRes.ok || !approvalRes || !approvalRes.ok) {
       const err = reviewRes && !reviewRes.ok ? reviewRes.err : approvalRes && !approvalRes.ok ? approvalRes.err : null
-      companionLog(`[brain] pr-merge: turso ${err instanceof TursoUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
-      return fail(503, "turso_unreachable")
+      companionLog(`[brain] pr-merge: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+      return fail(503, TLS_SQLD_UNREACHABLE)
     }
     const review = reviewRes.value
     if (review?.verdict !== "APPROVE" && !approvalRes.value) {

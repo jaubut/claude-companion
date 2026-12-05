@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { type Mirror, createDispatchWiring } from "./dispatch-poller"
 import { listPrLedger, shepherdOf, stageFields, taskStage } from "./dispatch-stage"
 import { type DispatchTask, fromRow, phaseOf, seenKey } from "./dispatch-tasks"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 
 // Pipeline stage derivation (brain-tab-queue-graph F1): pure rules, then the
 // poller end to end against a fake notes DB carrying tasks + shepherd ledger rows.

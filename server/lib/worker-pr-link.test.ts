@@ -6,16 +6,16 @@ import { join } from "node:path"
 import { mintHandoffClaim } from "./handoff-claim"
 import { installHranaStub } from "./hrana-stub.test-util"
 import type { GhFn } from "./triage-pr"
-import { type SqlArg, tursoExec } from "./turso"
-import { openTestDb, schemaDb, testDbConfigured } from "./turso-test-db.test-util"
+import { type SqlArg, sqldExec } from "./tls-sqld"
+import { openTestDb, schemaDb, testDbConfigured } from "./tls-sqld-test-db.test-util"
 import { backfillWorkerPrLinks, bindWorkerTask, linkWorkerPr } from "./worker-pr-link"
 
 // The claim key file lives under $HOME (handoffKeysPath): a throwaway one for this file.
 process.env.HOME = mkdtempSync(join(tmpdir(), "cc-prlink-home-"))
 const CLAIM = (id: string, repo = "tls-dashboard-v2") => mintHandoffClaim(id, repo, "turn-1")!
 
-// linkWorkerPr (worker PR ready → tasks.dispatch_pr_url) and the backfill script, with the production tursoExec.
-// Default: the Hrana stub over bun:sqlite on production's schema; with TURSO_TEST_URL + TURSO_TEST_AUTH_TOKEN, tls-test.
+// linkWorkerPr (worker PR ready → tasks.dispatch_pr_url) and the backfill script, with the production sqldExec.
+// Default: the Hrana stub over bun:sqlite on production's schema; with TLS_SQLD_TEST_URL + TLS_SQLD_TEST_AUTH_TOKEN (or the legacy TURSO_TEST_* names), tls-test.
 
 const REAL = testDbConfigured()
 let run: Awaited<ReturnType<typeof openTestDb>> | undefined
@@ -37,7 +37,7 @@ beforeEach(async () => {
 })
 afterEach(() => restore())
 
-const sql = (s: string, args: SqlArg[] = []) => tursoExec(s, args)
+const sql = (s: string, args: SqlArg[] = []) => sqldExec(s, args)
 // A bin/worker row as the brain files it (fileHandoff): handoff assignee, no dispatch state, not done.
 interface Row { pr?: string | null; assignee?: string; status?: string | null; owner?: string | null; done?: number; description?: string }
 const seed = (id: string, r: Row | string | null = {}) => {
@@ -65,7 +65,7 @@ describe("linkWorkerPr", () => {
   test("links on PR ready", async () => {
     await seed(ID)
     const { gh, calls } = fakeGh(() => `dispatch/${ID}`)
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
     expect(await prOf(ID)).toBe(URL())
     expect(calls[0]).toEqual(["pr", "view", "423", "--repo", "jaubut/tls-dashboard-v2", "--json", "headRefName,isCrossRepository,url"])
   })
@@ -73,23 +73,23 @@ describe("linkWorkerPr", () => {
   test("refuses a mismatched repo without asking GitHub", async () => {
     await seed(ID)
     const { gh, calls } = fakeGh(() => `dispatch/${ID}`)
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL("claude-config") })).toBe("repo_mismatch")
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: "https://github.com/someone/tls-dashboard-v2/pull/1" })).toBe("bad_url")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL("claude-config") })).toBe("repo_mismatch")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: "https://github.com/someone/tls-dashboard-v2/pull/1" })).toBe("bad_url")
     expect(calls).toEqual([])
     expect(await prOf(ID)).toBeNull()
   })
 
   test("refuses a mismatched branch or a fork head", async () => {
     await seed(ID)
-    expect(await linkWorkerPr({ gh: fakeGh(() => "dispatch/other").gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("branch_mismatch")
-    expect(await linkWorkerPr({ gh: fakeGh(() => `dispatch/${ID}`, { cross: true }).gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("branch_mismatch")
+    expect(await linkWorkerPr({ gh: fakeGh(() => "dispatch/other").gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("branch_mismatch")
+    expect(await linkWorkerPr({ gh: fakeGh(() => `dispatch/${ID}`, { cross: true }).gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("branch_mismatch")
     expect(await prOf(ID)).toBeNull()
   })
 
   test("never overwrites an existing link", async () => {
     await seed(ID, URL("tls-dashboard-v2", 1))
     const { gh } = fakeGh(() => `dispatch/${ID}`)
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("not_linked")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("not_linked")
     expect(await prOf(ID)).toBe(URL("tls-dashboard-v2", 1))
   })
 
@@ -101,36 +101,36 @@ describe("linkWorkerPr", () => {
     await seed(ids[3]!, { status: "running" })
     for (const id of ids) {
       const { gh } = fakeGh(() => `dispatch/${id}`)
-      expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: id, repo: "tls-dashboard-v2", claim: CLAIM(id), prUrl: URL() })).toBe("not_linked")
-      expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: id, repo: "tls-dashboard-v2", claim: CLAIM(id), prUrl: URL() }, { write: false })).toBe("not_linked")
+      expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: id, repo: "tls-dashboard-v2", claim: CLAIM(id), prUrl: URL() })).toBe("not_linked")
+      expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: id, repo: "tls-dashboard-v2", claim: CLAIM(id), prUrl: URL() }, { write: false })).toBe("not_linked")
       expect(await prOf(id)).toBeNull()
     }
     // never filed at all
-    expect(await linkWorkerPr({ gh: fakeGh(() => `dispatch/${ID}`).gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("not_linked")
+    expect(await linkWorkerPr({ gh: fakeGh(() => `dispatch/${ID}`).gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("not_linked")
   })
 
   test("a row the bound worker's own status sync marked (companion:worker owner) still binds and links; another owner's never", async () => {
     await seed(ID, { status: "running", owner: "companion:worker:zettlab" })
-    expect(await bindWorkerTask(tursoExec, ID, "tls-dashboard-v2", CLAIM(ID))).toBe(true)
+    expect(await bindWorkerTask(sqldExec, ID, "tls-dashboard-v2", CLAIM(ID))).toBe(true)
     const { gh } = fakeGh(() => `dispatch/${ID}`)
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
     expect(await prOf(ID)).toBe(URL())
     const relay = `${ID.slice(0, 30)}zr`
     await seed(relay, { status: "running", owner: "companion:relay:tls-dashboard-v2-x" })
-    expect(await bindWorkerTask(tursoExec, relay, "tls-dashboard-v2", CLAIM(relay))).toBe("not_ownable")
+    expect(await bindWorkerTask(sqldExec, relay, "tls-dashboard-v2", CLAIM(relay))).toBe("not_ownable")
   })
 
   test("writes GitHub's canonical url, not the one the worker printed", async () => {
     await seed(ID)
     const { gh } = fakeGh(() => `dispatch/${ID}`)
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: "https://github.com/jaubut/TLS-Dashboard-V2/pull/423" })).toBe("linked")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: "https://github.com/jaubut/TLS-Dashboard-V2/pull/423" })).toBe("linked")
     expect(await prOf(ID)).toBe(URL())
   })
 
   test("a canonical url for another repo is refused", async () => {
     await seed(ID)
     const { gh } = fakeGh(() => `dispatch/${ID}`, { url: URL("claude-config") })
-    expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("repo_mismatch")
+    expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("repo_mismatch")
     expect(await prOf(ID)).toBeNull()
   })
 
@@ -139,7 +139,7 @@ describe("linkWorkerPr", () => {
     const slept: number[] = []
     const sleep = async (ms: number) => { slept.push(ms) }
     const flaky = fakeGh(() => `dispatch/${ID}`, { fail: 2 })
-    expect(await linkWorkerPr({ gh: flaky.gh, exec: tursoExec, sleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
+    expect(await linkWorkerPr({ gh: flaky.gh, exec: sqldExec, sleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
     expect(flaky.calls).toHaveLength(3)
     expect(slept).toHaveLength(2)
 
@@ -147,7 +147,7 @@ describe("linkWorkerPr", () => {
     await seed(id2)
     let n = 0
     const down: GhFn = async () => { n++; throw new Error("gh down") }
-    expect(await linkWorkerPr({ gh: down, exec: tursoExec, sleep: noSleep }, { taskId: id2, repo: "tls-dashboard-v2", claim: CLAIM(id2), prUrl: URL() })).toBe("gh_failed")
+    expect(await linkWorkerPr({ gh: down, exec: sqldExec, sleep: noSleep }, { taskId: id2, repo: "tls-dashboard-v2", claim: CLAIM(id2), prUrl: URL() })).toBe("gh_failed")
     expect(n).toBe(3)
     expect(await prOf(id2)).toBeNull()
   })
@@ -155,9 +155,9 @@ describe("linkWorkerPr", () => {
   test("retries a failed write", async () => {
     await seed(ID)
     let fails = 1
-    const exec: typeof tursoExec = async (s, a) => {
-      if (s.startsWith("UPDATE") && fails-- > 0) throw new Error("turso unreachable")
-      return tursoExec(s, a)
+    const exec: typeof sqldExec = async (s, a) => {
+      if (s.startsWith("UPDATE") && fails-- > 0) throw new Error("tls-sqld unreachable")
+      return sqldExec(s, a)
     }
     expect(await linkWorkerPr({ gh: fakeGh(() => `dispatch/${ID}`).gh, exec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
     expect(await prOf(ID)).toBe(URL())
@@ -170,7 +170,7 @@ describe("linkWorkerPr", () => {
     const inner = fakeGh(() => `dispatch/${ID}`)
     const slow: GhFn = async (args) => { await gate; return inner.gh(args) }
     const t0 = Date.now()
-    expect(await linkWorkerPr({ gh: slow, exec: tursoExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() }, { deadlineMs: 50 })).toBe("timeout")
+    expect(await linkWorkerPr({ gh: slow, exec: sqldExec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() }, { deadlineMs: 50 })).toBe("timeout")
     expect(Date.now() - t0).toBeLessThan(1_000)
     release()
     for (let i = 0; i < 50 && !(await prOf(ID)); i++) await Bun.sleep(10)
@@ -181,8 +181,8 @@ describe("linkWorkerPr", () => {
 describe("bindWorkerTask (at dispatch, by the supervisor): true, the refusal reason, or null", () => {
   test("binds an open, unclaimed, unlinked handoff row with that id's claim", async () => {
     await seed(ID)
-    expect(await bindWorkerTask(tursoExec, ID, "tls-dashboard-v2", CLAIM(ID))).toBe(true)
-    expect(await bindWorkerTask(tursoExec, ID, "TLS-Dashboard-V2", CLAIM(ID))).toBe(true)
+    expect(await bindWorkerTask(sqldExec, ID, "tls-dashboard-v2", CLAIM(ID))).toBe(true)
+    expect(await bindWorkerTask(sqldExec, ID, "TLS-Dashboard-V2", CLAIM(ID))).toBe(true)
   })
 
   test("laundering: another open handoff's id is refused without its own claim", async () => {
@@ -190,28 +190,28 @@ describe("bindWorkerTask (at dispatch, by the supervisor): true, the refusal rea
     const B = `${ID.slice(0, 30)}zb`
     await seed(A)
     await seed(B) // same repo, both jeremie, both OWNABLE
-    expect(await bindWorkerTask(tursoExec, B, "tls-dashboard-v2", "hc1.zz")).toBe("malformed")
+    expect(await bindWorkerTask(sqldExec, B, "tls-dashboard-v2", "hc1.zz")).toBe("malformed")
     for (const claim of [CLAIM(A), undefined, "", CLAIM(A, "claude-config"), CLAIM(B, "claude-config"), `${CLAIM(B).slice(0, -2)}AA`]) {
-      expect(await bindWorkerTask(tursoExec, B, "tls-dashboard-v2", claim)).toBeOneOf(["missing", "bad_mac"])
+      expect(await bindWorkerTask(sqldExec, B, "tls-dashboard-v2", claim)).toBeOneOf(["missing", "bad_mac"])
     }
     // the PR of a dispatch that borrowed B's id never reaches B's row
     const { gh } = fakeGh(() => `dispatch/${B}`)
     for (const claim of [CLAIM(A), null]) {
-      expect(await linkWorkerPr({ gh, exec: tursoExec, sleep: noSleep }, { taskId: B, repo: "tls-dashboard-v2", claim, prUrl: URL() })).toBe("claim_refused")
+      expect(await linkWorkerPr({ gh, exec: sqldExec, sleep: noSleep }, { taskId: B, repo: "tls-dashboard-v2", claim, prUrl: URL() })).toBe("claim_refused")
     }
     expect(await prOf(B)).toBeNull()
-    expect(await bindWorkerTask(tursoExec, B, "tls-dashboard-v2", CLAIM(B))).toBe(true)
+    expect(await bindWorkerTask(sqldExec, B, "tls-dashboard-v2", CLAIM(B))).toBe(true)
   })
 
   test("no binding: a valid claim for a row that's gone, done, claimed or linked; a failed read is no answer (null)", async () => {
-    expect(await bindWorkerTask(tursoExec, ID, "tls-dashboard-v2", CLAIM(ID))).toBe("not_ownable")
+    expect(await bindWorkerTask(sqldExec, ID, "tls-dashboard-v2", CLAIM(ID))).toBe("not_ownable")
     const ids = [`${ID.slice(0, 30)}e1`, `${ID.slice(0, 30)}e2`, `${ID.slice(0, 30)}e3`]
     await seed(ids[0]!, { done: 1 })
     await seed(ids[1]!, { owner: "zettlab" })
     await seed(ids[2]!, { pr: URL("tls-dashboard-v2", 1) })
-    for (const id of ids) expect(await bindWorkerTask(tursoExec, id, "tls-dashboard-v2", CLAIM(id))).toBe("not_ownable")
+    for (const id of ids) expect(await bindWorkerTask(sqldExec, id, "tls-dashboard-v2", CLAIM(id))).toBe("not_ownable")
     await seed(ID)
-    expect(await bindWorkerTask(async () => { throw new Error("turso down") }, ID, "tls-dashboard-v2", CLAIM(ID))).toBeNull()
+    expect(await bindWorkerTask(async () => { throw new Error("sqld down") }, ID, "tls-dashboard-v2", CLAIM(ID))).toBeNull()
   })
 })
 
@@ -230,11 +230,11 @@ describe("backfillWorkerPrLinks (script + startup replay)", () => {
     const { gh, calls } = fakeGh(() => `dispatch/${ID}`, { open: [URL()] })
     const lines: string[] = []
 
-    expect(await backfillWorkerPrLinks({ gh, exec: tursoExec, sleep: noSleep, log: (l) => lines.push(l) }, file, { write: false })).toEqual([{ taskId: ID, repo: "tls-dashboard-v2", prUrl: URL(), outcome: "would_link" }])
+    expect(await backfillWorkerPrLinks({ gh, exec: sqldExec, sleep: noSleep, log: (l) => lines.push(l) }, file, { write: false })).toEqual([{ taskId: ID, repo: "tls-dashboard-v2", prUrl: URL(), outcome: "would_link" }])
     expect(await prOf(ID)).toBeNull()
     expect(calls.filter((c) => c[1] === "list")).toHaveLength(1)
 
-    expect((await backfillWorkerPrLinks({ gh, exec: tursoExec, sleep: noSleep, log: (l) => lines.push(l) }, file, { write: true }))[0]!.outcome).toBe("linked")
+    expect((await backfillWorkerPrLinks({ gh, exec: sqldExec, sleep: noSleep, log: (l) => lines.push(l) }, file, { write: true }))[0]!.outcome).toBe("linked")
     expect(await prOf(ID)).toBe(URL())
     expect(await prOf(linked)).toBe(URL("tls-dashboard-v2", 1))
   })
@@ -250,7 +250,7 @@ describe("backfillWorkerPrLinks (script + startup replay)", () => {
     ])
     const { gh, calls } = fakeGh(() => `dispatch/${ID}`, { open: [URL()] })
     const lines: string[] = []
-    expect(await backfillWorkerPrLinks({ gh, exec: tursoExec, sleep: noSleep, log: (l) => lines.push(l) }, file, { write: true })).toEqual([])
+    expect(await backfillWorkerPrLinks({ gh, exec: sqldExec, sleep: noSleep, log: (l) => lines.push(l) }, file, { write: true })).toEqual([])
     expect(calls).toEqual([])
     expect(await prOf(ID)).toBeNull()
     expect(lines.filter((l) => l.includes("claim refused"))).toHaveLength(2)

@@ -9,7 +9,7 @@ import { companionDbPath } from "./db-path"
 import { storeImageBase64 } from "./media"
 import { NOTE_MEDIA_MAX_IMAGES, noteContextBlocks } from "./note-media"
 import { storeSentFile } from "./sent-files"
-import type { QueryFn, Row } from "./turso"
+import type { QueryFn, Row } from "./tls-sqld"
 import { resetVoiceMemoTranscriptsForTests } from "./voice-memo"
 
 // PRJ-FL49 Phase 2: a linked note's attachments as content blocks. Real stores: the media and
@@ -59,7 +59,7 @@ async function mediaId(r: number): Promise<string> {
   return ref.mediaId
 }
 
-const note = (body: string): ReferencedNote => ({ nodeId: "n", ref: "RES-X", refCode: "RES-X", title: "T", body, source: "turso", updatedAt: "", truncated: false })
+const note = (body: string): ReferencedNote => ({ nodeId: "n", ref: "RES-X", refCode: "RES-X", title: "T", body, source: "notes", updatedAt: "", truncated: false })
 
 test("a note with no attachments is exactly its Phase 1 text", async () => {
   const { query } = inbox()

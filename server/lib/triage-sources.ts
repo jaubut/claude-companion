@@ -2,7 +2,7 @@ import { type DispatchColumns, type DispatchTask, parseTs } from "./dispatch-tas
 import { type InvestigationStore, MAX_ATTEMPTS } from "./body-investigate"
 import type { Task } from "./orchestrator-chat"
 import { type MergeHold, type SourceItem, clip } from "./triage"
-import type { QueryFn, Row, SqlArg } from "./turso"
+import type { QueryFn, Row, SqlArg } from "./tls-sqld"
 
 // Triage collectors: one function per source, each pure over what it is given
 // (the poller's task snapshot, local proposals, the PR rows, the investigation

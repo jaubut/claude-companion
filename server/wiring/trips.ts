@@ -8,7 +8,7 @@ import { createGeocoder } from "../lib/trip-geocode"
 import { type Place, learnHomes } from "../lib/trip-model"
 import { createTripService } from "../lib/trip-service"
 import { createTripStore } from "../lib/trip-store"
-import { tursoQuery } from "../lib/turso"
+import { sqldQuery } from "../lib/tls-sqld"
 import { vaultUpstream } from "../lib/vault-upstream"
 
 // Travel log, live instance (store host only; the Mac forwards /api/trips* to
@@ -41,23 +41,23 @@ function cached<T>(load: () => Promise<T>, fallback: T, ttl = CACHE_TTL_MS): () 
 function build() {
   const store = createTripStore(db)
   const geocoder = createGeocoder({ store })
-  const located = cached(() => readLocatedTrips(tursoQuery), [] as TripRow[])
+  const located = cached(() => readLocatedTrips(sqldQuery), [] as TripRow[])
   const clients = cached(fetchClients, [] as ClientInfo[])
   const history = async (): Promise<HistTrip[]> => historyFrom(await located(), store.history().map((h) => ({
     id: h.tripId, startedAt: h.startedAt, startLat: h.startLat, startLon: h.startLon, endLat: h.endLat, endLon: h.endLon,
     classification: h.classification === "business" ? "business" : "personal", clientSlug: h.clientSlug,
   })))
-  const priors = cached(() => readBandCounts(tursoQuery), [] as BandCount[], 60 * 60_000)
+  const priors = cached(() => readBandCounts(sqldQuery), [] as BandCount[], 60 * 60_000)
   const homes = async (): Promise<Place[]> => homesFrom(process.env.COMPANION_TRIP_HOME, learnHomes(await located(), Date.now() - HOME_WINDOW_MS, 5, LEARNED_HOME_RADIUS_M))
   const classifier = createTripClassifier({ geocode: geocoder.reverse, history, homes, clients, jev, priors })
   let autofile: TripAutofile | null = null
   const service = createTripService({
     store, classifier, ingest: ingestTrip, patch: patchTrip, log: companionLog,
-    readRow: async (id) => (await readTrip(tursoQuery, id)).row,
+    readRow: async (id) => (await readTrip(sqldQuery, id)).row,
     onUnclassified: () => { void autofile?.sweep() },
   })
   autofile = createTripAutofile({
-    query: tursoQuery, classify: (input) => classifier.classify(input), service, log: companionLog,
+    query: sqldQuery, classify: (input) => classifier.classify(input), service, log: companionLog,
     hasLog: (id) => store.latestLog(id) !== null,
   })
   return { store, classifier, service, clients, autofile }
