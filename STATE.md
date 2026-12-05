@@ -213,7 +213,7 @@ Last updated: 2026-11-07
 
 ## Change Plans
 
-### Change Plan — herdr-retire (2026-12-04)
+### Change Plan — herdr-retire (2026-12-04) — ✅ shipped #407 (e712c93), zettlab deployed 2026-12-05; Verify 5-6 server-side green, phone/Mac passes pending
 **Request:** "We don't use herdr anymore — remove all of it, not just the dormant reaper." Deletion change: delete whole modules, no no-op stubs, no dead-but-wired code.
 **Done when:** (1) `grep -ri herdr server/ hooks/ brain/bin cli.ts` finds only the `headless:` address values, historical docs and the `SUBCOMMAND_TOOLS` display word; (2) full test suite + tsc green, archmap `--lint` ≤ the 3 baseline warnings; (3) zettlab runs with no `[brain-workers]`/`herdr` log lines and phone spawn/shell/commands verified by Jeremie on device.
 **Prior art:** nadeesha/ts-prune (2.1k★, MIT, active) + knip (dead-export linters) → **reuse** as a post-deletion sweep (`bunx ts-prune`), not as the cutter — every cut here is map-adjudicated below. No code to borrow; nothing to build except one tmux shell-spawn restore (git salvage).
