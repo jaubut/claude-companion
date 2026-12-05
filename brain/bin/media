@@ -9,6 +9,11 @@
 # and the pid of the brain's claude process (found by walking up the parent chain).
 set -euo pipefail
 
+CURL_SANDBOX_ARGS=()
+if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
+  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+fi
+
 URL="${1:-}"
 if [ -z "$URL" ]; then
   echo 'media: usage: bin/media <url>' >&2
@@ -30,7 +35,7 @@ claude_pid() {
 
 BODY=$(URL="$URL" python3 -c 'import json, os; print(json.dumps({"url": os.environ["URL"]}))')
 
-curl -sS --max-time 140 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/media" \
+curl -sS "${CURL_SANDBOX_ARGS[@]}" --max-time 140 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/media" \
   -H "Content-Type: application/json" \
   -H "X-Companion-Task-Id: brain" \
   -H "X-Companion-Pid: $(claude_pid)" \

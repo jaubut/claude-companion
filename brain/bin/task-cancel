@@ -12,6 +12,11 @@
 # brain and the pid of the brain's claude process (found by walking up the parent chain).
 set -euo pipefail
 
+CURL_SANDBOX_ARGS=()
+if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
+  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+fi
+
 TASK="" REASON=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,7 +48,7 @@ import json, os
 print(json.dumps({"task": os.environ["TASK"], "reason": os.environ["REASON"]}))')
 
 rc=0
-curl -sS --fail-with-body --max-time 60 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/task-cancel" \
+curl -sS "${CURL_SANDBOX_ARGS[@]}" --fail-with-body --max-time 60 -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/task-cancel" \
   -H "Content-Type: application/json" \
   -H "X-Companion-Task-Id: brain" \
   -H "X-Companion-Pid: $(claude_pid)" \
