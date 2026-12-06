@@ -49,8 +49,8 @@ export interface BoardPresenceView {
   lastActivity: number | null
 }
 
-/** `rect` (page coordinates, ignored with `ids`): the shapes on Jeremie's page that intersect it. */
-export interface BoardReadOpts { ids?: string[]; focus?: boolean; html?: boolean; rect?: Rect }
+/** `rect` (page coordinates, ignored with `ids`): the shapes on the scoped page that intersect it. `page` (id `page:…` or exact name, trimmed, case-insensitive): scope to that page instead of Jeremie's. */
+export interface BoardReadOpts { ids?: string[]; focus?: boolean; html?: boolean; rect?: Rect; page?: string }
 
 export type BoardOp =
   | { op: "create"; type: BoardShapeType; id?: string; parentId?: string; x?: number; y?: number; text?: string; geo?: string; color?: string; w?: number; h?: number; from?: string; to?: string; html?: string; title?: string; props?: Record<string, unknown> }
@@ -60,6 +60,9 @@ export type BoardOp =
 export class BoardOpError extends Error {
   constructor(message: string, readonly at: number) { super(message) }
 }
+
+/** An unknown `page` argument; the message lists the pages that exist. */
+export class BoardPageError extends Error {}
 
 export type Shape = BoardRecord & { type: string; parentId: string; index: string; x: number; y: number; rotation: number; props: Record<string, unknown>; meta: Record<string, unknown> }
 
@@ -182,6 +185,15 @@ function presenceView(p: PresenceRecord): BoardPresenceView {
 
 export const intersects = (a: Rect, b: Rect): boolean => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
 
+/** The page a read (or render) is scoped to: `page` (id, else exact name trimmed + case-insensitive), else Jeremie's, else the first. Throws BoardPageError on an unknown `page`. */
+function scopePage(pages: Array<{ id: string; name: string }>, page: string | undefined, presencePageId: string | null | undefined): string | null {
+  if (page === undefined) return presencePageId && pages.some((p) => p.id === presencePageId) ? presencePageId : pages[0]?.id ?? null
+  const want = page.trim()
+  const found = pages.find((p) => p.id === want) ?? pages.find((p) => p.name.trim().toLowerCase() === want.toLowerCase())
+  if (!found) throw new BoardPageError(`unknown page ${JSON.stringify(page)}; pages: ${pages.map((p) => `${JSON.stringify(p.name)} (${p.id})`).join(", ") || "(none)"}`)
+  return found.id
+}
+
 /** What a read (or a render) covers: `pick` holds the scoped shape ids. */
 export function boardScope(opts: BoardReadOpts, room: BoardRoom) {
   const records = boardRecords(room)
@@ -193,12 +205,14 @@ export function boardScope(opts: BoardReadOpts, room: BoardRoom) {
   if (opts.ids?.length) {
     pick = ix.descendants(opts.ids.filter((id) => ix.byId.has(id)))
   } else {
-    const pageId = me?.pageId && pages.some((p) => p.id === me.pageId) ? me.pageId : pages[0]?.id ?? null
+    const pageId = scopePage(pages, opts.page, me?.pageId)
     const onPage = ix.shapes.filter((s) => ix.pageOf(s).pageId === pageId)
     const within = (r: Rect) => new Set(onPage.filter((s) => intersects(ix.rectOf(s), r)).map((s) => s.id))
+    // Selection and viewport live on Jeremie's page: scoped to another page, focus falls back to that whole page.
+    const hisPage = opts.page === undefined || pageId === me?.pageId
     if (opts.rect) pick = within(opts.rect)
-    else if (opts.focus && me?.selection.length) pick = ix.descendants(me.selection.filter((id) => ix.byId.has(id)))
-    else if (opts.focus && me?.viewport) pick = within(me.viewport)
+    else if (opts.focus && hisPage && me?.selection.length) pick = ix.descendants(me.selection.filter((id) => ix.byId.has(id)))
+    else if (opts.focus && hisPage && me?.viewport) pick = within(me.viewport)
     else pick = new Set(onPage.map((s) => s.id))
   }
   return { records, ix, presence, pages, pick }

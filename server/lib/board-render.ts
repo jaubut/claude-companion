@@ -9,7 +9,7 @@ import { BOARD_FONT, type BoardIndex, type Rect, type Shape, boardScope, strokeS
 // shapes as one SVG in z-order, rasterized by sharp on white. Approximates
 // tldraw's look (palette, stroke sizes); it is for reading, not for print.
 
-export interface BoardRenderOpts { ids?: string[]; focus?: boolean; rect?: Rect; maxDim?: number }
+export interface BoardRenderOpts { ids?: string[]; focus?: boolean; rect?: Rect; maxDim?: number; page?: string }
 
 const PAD = 32
 const MIN_SCALE = 0.2
@@ -104,7 +104,7 @@ function shapeSvg(s: Shape, ix: BoardIndex): string {
   return `<rect width="${n(w)}" height="${n(h)}" fill="none" stroke="#adb5bd" stroke-dasharray="8 6"/>` + (label ? textSvg(label, 8, 22, 16, "#868e96", "start") : "")
 }
 
-/** PNG of the scoped board region: `rect` (page coordinates), else what boardRead({ ids, focus }) covers, padded. */
+/** PNG of the scoped board region: `rect` (page coordinates), else what boardRead({ ids, focus, page }) covers, padded. Rendered server-side from the stored shapes, so any page renders, not only the one Jeremie has open. */
 export async function renderBoardRegion(opts: BoardRenderOpts, room: BoardRoom = boardRoom()): Promise<{ png: Buffer; rect: Rect; shapeCount: number }> {
   if (opts.rect) {
     const { x, y, w, h } = opts.rect
