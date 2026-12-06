@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
@@ -347,9 +348,15 @@ export function writeClaudeWorkerMcpConfig(home: string): string {
   const dir = join(home, ".claude-companion", "worker-mcp")
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const path = join(dir, "tls.json")
+  const temp = join(dir, `.tls.${process.pid}.${randomUUID()}.tmp`)
   const c = workerDbMcpCommand()
-  writeFileSync(path, `${JSON.stringify({ mcpServers: { [WORKER_DB_MCP_SERVER]: { command: c.command, args: c.args } } }, null, 2)}\n`, { mode: 0o600 })
-  chmodSync(path, 0o600)
+  try {
+    writeFileSync(temp, `${JSON.stringify({ mcpServers: { [WORKER_DB_MCP_SERVER]: { command: c.command, args: c.args } } }, null, 2)}\n`, { mode: 0o600, flag: "wx" })
+    chmodSync(temp, 0o600)
+    renameSync(temp, path)
+  } finally {
+    rmSync(temp, { force: true })
+  }
   return path
 }
 
@@ -409,8 +416,7 @@ export function buildHeadlessWorkerInvocation(opts: { family: WorkerFamily; prom
   // (--settings rejects mcpServers, XDG/project files are ignored), so its mcp(*) deny stays.
   const dbMcp = opts.dbMcp?.role === "zettlab" && opts.family !== "gemini" ? opts.dbMcp : null
   if (opts.family === "codex") {
-    const args = buildHeadlessCodexArgs(opts)
-    if (dbMcp) args.push(...codexWorkerDbMcpArgs())
+    const args = [...(dbMcp ? codexWorkerDbMcpArgs() : []), ...buildHeadlessCodexArgs(opts)]
     return { cmd: "codex", args }
   }
   if (opts.family === "gemini") {

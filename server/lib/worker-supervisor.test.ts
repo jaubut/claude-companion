@@ -810,14 +810,17 @@ describe("createWorkerSupervisor", () => {
       expect(kimiMac.env).toBeUndefined()
       expect(existsSync(join(macWt, ".kimi-code"))).toBe(false)
 
-      // codex + Zettlab: -c TOML overrides replace the user-level tls server for this exec only
-      const codex = buildHeadlessWorkerInvocation({ family: "codex", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
-      const cmdOverride = codex.args.findIndex((a) => a.startsWith("mcp_servers.tls.command="))
-      expect(cmdOverride).toBeGreaterThan(-1)
-      expect(codex.args[cmdOverride - 1]).toBe("-c")
-      expect(codex.args[cmdOverride]).toBe(`mcp_servers.tls.command=${JSON.stringify(process.execPath)}`)
-      const argsOverride = codex.args.find((a) => a.startsWith("mcp_servers.tls.args="))
-      expect(argsOverride).toBe(`mcp_servers.tls.args=${JSON.stringify([join(import.meta.dir, "worker-db-mcp.ts")])}`)
+      // codex + Zettlab: -c TOML overrides precede -- for fresh and resumed execs.
+      for (const resume of [false, true]) {
+        const codex = buildHeadlessWorkerInvocation({ family: "codex", prompt: "hi", sessionId: "s", resume, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
+        const cmdOverride = codex.args.findIndex((a) => a.startsWith("mcp_servers.tls.command="))
+        expect(cmdOverride).toBeGreaterThan(-1)
+        expect(cmdOverride).toBeLessThan(codex.args.indexOf("--"))
+        expect(codex.args[cmdOverride - 1]).toBe("-c")
+        expect(codex.args[cmdOverride]).toBe(`mcp_servers.tls.command=${JSON.stringify(process.execPath)}`)
+        const argsOverride = codex.args.find((a) => a.startsWith("mcp_servers.tls.args="))
+        expect(argsOverride).toBe(`mcp_servers.tls.args=${JSON.stringify([join(import.meta.dir, "worker-db-mcp.ts")])}`)
+      }
       const codexMac = buildHeadlessWorkerInvocation({ family: "codex", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "mac", home, worktree: wt } })
       expect(codexMac.args.some((a) => a.includes("mcp_servers"))).toBe(false)
 
@@ -986,7 +989,7 @@ sleep 30 & wait $!
       // Follow-up with nothing named stays codex (a null model must not fall back to claude).
       await sup.dispatchTask({ taskId: "cx-default", repo: "claude-companion", prompt: "Again" })
       expect(spawned[1]!.cmd).toBe("codex")
-      expect(spawned[1]!.args.slice(0, 2)).toEqual(["exec", "resume"])
+      expect(spawned[1]!.args.slice(codexWorkerDbMcpArgs().length, codexWorkerDbMcpArgs().length + 2)).toEqual(["exec", "resume"])
       expect(spawned[1]!.args).not.toContain("-m")
       finish(1)
 
@@ -1000,7 +1003,7 @@ sleep 30 & wait $!
       // Turn after completion: nothing named → recorded family + model.
       const t2 = await sup.dispatchTask({ taskId: "cx-astra", repo: "claude-companion", prompt: "Follow up" })
       expect(t2.ok && [t2.task.family, t2.task.model]).toEqual(["codex", "gpt-6-astra"])
-      expect(spawned[3]!.args).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6-astra", "--", "cx-thread", `Follow up\n\n${WORKER_FOOTER}`, ...codexWorkerDbMcpArgs()])
+      expect(spawned[3]!.args).toEqual([...codexWorkerDbMcpArgs(), "exec", "resume", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6-astra", "--", "cx-thread", `Follow up\n\n${WORKER_FOOTER}`])
       finish(3)
       // The turn-8 shape: family codex + a stale claude model → still the task's codex model.
       const t3 = await sup.dispatchTask({ taskId: "cx-astra", repo: "claude-companion", prompt: "Turn 8", family: "codex", model: "claude-opus-5-5" })
@@ -1161,7 +1164,7 @@ sleep 30 & wait $!
       expect(spawned[1]!.args).not.toContain("--settings")
       expect(spawned[2]!.args).toContain("--settings")
       expect(spawned[2]!.args[spawned[2]!.args.indexOf("--settings") + 1]).toContain("mcp(*)")
-      expect(spawned[1]!.args).toEqual([...buildHeadlessCodexArgs({ prompt: `Deploy\n\n${WORKER_FOOTER}`, sessionId: "ffff1111-2222-4333-8444-555555555551", resume: false, mode: "auto" }), ...codexWorkerDbMcpArgs()])
+      expect(spawned[1]!.args).toEqual([...codexWorkerDbMcpArgs(), ...buildHeadlessCodexArgs({ prompt: `Deploy\n\n${WORKER_FOOTER}`, sessionId: "ffff1111-2222-4333-8444-555555555551", resume: false, mode: "auto" })])
     } finally {
       rmSync(home, { recursive: true, force: true })
     }

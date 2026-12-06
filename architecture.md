@@ -44,7 +44,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/triage.ts` | 467 | lib | 11 | state: let liveResolver, let live, prCacheDrop: WeakMap |
 | `lib/canvas-event-snapshot.ts` | 459 | lib | 14 | state: laneSubscribers: Map, pendingSnapshots: Map |
 | `lib/command-list.ts` | 459 | lib | 21 |  |
-| `lib/worker-invocation.ts` | 449 | lib | 45 |  |
+| `lib/worker-invocation.ts` | 455 | lib | 45 |  |
 | `lib/questions.ts` | 446 | lib | 30 | state: pending: Map, expiryTimers: Map, handlers: Set, expiryHandlers: Set, resolvedHandlers: Set, parkedAnswers: Map, parkTimers: Map, answeredAtByKey: Map, recentlyAnswered: Map, recentlyFellThrough: Map |
 | `lib/submit-confirm.ts` | 446 | lib | 21 | state: watches: Set, paneLocks: Map |
 | `routes/api.ts` | 442 | route-host | 1 | state: HISTORY_KINDS: Set, HISTORY_FILTERS: Set · emits: super_auto, resolved · routes: 24 |
@@ -109,8 +109,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/vault-guard.ts` | 256 | lib | 19 | state: peers: WeakMap |
 | `wiring/orchestrator.ts` | 256 | lib | 15 | state: taskListeners: Set, let triageDigest · emits: orchestrator, orchestrator_task, orchestrator_channel |
 | `lib/media.ts` | 255 | lib | 10 | state: let mediaBytes, let seededFor, let active, inflight: Map |
+| `lib/worker-db-mcp.ts` | 255 | lib | 5 |  |
 | `lib/orphan-question.ts` | 254 | lib | 13 | state: raised: Map |
-| `lib/worker-db-mcp.ts` | 252 | lib | 5 |  |
 | `lib/body-tokens.ts` | 249 | lib | 17 |  |
 | `lib/dialog-watch.ts` | 249 | lib | 6 |  |
 | `wiring/triage-repos.ts` | 248 | lib | 5 | state: let live |

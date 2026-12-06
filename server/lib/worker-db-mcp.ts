@@ -65,11 +65,13 @@ function stripSqlNoise(sql: string): string {
     if (c === "-" && n === "-") {
       const nl = sql.indexOf("\n", i + 2)
       i = nl === -1 ? sql.length : nl
+      out += " "
       continue
     }
     if (c === "/" && n === "*") {
       const end = sql.indexOf("*/", i + 2)
       i = end === -1 ? sql.length : end + 2
+      out += " "
       continue
     }
     if (c === "'" || c === '"' || c === "`") {
@@ -207,6 +209,7 @@ export function createWorkerDbMcp(deps: WorkerDbMcpDeps = {}) {
     const id = typeof msg.id === "string" || typeof msg.id === "number" ? msg.id : null
     const method = typeof msg.method === "string" ? msg.method : ""
     if (!method) return rpcErr(id, -32600, "Invalid Request: missing method")
+    if (!("id" in msg) || msg.id === undefined) return null
     if (method.startsWith("notifications/")) return null
     if (method === "ping") return rpcOk(id, {})
     if (method === "initialize") {

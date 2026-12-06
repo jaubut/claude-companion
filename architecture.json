@@ -7559,7 +7559,7 @@
         },
         {
           "path": "lib/worker-db-mcp.ts",
-          "lines": 252,
+          "lines": 255,
           "kind": "lib",
           "exports": [
             "WORKER_DB_MCP_SERVER_NAME",
@@ -7606,7 +7606,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 449,
+          "lines": 455,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",

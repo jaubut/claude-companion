@@ -15,6 +15,11 @@ describe("assertReadOnlySql", () => {
     expect(assertReadOnlySql("SELECT updated_at, created_at FROM tasks")).toContain("updated_at")
   })
 
+  test("comments preserve SQL token separation", () => {
+    expect(() => assertReadOnlySql("WITH x AS (SELECT 1) DELETE/**/FROM tasks")).toThrow(/"delete" is not allowed/)
+    expect(assertReadOnlySql("SELECT/**/1")).toBe("SELECT/**/1")
+  })
+
   test("rejects writes, DDL, pragmas and non-SELECT leads", () => {
     for (const sql of [
       "INSERT INTO notes (id) VALUES ('x')",
@@ -70,6 +75,7 @@ describe("createWorkerDbMcp", () => {
     const init = await server.handleMessage({ jsonrpc: "2.0", id: "a", method: "initialize", params: {} })
     expect((init?.result as { serverInfo: { name: string } }).serverInfo.name).toBe("tls")
     expect(await server.handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull()
+    expect(await server.handleMessage({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 9 } })).toBeNull()
     expect((await server.handleMessage({ jsonrpc: "2.0", id: 9, method: "ping" }))?.result).toEqual({})
   })
 
@@ -97,7 +103,7 @@ describe("createWorkerDbMcp", () => {
   test("a write attempt is refused before any SQL runs", async () => {
     let ran = 0
     const server = createWorkerDbMcp({ query: async () => { ran++; return [] } })
-    for (const sql of ["DELETE FROM tasks", "UPDATE tasks SET done = 1", "INSERT INTO notes (id) VALUES ('x')", "SELECT 1; DROP TABLE notes"]) {
+    for (const sql of ["DELETE FROM tasks", "WITH x AS (SELECT 1) DELETE/**/FROM tasks", "UPDATE tasks SET done = 1", "INSERT INTO notes (id) VALUES ('x')", "SELECT 1; DROP TABLE notes"]) {
       const res = await server.callTool("query", { sql })
       expect(res.isError).toBe(true)
       expect(res.structuredContent.ok).toBe(false)
