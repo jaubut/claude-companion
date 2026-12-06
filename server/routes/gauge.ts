@@ -1,6 +1,6 @@
 import { checkBearer } from "../lib/auth"
 import { parseModReport } from "../lib/gauge"
-import { subscriptions } from "../lib/subscriptions"
+import { refreshAntigravityUsage, subscriptions } from "../lib/subscriptions"
 import { isLoopback, peerOf } from "../lib/vault-guard"
 import { gauge } from "../wiring/gauge"
 
@@ -13,7 +13,7 @@ import { gauge } from "../wiring/gauge"
 //   GET  /api/gauge  → { ok, account | null, sessions: [{ sessionKey, ctxTokens, ctxWindow, ctxPercent, source, at }] }
 //        Bearer-gated like every /api/*. Live updates ride the `gauge` WS frame.
 //   GET  /api/subscriptions → { ok, subscriptions: [{ provider, plan, windows, status, updatedAt }] }
-//        Claude / ChatGPT / Gemini plan usage for the widget (lib/subscriptions.ts, docs/subscriptions-api.md).
+//        Claude / ChatGPT / Gemini / Kimi plan usage for the widget (lib/subscriptions.ts, docs/subscriptions-api.md).
 // The Stop-hook transcript fallback and the session-end drop live in routes/hooks.ts.
 export async function handleGaugeRoute(req: Request, url: URL): Promise<Response | null> {
   if (url.pathname === "/hooks/gauge" && req.method === "POST") {
@@ -30,6 +30,7 @@ export async function handleGaugeRoute(req: Request, url: URL): Promise<Response
     return Response.json(gauge.snapshot())
   }
   if (url.pathname === "/api/subscriptions" && req.method === "GET") {
+    await refreshAntigravityUsage()
     return Response.json({ ok: true, subscriptions: subscriptions(gauge.snapshot().account) })
   }
   return null

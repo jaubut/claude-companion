@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { classifyPromptRoute, shouldSwitchWarmAgyModel } from "../lib/adaptive-routing"
+import { getAuthToken } from "../lib/auth"
 import { BRAIN_AGENT } from "../lib/brain"
 import {
   type BrainEffortTier, type BrainFamily, brainFamilyForModel,
@@ -25,7 +26,7 @@ import { transcriptPath } from "../lib/session-titles"
 import { type Session, listSessions, recordSession, removeSessionByKey, setSessionModel } from "../lib/sessions"
 import type { DynamicSkillRegistry } from "../lib/skill-retrieval"
 import { type SpawnResult, ensureFolderTrusted } from "../lib/spawn-session"
-import { type StreamJsonEvent, agyBin, agyBrainSettings, buildHeadlessGeminiArgs, buildPersistentGeminiArgs, formatGeminiStreamInput } from "../lib/worker-invocation"
+import { type StreamJsonEvent, agyBin, agyBrainSettings, buildHeadlessGeminiArgs, buildHeadlessKimiArgs, buildPersistentGeminiArgs, formatGeminiStreamInput, kimiBin } from "../lib/worker-invocation"
 import { purgePhantomBrainAgySessions } from "../lib/worker-session"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, buildHeadlessClaudeArgs, defaultSpawnWorker, parseStreamJsonLine } from "../lib/worker-supervisor"
 
@@ -55,6 +56,20 @@ export function writeBrainMcpConfig(dir = join(homedir(), ".claude-companion"), 
   const headersHelper = join(import.meta.dir, "..", "..", "scripts", "board-mcp-headers.sh")
   mkdirSync(dir, { recursive: true })
   writeFileSync(path, JSON.stringify({ mcpServers: { board: { type: "http", url: `http://127.0.0.1:${port}/api/mcp/board`, headersHelper } } }, null, 2), { mode: 0o600 })
+  chmodSync(path, 0o600)
+  return path
+}
+
+/** Kimi reads project MCP config from .kimi-code/mcp.json; credentials stay in the child environment. */
+export function writeBrainKimiMcpConfig(brainDir = BRAIN_DIR, home = homedir(), port = Number(process.env.COMPANION_PORT) || 4245): string {
+  const path = join(brainDir, ".kimi-code", "mcp.json")
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify({
+    mcpServers: {
+      board: { url: `http://127.0.0.1:${port}/api/mcp/board`, bearerTokenEnvVar: "COMPANION_AUTH_TOKEN" },
+      tls: { command: join(home, ".bun", "bin", "bun"), args: [join(home, ".agents", "mcp-tls", "index.ts")] },
+    },
+  }, null, 2), { mode: 0o600 })
   chmodSync(path, 0o600)
   return path
 }
@@ -102,7 +117,7 @@ export function createHeadlessBrainRunner(hooks: {
   }
   interface WarmAgyEntry { handle: SpawnedPersistentWorkerHandle; model: string; retired: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
   interface OneShotState { acc: BrainTurnAccumulator; cancelled: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
-  let currentSessionId = "", agyConversationId = "", agyBootPrefixSent = false
+  let currentSessionId = "", agyConversationId = "", kimiConversationId = "", agyBootPrefixSent = false
   let sessionModel: string | null = null
   let sessionStarted = false, brainAlive = false, delivering = false, turnInFlight = false
   let activeHandle: SpawnedWorkerHandle | null = null, activeOneShot: OneShotState | null = null
@@ -217,10 +232,12 @@ export function createHeadlessBrainRunner(hooks: {
       const dir = tempPromptDir; tempPromptDir = null
       try { rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
     }
-    const cmd = family === "gemini" ? agyBin() : "claude"
+    const cmd = family === "gemini" ? agyBin() : family === "kimi" ? kimiBin() : "claude"
     const args = family === "gemini"
       ? buildHeadlessGeminiArgs({ prompt, sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings(), onTempDir: (d) => { tempPromptDir = d } })
-      : buildBrainClaudeArgs({ prompt, sessionId: currentSessionId, resume: sessionStarted, mode: "auto", model: turnModel, mcpConfig: mcpConfig || undefined })
+      : family === "kimi"
+        ? buildHeadlessKimiArgs({ prompt, sessionId: kimiConversationId, resume: !!kimiConversationId, mode: "auto", model: turnModel, agentFile: join(BRAIN_DIR, "kimi-agent.md"), onTempDir: (d) => { tempPromptDir = d } })
+        : buildBrainClaudeArgs({ prompt, sessionId: currentSessionId, resume: sessionStarted, mode: "auto", model: turnModel, mcpConfig: mcpConfig || undefined })
     acc.resetBlocks()
     lastTurnReply = ""
     turnInFlight = true
@@ -230,11 +247,16 @@ export function createHeadlessBrainRunner(hooks: {
     const metrics = newMetrics(currentSessionId, turnModel, prepared)
     let settled = false, resultReply = ""
     try {
+      const env: NodeJS.ProcessEnv = { ...process.env, COMPANION_TASK_ID: BRAIN_AGENT, DISPATCH_HEADLESS: "1", COMPANION_BOARD_CALLER: "brain" }
+      if (family === "kimi") {
+        env.COMPANION_AUTH_TOKEN = getAuthToken()
+        env.KIMI_CODE_TRUST_WORKSPACE = "1"
+      }
       const handle = spawnOneShot({
         cmd,
         args,
         cwd: BRAIN_DIR,
-        env: { ...process.env, COMPANION_TASK_ID: BRAIN_AGENT, DISPATCH_HEADLESS: "1", COMPANION_BOARD_CALLER: "brain" },
+        env,
         onStdoutLine(line) {
           commandCatalog.noteLine(BRAIN_DIR, line)
           if (settled || oneShotState.cancelled) return
@@ -243,6 +265,7 @@ export function createHeadlessBrainRunner(hooks: {
           if (!ev) return
           if (ev.sessionId) {
             if (family === "gemini") { agyConversationId = ev.sessionId; setKv("agy_conversation_id", ev.sessionId) }
+            else if (family === "kimi") { kimiConversationId = ev.sessionId; setKv("kimi_conversation_id", ev.sessionId) }
             else currentSessionId = ev.sessionId
             purgePhantomBrainAgySessions(BRAIN_DIR, currentSessionId, agyConversationId)
             sessionStarted = true
@@ -412,15 +435,16 @@ export function createHeadlessBrainRunner(hooks: {
       const nextModel = resolveBrainSessionModel(m, hooks.env)
       const nextFamily = brainFamilyForModel(nextModel)
       setKv("brain_model", m)
-      setKv("brain_model_explicit_effort", /(?:-high|\(high\))$/i.test(m) ? "1" : "")
+      setKv("brain_model_explicit_effort", /(?:-x?high|\(x?high\))$/i.test(m) ? "1" : "")
       setKv("brain_model_explicit_argon", /argon/i.test(m) ? "1" : "")
       sessionModel = nextModel
       if (prevModel && prevModel !== nextModel && !isBusy()) stopWarmAgy("stop")
       if (prevFamily && prevFamily !== nextFamily) {
         stopWarmAgy("stop")
-        agyConversationId = ""; agyBootPrefixSent = false
+        agyConversationId = ""; kimiConversationId = ""; agyBootPrefixSent = false
         sessionInjectedSkills.clear()
         setKv("agy_conversation_id", "")
+        setKv("kimi_conversation_id", "")
         sessionStarted = false
       }
       syncSession(sessionModel)
@@ -440,18 +464,25 @@ export function createHeadlessBrainRunner(hooks: {
       sessionModel = resolveBrainSessionModel(getBrainModel(hooks.env), hooks.env)
       const family = brainFamilyForModel(sessionModel)
       const savedAgyConv = resume ? (getKv("agy_conversation_id") || "").trim() : ""
+      const savedKimiConv = resume ? (getKv("kimi_conversation_id") || "").trim() : ""
       const hasResumeTranscript = family === "gemini"
         ? !!savedAgyConv
-        : !!resume && existsSync(transcriptPath(BRAIN_DIR, resume))
+        : family === "kimi"
+          ? !!savedKimiConv
+          : !!resume && existsSync(transcriptPath(BRAIN_DIR, resume))
       sessionInjectedSkills.clear()
       if (!hasResumeTranscript) {
         purgeStaleBrainSessions()
-        agyConversationId = ""; agyBootPrefixSent = false
+        agyConversationId = ""; kimiConversationId = ""; agyBootPrefixSent = false
         setKv("agy_conversation_id", "")
+        setKv("kimi_conversation_id", "")
       } else if (family === "gemini") {
         agyConversationId = savedAgyConv
         agyBootPrefixSent = true
+      } else if (family === "kimi") {
+        kimiConversationId = savedKimiConv
       }
+      if (family === "kimi") writeBrainKimiMcpConfig()
       currentSessionId = hasResumeTranscript && resume ? resume : randomUUID()
       sessionStarted = hasResumeTranscript
       brainAlive = true
@@ -552,7 +583,7 @@ export function createHeadlessBrainRunner(hooks: {
         }
         return startOneShotTurn(prompt, effectiveModel, "gemini", prepared, acc)
       }
-      return startOneShotTurn(prepared.promptToSend, effectiveModel, "claude", prepared)
+      return startOneShotTurn(prepared.promptToSend, effectiveModel, family, prepared)
     },
   }
 }

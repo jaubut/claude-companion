@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import type { GaugeAccount } from "./gauge"
-import { chatgptSubscription, claudePlan, claudeSubscription, parseCodexRollout, resetSubscriptionsCache, subscriptions, type Subscription } from "./subscriptions"
+import { chatgptSubscription, claudePlan, claudeSubscription, parseAntigravityUsage, parseCodexRollout, refreshAntigravityUsage, resetSubscriptionsCache, subscriptions, type Subscription } from "./subscriptions"
 
 // Parsers run on captured fixtures (docs/fixtures/subscriptions/); the
 // assembled shape is checked against the iOS contract fixture.
@@ -107,8 +107,42 @@ describe("chatgpt (codex rollout)", () => {
   })
 })
 
+describe("antigravity", () => {
+  const text = [
+    "Gemini Models\tWeekly Limit Remaining\t85%\t2026-12-13T00:00:43Z",
+    "Gemini Models\tFive Hour Limit Remaining\t40%\t2026-12-07T01:10:14Z",
+    "Claude and GPT models\tWeekly Limit Remaining\t99%\t2026-12-10T19:13:25Z",
+    "Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z",
+  ].join("\n")
+
+  test("parses remaining quotas into used windows with model groups and drops the unset reset", () => {
+    expect(parseAntigravityUsage(text, Date.parse("2026-12-06T20:00:00Z"))).toEqual({
+      provider: "gemini", plan: null, status: "ok", updatedAt: "2026-12-06T20:00:00.000Z",
+      windows: [
+        { label: "weekly", usedPct: 15, resetsAt: "2026-12-13T00:00:43.000Z", modelGroup: "Gemini models" },
+        { label: "5h", usedPct: 60, resetsAt: "2026-12-07T01:10:14.000Z", modelGroup: "Gemini models" },
+        { label: "weekly", usedPct: 1, resetsAt: "2026-12-10T19:13:25.000Z", modelGroup: "Claude and GPT models" },
+        { label: "5h", usedPct: 0, resetsAt: null, modelGroup: "Claude and GPT models" },
+      ],
+    })
+    expect(parseAntigravityUsage("failed", NOW)).toBeNull()
+  })
+
+  test("refreshes through an injected command and caches for five minutes", async () => {
+    resetSubscriptionsCache()
+    let calls = 0
+    const run = async () => { calls++; return text }
+    const now = Date.parse("2026-12-06T20:00:00Z")
+    await refreshAntigravityUsage(now, "/unused", run)
+    await refreshAntigravityUsage(now + 60_000, "/unused", run)
+    expect(calls).toBe(1)
+    expect(subscriptions(null, now).find((s) => s.provider === "gemini")?.windows).toHaveLength(4)
+    resetSubscriptionsCache()
+  })
+})
+
 describe("subscriptions()", () => {
-  test("reads a fake home: state db → rollout; claude.json plan; gemini unknown; matches the contract shape", () => {
+  test("reads a fake home: state db → rollout; claude.json plan; gemini and kimi unknown; matches the contract shape", () => {
     resetSubscriptionsCache()
     const home = mkdtempSync(join(tmpdir(), "subs-"))
     mkdirSync(join(home, ".codex"))
@@ -121,7 +155,7 @@ describe("subscriptions()", () => {
     writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount: JSON.parse(fixture("claude-oauth-account.json")) }))
 
     const subs = subscriptions(account([{ kind: "seven_day", percentUsed: 64, resetsAt: "2026-11-20T13:00:00Z" }]), NOW, home)
-    expect(subs.map((s) => [s.provider, s.plan, s.status])).toEqual([["claude", "Max 20x", "ok"], ["chatgpt", "Pro Lite", "ok"], ["gemini", null, "unknown"]])
+    expect(subs.map((s) => [s.provider, s.plan, s.status])).toEqual([["claude", "Max 20x", "ok"], ["chatgpt", "Pro Lite", "ok"], ["gemini", null, "unknown"], ["kimi", null, "unknown"]])
 
     // Cached: the rollout is not re-read within CACHE_MS.
     writeFileSync(rollout, "")

@@ -2,7 +2,7 @@ import { companionLog } from "../lib/log"
 import { ESC_SETTLE_MS } from "../lib/command-list"
 import type { Dialog } from "../lib/dialogs"
 import { choicesFrom, isModelPicker, openRefusal, setKeys, type ModelChoice, type ModelScope } from "../lib/model-control"
-import { recordSession, resolveSession, setSessionModel, type Session } from "../lib/sessions"
+import { recordSession, removeSessionByKey, resolveSession, setSessionModel, type Session } from "../lib/sessions"
 import { type SessionPane, sessionPaneOf } from "../lib/session-pane"
 import { dialogWatcher } from "../wiring/dialogs"
 import { checked, jsonObject } from "../lib/json-body"
@@ -31,6 +31,7 @@ const HEADLESS_MODELS: HeadlessModelEntry[] = [
   { id: "o3", family: "codex", text: "o3 (Codex) · Deep reasoning model", aliases: ["o3"] },
   { id: "gemini-pro-orchestrator", family: "gemini", text: "Orchestrator (Carbon) · Multi-agent /boost engine", aliases: ["gemini-pro-orchestrator", "orchestrator", "orchestrator (carbon)"] },
   { id: "gemini-pro-orchestrator-argon", family: "gemini", text: "Orchestrator (Argon) · Fast multi-agent /boost engine", aliases: ["gemini-pro-orchestrator-argon", "orchestrator (argon)"] },
+  { id: "gemini-4-neon-xhigh", family: "gemini", text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", aliases: ["gemini-4-neon-xhigh", "gemini 4 neon (xhigh)"] },
   { id: "gemini-4-hydrogen-high", family: "gemini", text: "Gemini 4 Hydrogen (High) · Deepest reasoning", aliases: ["gemini-4-hydrogen-high", "gemini 4 hydrogen (high)", "hydrogen"] },
   { id: "Gemini 4 Argon (Low)", family: "gemini", text: "Gemini 4 Argon (Low) · Fast low-effort reasoning", aliases: ["gemini-4-argon-low", "gemini 4 argon (low)", "gemini-4-argon", "gemini 4 argon"] },
   { id: "Gemini 4 Argon (Medium)", family: "gemini", text: "Gemini 4 Argon (Medium) · Balanced reasoning", aliases: ["gemini-4-argon-medium", "gemini 4 argon (medium)"] },
@@ -40,10 +41,11 @@ const HEADLESS_MODELS: HeadlessModelEntry[] = [
   { id: "Gemini 4 Carbon (High)", family: "gemini", text: "Gemini 4 Carbon (High) · Frontier multimodal", aliases: ["gemini-4-carbon-high", "gemini 4 carbon (high)"] },
   { id: "Gemini 3.8 Flash (High)", family: "gemini", text: "Gemini 3.8 Flash (High) · High-speed agentic", aliases: ["gemini-3.8-flash-high", "gemini 3.8 flash (high)", "gemini 3.8 flash"] },
   { id: "gemini-3.1-pro-preview", family: "gemini", text: "Gemini 3.1 Pro · Google flagship multimodal agent", aliases: ["gemini-3.1-pro-preview", "gemini"] },
-  { id: "kimi-for-coding", family: "kimi", text: "Kimi for Coding · Kimi subscription default", aliases: ["kimi", "kimi-for-coding", "kimi-code/kimi-for-coding"] },
-  { id: "kimi-for-coding-highspeed", family: "kimi", text: "Kimi for Coding Highspeed · Faster Kimi turns", aliases: ["kimi-for-coding-highspeed", "kimi highspeed"] },
-  { id: "k3.1-pro-highspeed", family: "kimi", text: "K3.1 Pro Highspeed · Kimi pro model", aliases: ["k3.1-pro-highspeed", "k3.1"] },
-  { id: "k3-256k", family: "kimi", text: "K3 256k · Long-context Kimi", aliases: ["k3-256k", "k3"] },
+  { id: "kimi-code/kimi-for-coding", family: "kimi", text: "Kimi for Coding · Kimi subscription default", aliases: ["kimi", "kimi-for-coding", "kimi-code/kimi-for-coding"] },
+  { id: "kimi-code/kimi-for-coding-highspeed", family: "kimi", text: "Kimi for Coding Highspeed · Faster Kimi turns", aliases: ["kimi-for-coding-highspeed", "kimi highspeed"] },
+  { id: "kimi-code/k3.1-pro", family: "kimi", text: "K3.1 Pro · Highest-quality Kimi Brain", aliases: ["k3.1-pro", "k3.1"] },
+  { id: "kimi-code/k3.1-pro-highspeed", family: "kimi", text: "K3.1 Pro Highspeed · Kimi pro model", aliases: ["k3.1-pro-highspeed", "k3.1 highspeed"] },
+  { id: "kimi-code/k3-256k", family: "kimi", text: "K3 256k · Long-context Kimi", aliases: ["k3-256k", "k3"] },
 ]
 
 function isHeadlessSession(session: Session | null): boolean {
@@ -58,11 +60,13 @@ function headlessCatalogFor(session: Session): HeadlessModelEntry[] {
   // A desk turn passes the id as --model: its own family, never the router's "auto".
   if (isDeskRow(session)) return HEADLESS_MODELS.filter((m) => m.family === session.agent && m.id !== "auto")
   if (session.taskId === "brain") {
-    return HEADLESS_MODELS.filter((m) => m.family === "claude" || m.family === "gemini")
+    const pins = new Set(["gemini-4-neon-xhigh", "kimi-code/k3.1-pro", "claude-opus-5-5"])
+    return HEADLESS_MODELS.filter((m) => pins.has(m.id))
   }
-  if (session.taskId === AGY_BRAIN_TASK_ID || session.agent === "gemini") {
+  if (session.taskId === AGY_BRAIN_TASK_ID || (!session.taskId && session.agent === "gemini")) {
     return HEADLESS_MODELS.filter((m) => m.family === "gemini")
   }
+  if (session.taskId) return HEADLESS_MODELS.filter((m) => m.id !== "auto")
   return HEADLESS_MODELS
 }
 
@@ -73,7 +77,7 @@ function buildHeadlessChoices(session: Session): ModelChoice[] {
     : session.agent === "codex"
       ? "gpt-5.4"
       : session.agent === "kimi"
-        ? "kimi-for-coding"
+        ? "kimi-code/kimi-for-coding"
         : session.taskId === "brain"
           ? "gemini-4-carbon-low"
           : "gemini-4-carbon-high"
@@ -82,7 +86,7 @@ function buildHeadlessChoices(session: Session): ModelChoice[] {
       ? (session.model || getBrainModel())
       : session.taskId === AGY_BRAIN_TASK_ID
         ? (session.model || getAgyBrainModel())
-        : (deskRunner.modelFor(session.sessionId) || session.model || fallbackModel)
+        : (session.taskId ? workerSupervisor.getTask(session.taskId)?.model : null) || deskRunner.modelFor(session.sessionId) || session.model || fallbackModel
   ).trim().toLowerCase().replace(/\[1m\]$/, "")
   let matchedIndex = catalog.findIndex((m) => m.id.toLowerCase() === rawCurrent || m.aliases.includes(rawCurrent))
   if (matchedIndex < 0) matchedIndex = 0
@@ -239,18 +243,24 @@ export async function handleModelRoute(req: Request, url: URL): Promise<Response
         log(`set (desk) → "${picked.id}" scope=${scope} on ${session.label || session.key}`)
         return Response.json({ ok: true, key: session.key, scope, chosen: { index, text: picked.text, current: true } })
       }
+      let selectedSession = session
       if (session.taskId === "brain") {
         setBrainModel(picked.id)
       } else if (session.taskId === AGY_BRAIN_TASK_ID) {
         setAgyBrainModel(picked.id)
       } else if (session.taskId) {
-        workerSupervisor.setTaskModel(session.taskId, picked.id)
+        const task = workerSupervisor.setTaskModel(session.taskId, picked.id)
+        selectedSession = (task && resolveSession(`${task.family}:sid:${task.sessionId}`)) || {
+          ...session, agent: picked.family, sessionId: task?.sessionId ?? session.sessionId,
+        }
       }
-      setSessionModel(session.key, picked.id)
-      recordSession({ ...session, model: picked.id }, { sessionIdConfirmed: true })
+      setSessionModel(selectedSession.key, picked.id)
+      const recorded = recordSession({ ...selectedSession, model: picked.id }, { sessionIdConfirmed: true })
+      const responseKey = recorded?.key ?? selectedSession.key
+      if (responseKey !== session.key) removeSessionByKey(session.key)
       const chosen: ModelChoice = { index, text: picked.text, current: true }
       log(`set (headless) → "${picked.id}" scope=${scope} on ${session.label || session.key}`)
-      return Response.json({ ok: true, key: session.key, scope, chosen })
+      return Response.json({ ok: true, key: responseKey, scope, chosen })
     }
 
     const pane = sessionPaneOf(session)

@@ -2,7 +2,7 @@ import { getKv } from "./brain-store"
 import { DEFAULT_GEMINI_BRAIN_MODEL } from "./worker-invocation"
 
 export type BrainEffortTier = "low" | "medium" | "high"
-export type BrainFamily = "claude" | "gemini"
+export type BrainFamily = "claude" | "gemini" | "kimi"
 
 export function resolveBrainEffortDefault(env: Record<string, string | undefined> = process.env): BrainEffortTier {
   const raw = env.COMPANION_BRAIN_EFFORT_DEFAULT?.trim().toLowerCase()
@@ -46,7 +46,8 @@ export function getBrainModel(env: Record<string, string | undefined> = process.
 
 export function brainFamilyForModel(model: string): BrainFamily {
   const m = model.trim().toLowerCase()
-  return m.startsWith("gemini") || m.startsWith("orchestrator") ? "gemini" : "claude"
+  if (m.startsWith("gemini") || m.startsWith("orchestrator")) return "gemini"
+  return /^(kimi[-/. ]|k[23][-.])/.test(m) ? "kimi" : "claude"
 }
 
 export function resolveBrainSessionModel(configured: string, env: Record<string, string | undefined> = process.env): string {

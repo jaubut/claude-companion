@@ -190,7 +190,9 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
    *  (`attached`, worker-spawn.ts). The spawn error, or null. */
   function runTurn(task: InternalTask, start: (cb: Pick<SpawnWorkerOpts, "onStdoutLine" | "onStderrLine" | "onExit">) => SpawnedWorkerHandle,
     o: { timeoutS?: number; cleanup?: () => void; attached?: boolean }): string | null {
-    const myTurn = task.activeTurn, myJobId = task.jobId, family = task.family
+    const myTurn = task.activeTurn, myJobId = task.jobId, family = task.family, initialSessionId = task.sessionId
+    let adoptedSessionId: string | null = null
+    const ownsSession = () => task.family === family && (task.sessionId === initialSessionId || task.sessionId === adoptedSessionId)
     let settled = false
     let lastOutputAt = deps.now()
     let resolveExit!: () => void
@@ -220,15 +222,15 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
           if (!ev) return
           task.updatedAt = deps.now()
           const prevSid = task.sessionId; const prevStarted = task.sessionStarted; const prevPrUrl = task.prUrl; const prevResult = task.result
-          if (ev.sessionId) { task.sessionId = ev.sessionId; task.sessionStarted = true }
+          if (ev.sessionId && ownsSession()) { adoptedSessionId = ev.sessionId; task.sessionId = ev.sessionId; task.sessionStarted = true }
           if (ev.prUrl) task.prUrl = ev.prUrl
           // Each turn keeps its own text: a later turn (a background-task notification) never overwrites an earlier report.
           if (ev.assistantText || ev.resultText || ev.step || ev.plan) {
             // Output after a `result`: the worker is working again, so it isn't idle yet.
             if (task.reapTimer) { clearTimeout(task.reapTimer); task.reapTimer = null }
             const cur = openTurn(task, task.updatedAt)
-            if (ev.assistantText) { cur.result = ev.assistantText; task.sessionStarted = true }
-            if (ev.resultText) { cur.result = ev.resultText; task.sessionStarted = true }
+            if (ev.assistantText) { cur.result = ev.assistantText; if (ownsSession()) task.sessionStarted = true }
+            if (ev.resultText) { cur.result = ev.resultText; if (ownsSession()) task.sessionStarted = true }
             if (ev.prUrl) cur.prUrl = ev.prUrl
           }
           const turnEnded = !!ev.done && closeTurn(task, ev.isError ? "failed" : "completed", task.updatedAt)
@@ -294,7 +296,8 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
           }
           const complete = (link: string | null) => {
             const note = link === "timeout" ? " (PR link still pending)" : link && link !== "linked" && link !== "not_linked" ? ` (not linked: ${link})` : ""
-            task.sessionStarted = true; task.status = "completed"; task.pct = 100
+            if (ownsSession()) task.sessionStarted = true
+            task.status = "completed"; task.pct = 100
             task.step = task.prUrl ? `PR ready: ${task.prUrl}${note}` : "Turn completed"
             if (!task.turnReportedTerminal) {
               task.turnReportedTerminal = true
@@ -377,10 +380,11 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
       if (model && !SAFE_IDENTIFIER_RE.test(model)) return { ok: false, status: 400, error: "invalid_model" }
       const existing = tasks.get(taskId)
       // A follow-up turn keeps the task's recorded family unless the caller names a family, agent or model.
-      const family = existing && !input.family?.trim() && !agent && !model
+      const initialFamily = existing && !input.family?.trim() && !agent && !model
         ? existing.family
         : resolveWorkerFamily({ family: input.family, agent, model })
-      if (!family) return { ok: false, status: 400, error: "invalid_family" }
+      if (!initialFamily) return { ok: false, status: 400, error: "invalid_family" }
+      let family = initialFamily
 
       if (existing && existing.repo !== repo) return { ok: false, status: 409, error: `task_repo_mismatch: ${taskId} belongs to ${existing.repo}` }
       // A targetBranch task starts fresh, once: never on a leftover (half-merged) worktree or a resumed session.
@@ -406,7 +410,6 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         if (!wt.ok) return { ok: false, status: 500, error: wt.error }
         deps.trust(wt.worktree)
         const otherBranch = wt.branch !== `dispatch/${taskId}` ? wt.branch : null
-        const familyChanged = !!existing && existing.family !== family
         // Every dispatch must present its claim: the stored one is never inherited, since anyone with the task id
         // (list_tasks shows it) can dispatch. The exact claim a bound task holds keeps it bound without asking the row
         // again (its first PR may already have taken it); any other claim is checked itself, and a refusal never falls back.
@@ -418,6 +421,7 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const claimStatus: ClaimStatus = !claim ? "absent" : bind === true ? "verified" : bind === null ? "pending" : `claim_refused:${bind}`
 
         const now = deps.now()
+        const familyChanged = !!existing && existing.family !== family
         const resume = !!existing && existing.sessionStarted && !familyChanged
         const sessionId = (existing && !familyChanged) ? existing.sessionId : deps.uuid()
         const title = (input.title?.trim() || existing?.title || prompt.split("\n")[0] || taskId).slice(0, 200)
@@ -427,20 +431,21 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const storedModel = existing && !familyChanged ? usable(existing.model) : null
         // A chosen model (this dispatch's, or one pinned earlier by a dispatch or the picker) beats the router, retry escalation included.
         const explicitModel = usable(model) ?? (existing?.modelPinned ? storedModel : null)
-        const routed = family === "claude"
-          ? await decideWorkerModel({
-              repo,
-              title,
-              prompt,
-              turnCount: myTurn,
-              explicitModel,
-              existingModel: storedModel,
-              priorReason: existing && !familyChanged ? existing.routeReason : null,
-            })
-          : null
+        const routed = await decideWorkerModel({
+          repo,
+          title,
+          prompt,
+          turnCount: myTurn,
+          explicitModel,
+          existingModel: storedModel,
+          family,
+          allowFamilyChange: !existing && !input.family?.trim() && !agent && !model,
+          priorReason: existing?.routeReason ?? null,
+        })
+        if (!explicitModel) family = routed.family
         // Codex / gemini run outside the Claude sandbox and load their own; only a Claude worker needs them passed in.
         const secrets = family === "claude" ? await loadAgentSecrets() : {}
-        const effectiveModel = explicitModel ?? routed?.model ?? storedModel ?? (family === "gemini" ? DEFAULT_GEMINI_WORKER_MODEL : null)
+        const effectiveModel = explicitModel ?? (routed.model || storedModel || (family === "gemini" ? DEFAULT_GEMINI_WORKER_MODEL : null))
         const repoSlug = repo.toLowerCase().replace(/[^a-z0-9_-]/g, "-")
         const builder = `builder-${deps.host.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-${repoSlug}-${taskId}`
         // Use `:` separator on turn 2+ (`:` is forbidden in TASK_ID_RE so it can never collide with another taskId).

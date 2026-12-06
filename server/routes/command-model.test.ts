@@ -86,4 +86,105 @@ test("model open/set: one claude-only list (no auto), index round-trips, current
   const gemChoices = gemOpen.body.choices as Array<{ index: number; text: string; current: boolean }>
   expect(gemChoices.find((c) => c.current)?.text).toStartWith("Gemini 4 Carbon (High)")
   removeSessionByKey(gemRow.key)
+
+  const { getBrainModel, setBrainModel } = await import("../wiring/brain")
+  const previousBrainModel = getBrainModel()
+  const brainRow = recordSession({ cwd: dir, agent: "claude", sessionId: "brain-sid", taskId: "brain", herdrPane: "headless:brain", model: "claude-opus-5-5" }, { sessionIdConfirmed: true })!
+  const brainOpen = await post("/api/model/open", { key: brainRow.key })
+  const brainChoices = brainOpen.body.choices as Array<{ index: number; text: string; current: boolean }>
+  expect(brainChoices.map((c) => c.text)).toEqual([
+    "Opus 5.5 · Most capable for complex work",
+    "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning",
+    "K3.1 Pro · Highest-quality Kimi Brain",
+  ])
+  const kimi = brainChoices.find((c) => c.text.startsWith("K3.1 Pro ·"))!
+  expect(kimi).toBeDefined()
+  const brainSet = await post("/api/model/set", { key: brainRow.key, index: kimi.index, scope: "session" })
+  expect(brainSet.body).toMatchObject({ ok: true, chosen: { index: kimi.index, text: kimi.text, current: true } })
+  expect(getBrainModel()).toBe("kimi-code/k3.1-pro")
+  const brainAgain = await post("/api/model/open", { key: brainRow.key })
+  expect((brainAgain.body.choices as typeof brainChoices).find((c) => c.current)?.index).toBe(kimi.index)
+  setBrainModel(previousBrainModel)
+  removeSessionByKey(brainRow.key)
+})
+
+test("worker model open/set: the full stable four-family catalog round-trips every entry without auto", async () => {
+  const expected = [
+    { text: "Opus 5.5 · Most capable for complex work", id: "claude-opus-5-5", family: "claude" },
+    { text: "Sonnet 5.5 · Best for everyday tasks", id: "claude-sonnet-5-5", family: "claude" },
+    { text: "Fable 5.1 · Fast & expressive", id: "claude-fable-5-1", family: "claude" },
+    { text: "Haiku 4.5 · Fastest for quick answers", id: "claude-haiku-4-5", family: "claude" },
+    { text: "Sonnet 5 · Previous generation Sonnet", id: "claude-sonnet-5", family: "claude" },
+    { text: "Opus 5 · Previous generation Opus", id: "claude-opus-5", family: "claude" },
+    { text: "GPT-5.4 (Codex) · OpenAI flagship coding agent", id: "gpt-5.4", family: "codex" },
+    { text: "o3 (Codex) · Deep reasoning model", id: "o3", family: "codex" },
+    { text: "Orchestrator (Carbon) · Multi-agent /boost engine", id: "gemini-pro-orchestrator", family: "gemini" },
+    { text: "Orchestrator (Argon) · Fast multi-agent /boost engine", id: "gemini-pro-orchestrator-argon", family: "gemini" },
+    { text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", id: "gemini-4-neon-xhigh", family: "gemini" },
+    { text: "Gemini 4 Hydrogen (High) · Deepest reasoning", id: "gemini-4-hydrogen-high", family: "gemini" },
+    { text: "Gemini 4 Argon (Low) · Fast low-effort reasoning", id: "Gemini 4 Argon (Low)", family: "gemini" },
+    { text: "Gemini 4 Argon (Medium) · Balanced reasoning", id: "Gemini 4 Argon (Medium)", family: "gemini" },
+    { text: "Gemini 4 Argon (High) · Deep reasoning", id: "Gemini 4 Argon (High)", family: "gemini" },
+    { text: "Gemini 4 Carbon (Low) · Fast low-effort Brain default", id: "Gemini 4 Carbon (Low)", family: "gemini" },
+    { text: "Gemini 4 Carbon (Medium) · Balanced frontier multimodal", id: "Gemini 4 Carbon (Medium)", family: "gemini" },
+    { text: "Gemini 4 Carbon (High) · Frontier multimodal", id: "Gemini 4 Carbon (High)", family: "gemini" },
+    { text: "Gemini 3.8 Flash (High) · High-speed agentic", id: "Gemini 3.8 Flash (High)", family: "gemini" },
+    { text: "Gemini 3.1 Pro · Google flagship multimodal agent", id: "gemini-3.1-pro-preview", family: "gemini" },
+    { text: "Kimi for Coding · Kimi subscription default", id: "kimi-code/kimi-for-coding", family: "kimi" },
+    { text: "Kimi for Coding Highspeed · Faster Kimi turns", id: "kimi-code/kimi-for-coding-highspeed", family: "kimi" },
+    { text: "K3.1 Pro · Highest-quality Kimi Brain", id: "kimi-code/k3.1-pro", family: "kimi" },
+    { text: "K3.1 Pro Highspeed · Kimi pro model", id: "kimi-code/k3.1-pro-highspeed", family: "kimi" },
+    { text: "K3 256k · Long-context Kimi", id: "kimi-code/k3-256k", family: "kimi" },
+  ]
+  const { getSessionByKey, removeSessionByKey } = await import("../lib/sessions")
+  let row = recordSession({ cwd: dir, agent: "gemini", sessionId: "worker-picker-sid", taskId: "worker-picker-task", herdrPane: "headless:worker:worker-picker-task", model: "" }, { sessionIdConfirmed: true })!
+  const keys = new Set([row.key])
+  try {
+    const first = await post("/api/model/open", { key: row.key })
+    expect(first.status).toBe(200)
+    const firstChoices = first.body.choices as Array<{ index: number; text: string; current: boolean }>
+    expect(firstChoices.map((c) => c.text)).toEqual(expected.map((m) => m.text))
+    expect(firstChoices.map((c) => c.index)).toEqual(expected.map((_, index) => index))
+    expect(firstChoices.some((c) => c.text.startsWith("Auto"))).toBe(false)
+    expect(firstChoices.find((c) => c.current)?.text).toBe("Gemini 4 Carbon (High) · Frontier multimodal")
+
+    for (const [index, picked] of expected.entries()) {
+      const set = await post("/api/model/set", { key: row.key, index, scope: "session" })
+      expect(set.status).toBe(200)
+      expect(set.body).toMatchObject({ ok: true, scope: "session", chosen: { index, text: picked.text, current: true } })
+      const key = set.body.key as string
+      keys.add(key)
+      expect(getSessionByKey(key)).toMatchObject({ agent: picked.family, model: picked.id, taskId: "worker-picker-task" })
+      const again = await post("/api/model/open", { key })
+      expect(again.status).toBe(200)
+      const choices = again.body.choices as Array<{ index: number; text: string; current: boolean }>
+      expect(choices.map((c) => c.text)).toEqual(expected.map((m) => m.text))
+      expect(choices.filter((c) => c.current)).toEqual([{ index, text: picked.text, current: true }])
+      row = getSessionByKey(key)!
+    }
+  } finally {
+    for (const key of keys) removeSessionByKey(key)
+  }
+})
+
+test("worker model aliases select their canonical current row", async () => {
+  const aliases = [
+    { agent: "claude", model: "opus", current: "Opus 5.5 · Most capable for complex work" },
+    { agent: "codex", model: "codex", current: "GPT-5.4 (Codex) · OpenAI flagship coding agent" },
+    { agent: "gemini", model: "orchestrator (carbon)", current: "Orchestrator (Carbon) · Multi-agent /boost engine" },
+    { agent: "kimi", model: "k3.1", current: "K3.1 Pro · Highest-quality Kimi Brain" },
+  ] as const
+  const { removeSessionByKey } = await import("../lib/sessions")
+  for (const [index, alias] of aliases.entries()) {
+    const row = recordSession({ cwd: dir, agent: alias.agent, sessionId: `worker-alias-${index}`, taskId: `worker-alias-${index}`, herdrPane: `headless:worker:worker-alias-${index}`, model: alias.model }, { sessionIdConfirmed: true })!
+    expect(row.key).toBe(`${alias.agent}:sid:worker-alias-${index}`)
+    try {
+      const open = await post("/api/model/open", { key: row.key })
+      const choices = open.body.choices as Array<{ text: string; current: boolean }>
+      expect(choices.find((c) => c.current)?.text).toBe(alias.current)
+      expect(choices.filter((c) => c.current)).toHaveLength(1)
+    } finally {
+      removeSessionByKey(row.key)
+    }
+  }
 })

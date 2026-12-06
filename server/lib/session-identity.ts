@@ -5,7 +5,7 @@ import type { Session } from "./sessions"
 
 export function deriveKey(meta: Partial<Session> & { cwd: string }): string {
   if (meta.taskId === "agy-brain" || meta.herdrPane === "headless:agy-brain") return "gemini:brain"
-  const agent = meta.agent === "codex" ? "codex" : meta.agent === "gemini" ? "gemini" : "claude"
+  const agent = meta.agent === "codex" || meta.agent === "gemini" || meta.agent === "kimi" ? meta.agent : "claude"
   if (meta.tty) return `${agent}:tty:${meta.tty}`
   if (meta.iTermSessionId) return `${agent}:iterm:${meta.iTermSessionId}`
   if (meta.sessionId) return `${agent}:sid:${meta.sessionId}`

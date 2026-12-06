@@ -142,7 +142,7 @@ export interface PreparedBrainTurn {
 
 export function prepareBrainTurn(opts: {
   userText: string
-  family: "claude" | "gemini"
+  family: "claude" | "gemini" | "kimi"
   bootPrefixSent: boolean
   legacyAgyBootPrefix: string
   brainDir: string

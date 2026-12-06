@@ -31,7 +31,7 @@ const DEFAULT_FAMILY_MODELS = {
   claude: "claude-sonnet-5-5",
   codex: "gpt-5.4",
   gemini: DEFAULT_GEMINI_WORKER_MODEL,
-  kimi: "kimi-for-coding",
+  kimi: "kimi-code/kimi-for-coding",
 } as const
 /** How long a "PR ready" turn waits for its PR link before it reads completed. */
 const LINK_DEADLINE_MS = 20_000
