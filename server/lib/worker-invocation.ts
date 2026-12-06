@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import {
   STEP_LABEL_MAX,
   type PlanProgress,
@@ -317,9 +317,102 @@ export function buildHeadlessKimiArgs(opts: {
 /** Hosts a Claude worker's sandboxed Bash may reach on top of ~/.claude/settings.json: GCP (Cloud Run, Artifact Registry, Gmail API), Cloudflare Workers, Resend, Brevo. */
 export const WORKER_SANDBOX_HOSTS: readonly string[] = ["*.googleapis.com", "*.pkg.dev", "*.run.app", "*.workers.dev", "api.resend.com", "api.brevo.com"]
 
+// ─── Worker read-only TLS DB MCP (Zettlab hosts) ───
+// Every headless worker on Zettlab gets a worker-scoped `tls` MCP server (worker-db-mcp.ts):
+// note/search/query, SELECT-only, with the DB token read by the server itself from
+// ~/.config/tls-agent (never in the worker env, the generated configs, logs, or prompts).
+// Mac workers are untouched: their user-level claude config already provides the tls MCP.
+
+export type WorkerDbMcpRole = "zettlab" | "mac" | ""
+
+/** Host role for DB-MCP wiring: COMPANION_HOST_ROLE, else the supervisor's host name. Unknown stays "" (no injection). */
+export function workerDbMcpRole(opts: { host?: string; env?: NodeJS.ProcessEnv }): WorkerDbMcpRole {
+  const envRole = ((opts.env ?? process.env).COMPANION_HOST_ROLE ?? "").trim().toLowerCase()
+  if (envRole === "zettlab" || envRole === "mac") return envRole
+  const h = (opts.host ?? "").trim().toLowerCase()
+  if (/\bzettlab\b/.test(h)) return "zettlab"
+  if (/\bmac(book)?\b/.test(h)) return "mac"
+  return ""
+}
+
+export const WORKER_DB_MCP_SERVER = "tls"
+
+/** The read-only TLS DB MCP server command: this repo's worker-db-mcp.ts under the running bun. */
+export function workerDbMcpCommand(): { command: string; args: string[] } {
+  return { command: process.execPath, args: [join(import.meta.dir, "worker-db-mcp.ts")] }
+}
+
+/** Claude: a `--mcp-config` file (no secrets inside) so `--strict-mcp-config` leaves the read-only tls server as the worker's only MCP. */
+export function writeClaudeWorkerMcpConfig(home: string): string {
+  const dir = join(home, ".claude-companion", "worker-mcp")
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const path = join(dir, "tls.json")
+  const c = workerDbMcpCommand()
+  writeFileSync(path, `${JSON.stringify({ mcpServers: { [WORKER_DB_MCP_SERVER]: { command: c.command, args: c.args } } }, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(path, 0o600)
+  return path
+}
+
+/** Kimi: project-level `.kimi-code/mcp.json` in the task worktree (each worktree reads its own; no secrets inside). */
+export function writeKimiWorkerMcpConfig(worktree: string): string {
+  const dir = join(worktree, ".kimi-code")
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, "mcp.json")
+  const c = workerDbMcpCommand()
+  writeFileSync(path, `${JSON.stringify({ mcpServers: { [WORKER_DB_MCP_SERVER]: { command: c.command, args: c.args, deferred: false } } }, null, 2)}\n`)
+  return path
+}
+
+/** Git-exclude `.kimi-code/` (worktree-aware: resolves `.git` file + `commondir`) so the worker's ship rule never sweeps the MCP config into a PR. */
+export function excludeKimiWorkerMcpFromGit(worktree: string): boolean {
+  try {
+    const dotGit = join(worktree, ".git")
+    let gitDir = dotGit
+    if (statSync(dotGit).isFile()) {
+      const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"))
+      if (!m) return false
+      gitDir = resolve(worktree, m[1]!.trim())
+    }
+    let commonDir = gitDir
+    const commondirFile = join(gitDir, "commondir")
+    if (existsSync(commondirFile)) commonDir = resolve(gitDir, readFileSync(commondirFile, "utf8").trim())
+    const infoDir = join(commonDir, "info")
+    mkdirSync(infoDir, { recursive: true })
+    const exclude = join(infoDir, "exclude")
+    const cur = existsSync(exclude) ? readFileSync(exclude, "utf8") : ""
+    if (cur.split("\n").some((l) => l.trim() === ".kimi-code/" || l.trim() === ".kimi-code")) return true
+    writeFileSync(exclude, `${cur}${cur !== "" && !cur.endsWith("\n") ? "\n" : ""}.kimi-code/\n`)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Codex: `-c` TOML overrides replace the user-level `tls` server with the read-only one for this exec only (user config.toml untouched). */
+export function codexWorkerDbMcpArgs(): string[] {
+  const c = workerDbMcpCommand()
+  return [
+    "-c", `mcp_servers.${WORKER_DB_MCP_SERVER}.command=${JSON.stringify(c.command)}`,
+    "-c", `mcp_servers.${WORKER_DB_MCP_SERVER}.args=${JSON.stringify(c.args)}`,
+  ]
+}
+
+export interface WorkerDbMcpContext {
+  role: WorkerDbMcpRole
+  home: string
+  worktree: string
+}
+
 /** Build the command + argv for any supported headless agent family (`claude`, `codex`, `gemini` → agy, `kimi`). */
-export function buildHeadlessWorkerInvocation(opts: { family: WorkerFamily; prompt: string; sessionId: string; resume: boolean; mode: string; agent?: string; model?: string; home?: string }): { cmd: string; args: string[]; cleanup?: () => void } {
-  if (opts.family === "codex") return { cmd: "codex", args: buildHeadlessCodexArgs(opts) }
+export function buildHeadlessWorkerInvocation(opts: { family: WorkerFamily; prompt: string; sessionId: string; resume: boolean; mode: string; agent?: string; model?: string; home?: string; dbMcp?: WorkerDbMcpContext }): { cmd: string; args: string[]; env?: Record<string, string>; cleanup?: () => void } {
+  // Read-only TLS DB MCP: Zettlab workers only. agy (gemini) has no session-scoped MCP config
+  // (--settings rejects mcpServers, XDG/project files are ignored), so its mcp(*) deny stays.
+  const dbMcp = opts.dbMcp?.role === "zettlab" && opts.family !== "gemini" ? opts.dbMcp : null
+  if (opts.family === "codex") {
+    const args = buildHeadlessCodexArgs(opts)
+    if (dbMcp) args.push(...codexWorkerDbMcpArgs())
+    return { cmd: "codex", args }
+  }
   if (opts.family === "gemini") {
     let tempDir: string | null = null
     const args = [...buildHeadlessGeminiArgs({ ...opts, onTempDir: (d) => { tempDir = d } }), "--settings", agyWorkerSettings(opts.home)]
@@ -332,12 +425,24 @@ export function buildHeadlessWorkerInvocation(opts: { family: WorkerFamily; prom
   if (opts.family === "kimi") {
     let tempDir: string | null = null
     const args = buildHeadlessKimiArgs({ ...opts, onTempDir: (d) => { tempDir = d } })
+    // Project-level .kimi-code/mcp.json stays disabled in untrusted headless workspaces: trust this process.
+    const env = dbMcp ? { KIMI_CODE_TRUST_WORKSPACE: "1" } : undefined
+    if (dbMcp) {
+      writeKimiWorkerMcpConfig(dbMcp.worktree)
+      excludeKimiWorkerMcpFromGit(dbMcp.worktree)
+    }
     return {
       cmd: kimiBin(opts.home),
       args,
+      ...(env ? { env } : {}),
       ...(tempDir ? { cleanup: () => { try { rmSync(tempDir!, { recursive: true, force: true }) } catch { /* best-effort */ } } } : {}),
     }
   }
   // Worker-only sandbox network additions (lists merge with the user settings): the production jobs Codex already does.
-  return { cmd: "claude", args: ["--settings", JSON.stringify({ sandbox: { network: { allowedDomains: WORKER_SANDBOX_HOSTS } } }), ...buildHeadlessClaudeArgs(opts)] }
+  const sandboxSettings = JSON.stringify({ sandbox: { network: { allowedDomains: WORKER_SANDBOX_HOSTS } } })
+  if (dbMcp) {
+    const mcpConfig = writeClaudeWorkerMcpConfig(dbMcp.home)
+    return { cmd: "claude", args: ["--settings", sandboxSettings, "--mcp-config", mcpConfig, "--strict-mcp-config", ...buildHeadlessClaudeArgs(opts)] }
+  }
+  return { cmd: "claude", args: ["--settings", sandboxSettings, ...buildHeadlessClaudeArgs(opts)] }
 }

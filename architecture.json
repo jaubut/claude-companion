@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05",
+  "generatedAt": "2026-12-06",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -7558,6 +7558,29 @@
           "externals": []
         },
         {
+          "path": "lib/worker-db-mcp.ts",
+          "lines": 252,
+          "kind": "lib",
+          "exports": [
+            "WORKER_DB_MCP_SERVER_NAME",
+            "WORKER_DB_MCP_TOOLS",
+            "assertReadOnlySql",
+            "WorkerDbMcpDeps",
+            "createWorkerDbMcp"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/tls-sqld.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/worker-hook-gate.ts",
           "lines": 25,
           "kind": "lib",
@@ -7583,7 +7606,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 344,
+          "lines": 449,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -7621,6 +7644,15 @@
             "formatGeminiStreamInput",
             "buildHeadlessKimiArgs",
             "WORKER_SANDBOX_HOSTS",
+            "WorkerDbMcpRole",
+            "workerDbMcpRole",
+            "WORKER_DB_MCP_SERVER",
+            "workerDbMcpCommand",
+            "writeClaudeWorkerMcpConfig",
+            "writeKimiWorkerMcpConfig",
+            "excludeKimiWorkerMcpFromGit",
+            "codexWorkerDbMcpArgs",
+            "WorkerDbMcpContext",
             "buildHeadlessWorkerInvocation"
           ],
           "state": [],
@@ -7849,7 +7881,7 @@
         },
         {
           "path": "lib/worker-supervisor.ts",
-          "lines": 588,
+          "lines": 589,
           "kind": "lib",
           "exports": [
             "DispatchTaskInput",
@@ -11313,6 +11345,7 @@
             "companion-server.ts",
             "lib/receipt-qa-worker.ts",
             "lib/tls-sqld-test-db.test-util.ts",
+            "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/goals.ts",
             "routes/my-tasks.ts",
@@ -12327,6 +12360,7 @@
             "lib/tls-sqld-test-db.test-util.ts",
             "lib/triage-sources.ts",
             "lib/trip-dashboard.ts",
+            "lib/worker-db-mcp.ts",
             "routes/goals.ts",
             "wiring/auto-compact.ts",
             "wiring/brain-task-cancel.ts"
@@ -13831,6 +13865,7 @@
             "lib/triage-sources.ts",
             "lib/trip-autofile.ts",
             "lib/trip-dashboard.ts",
+            "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/canvas.ts",
             "routes/goals.ts",
@@ -13853,7 +13888,8 @@
             "lib/tasks-agent-row.ts",
             "lib/tasks-agent-testdb.test-util.ts",
             "lib/tasks-agent.ts",
-            "lib/triage-sources.ts"
+            "lib/triage-sources.ts",
+            "lib/worker-db-mcp.ts"
           ]
         },
         "BODY_CACHE_TTL_MS": {
@@ -14712,6 +14748,7 @@
             "lib/tasks-agent-testdb.test-util.ts",
             "lib/tls-sqld-test-db.test-util.ts",
             "lib/triage-engine.ts",
+            "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/goals.ts#GET /api/goals",
             "routes/my-tasks.ts",
@@ -18089,6 +18126,12 @@
           ]
         },
         "modelFitsFamily": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/worker-supervisor.ts"
+          ]
+        },
+        "workerDbMcpRole": {
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/worker-supervisor.ts"

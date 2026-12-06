@@ -18,7 +18,7 @@ import {
   parseStreamJsonLine,
   resolveWorkerFamily,
 } from "./worker-supervisor"
-import { DEFAULT_GEMINI_WORKER_MODEL, GEMINI_INLINE_PROMPT_MAX, WORKER_FOOTER, WORKER_SANDBOX_HOSTS, agyWorkerSettings, modelFitsFamily, parseAgentEnv } from "./worker-invocation"
+import { DEFAULT_GEMINI_WORKER_MODEL, GEMINI_INLINE_PROMPT_MAX, WORKER_FOOTER, WORKER_SANDBOX_HOSTS, agyWorkerSettings, codexWorkerDbMcpArgs, excludeKimiWorkerMcpFromGit, modelFitsFamily, parseAgentEnv, workerDbMcpRole } from "./worker-invocation"
 import { defaultResolveRepoDir } from "./worker-worktree"
 import { workerReceipt } from "./worker-pr-link"
 import { CHECKIN_MS, IDLE_KILL_MS } from "./worker-turn-watch"
@@ -757,6 +757,99 @@ describe("createWorkerSupervisor", () => {
       .toEqual({ sessionId: "session_km1", done: true, isError: false })
   })
 
+  test("worker DB MCP: role resolution, per-family Zettlab wiring, Mac untouched", () => {
+    expect(workerDbMcpRole({ host: "zettlab", env: {} })).toBe("zettlab")
+    expect(workerDbMcpRole({ host: "zettlab-2", env: {} })).toBe("zettlab")
+    expect(workerDbMcpRole({ host: "macbook-pro", env: {} })).toBe("mac")
+    expect(workerDbMcpRole({ host: "test", env: {} })).toBe("")
+    expect(workerDbMcpRole({ host: "test", env: { COMPANION_HOST_ROLE: "zettlab" } })).toBe("zettlab")
+    expect(workerDbMcpRole({ host: "zettlab", env: { COMPANION_HOST_ROLE: "mac" } })).toBe("mac")
+
+    const home = join(tmpdir(), `worker-dbmcp-inv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    const wt = join(home, "wt")
+    mkdirSync(join(wt, ".git", "info"), { recursive: true })
+    try {
+      // claude + Zettlab: --mcp-config <home>/.claude-companion/worker-mcp/tls.json + --strict-mcp-config, secret-free file
+      const claude = buildHeadlessWorkerInvocation({ family: "claude", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
+      const mcpIdx = claude.args.indexOf("--mcp-config")
+      expect(mcpIdx).toBeGreaterThan(-1)
+      const claudeCfgPath = claude.args[mcpIdx + 1]!
+      expect(claudeCfgPath).toBe(join(home, ".claude-companion", "worker-mcp", "tls.json"))
+      expect(claude.args).toContain("--strict-mcp-config")
+      expect(mcpIdx).toBeLessThan(claude.args.indexOf("--"))
+      const claudeCfg = JSON.parse(readFileSync(claudeCfgPath, "utf8")) as { mcpServers: Record<string, { command: string; args: string[] }> }
+      expect(Object.keys(claudeCfg.mcpServers)).toEqual(["tls"])
+      expect(claudeCfg.mcpServers.tls!.command).toBe(process.execPath)
+      expect(claudeCfg.mcpServers.tls!.args[0]).toMatch(/worker-db-mcp\.ts$/)
+      expect(JSON.stringify(claudeCfg)).not.toMatch(/TOKEN|SECRET|PASSWORD/i)
+      expect(statSync(claudeCfgPath).mode & 0o777).toBe(0o600)
+
+      // claude + Mac (or no dbMcp): unchanged argv
+      const claudeMac = buildHeadlessWorkerInvocation({ family: "claude", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "mac", home, worktree: wt } })
+      expect(claudeMac.args).not.toContain("--mcp-config")
+      expect(claudeMac.args).not.toContain("--strict-mcp-config")
+      const claudeNone = buildHeadlessWorkerInvocation({ family: "claude", prompt: "hi", sessionId: "s", resume: false, mode: "auto" })
+      expect(claudeNone.args).not.toContain("--mcp-config")
+
+      // kimi + Zettlab: worktree .kimi-code/mcp.json (deferred off), git exclude, trust env
+      const kimi = buildHeadlessWorkerInvocation({ family: "kimi", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
+      expect(kimi.env).toEqual({ KIMI_CODE_TRUST_WORKSPACE: "1" })
+      const kimiCfg = JSON.parse(readFileSync(join(wt, ".kimi-code", "mcp.json"), "utf8")) as { mcpServers: Record<string, { command: string; args: string[]; deferred: boolean }> }
+      expect(Object.keys(kimiCfg.mcpServers)).toEqual(["tls"])
+      expect(kimiCfg.mcpServers.tls!.deferred).toBe(false)
+      expect(kimiCfg.mcpServers.tls!.args[0]).toMatch(/worker-db-mcp\.ts$/)
+      expect(JSON.stringify(kimiCfg)).not.toMatch(/TOKEN|SECRET|PASSWORD/i)
+      expect(readFileSync(join(wt, ".git", "info", "exclude"), "utf8")).toContain(".kimi-code/")
+      buildHeadlessWorkerInvocation({ family: "kimi", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
+      expect(readFileSync(join(wt, ".git", "info", "exclude"), "utf8").split("\n").filter((l) => l.trim() === ".kimi-code/")).toHaveLength(1)
+
+      // kimi + Mac: no config, no env
+      const macWt = join(home, "wt-mac")
+      mkdirSync(macWt, { recursive: true })
+      const kimiMac = buildHeadlessWorkerInvocation({ family: "kimi", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "mac", home, worktree: macWt } })
+      expect(kimiMac.env).toBeUndefined()
+      expect(existsSync(join(macWt, ".kimi-code"))).toBe(false)
+
+      // codex + Zettlab: -c TOML overrides replace the user-level tls server for this exec only
+      const codex = buildHeadlessWorkerInvocation({ family: "codex", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
+      const cmdOverride = codex.args.findIndex((a) => a.startsWith("mcp_servers.tls.command="))
+      expect(cmdOverride).toBeGreaterThan(-1)
+      expect(codex.args[cmdOverride - 1]).toBe("-c")
+      expect(codex.args[cmdOverride]).toBe(`mcp_servers.tls.command=${JSON.stringify(process.execPath)}`)
+      const argsOverride = codex.args.find((a) => a.startsWith("mcp_servers.tls.args="))
+      expect(argsOverride).toBe(`mcp_servers.tls.args=${JSON.stringify([join(import.meta.dir, "worker-db-mcp.ts")])}`)
+      const codexMac = buildHeadlessWorkerInvocation({ family: "codex", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "mac", home, worktree: wt } })
+      expect(codexMac.args.some((a) => a.includes("mcp_servers"))).toBe(false)
+
+      // gemini + Zettlab: agy has no session-scoped MCP config, the mcp(*) deny stays and nothing is injected
+      const gem = buildHeadlessWorkerInvocation({ family: "gemini", prompt: "hi", sessionId: "s", resume: false, mode: "auto", dbMcp: { role: "zettlab", home, worktree: wt } })
+      const gemSettings = JSON.parse(gem.args[gem.args.indexOf("--settings") + 1]!) as { permissions: { deny: string[] }; mcpServers?: unknown }
+      expect(gemSettings.permissions.deny).toContain("mcp(*)")
+      expect(gemSettings.mcpServers).toBeUndefined()
+      expect(gem.env).toBeUndefined()
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test("worker DB MCP: kimi git exclude resolves a linked worktree's .git file + commondir", () => {
+    const home = join(tmpdir(), `worker-dbmcp-wt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    const main = join(home, "main")
+    const wt = join(home, "wt1")
+    const gitdir = join(main, ".git", "worktrees", "wt1")
+    mkdirSync(gitdir, { recursive: true })
+    mkdirSync(wt, { recursive: true })
+    writeFileSync(join(gitdir, "commondir"), "../..\n")
+    writeFileSync(join(wt, ".git"), `gitdir: ${gitdir}\n`)
+    try {
+      expect(excludeKimiWorkerMcpFromGit(wt)).toBe(true)
+      expect(readFileSync(join(main, ".git", "info", "exclude"), "utf8")).toContain(".kimi-code/")
+      expect(excludeKimiWorkerMcpFromGit(join(home, "missing"))).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   test("gemini: another Companion instance loading the state file leaves a live agy alone; a timeout reads as one, not agy's 'interrupted'", async () => {
     const home = join(tmpdir(), `worker-sup-agy-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
     mkdirSync(join(home, "claude-companion", ".git"), { recursive: true })
@@ -899,20 +992,21 @@ sleep 30 & wait $!
 
       // A claude id on a codex dispatch is dropped, never passed to codex.
       await sup.dispatchTask({ taskId: "cx-astra", repo: "claude-companion", prompt: "Build", family: "codex", model: "claude-opus-5-5" })
-      expect(spawned[2]!.args.join(" ")).not.toContain("claude")
+      expect(spawned[2]!.args).not.toContain("-m")
+      expect(spawned[2]!.args.join(" ")).not.toContain("claude-opus")
       finish(2)
       sup.setTaskModel("cx-astra", "gpt-6-astra")
 
       // Turn after completion: nothing named → recorded family + model.
       const t2 = await sup.dispatchTask({ taskId: "cx-astra", repo: "claude-companion", prompt: "Follow up" })
       expect(t2.ok && [t2.task.family, t2.task.model]).toEqual(["codex", "gpt-6-astra"])
-      expect(spawned[3]!.args).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6-astra", "--", "cx-thread", `Follow up\n\n${WORKER_FOOTER}`])
+      expect(spawned[3]!.args).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6-astra", "--", "cx-thread", `Follow up\n\n${WORKER_FOOTER}`, ...codexWorkerDbMcpArgs()])
       finish(3)
       // The turn-8 shape: family codex + a stale claude model → still the task's codex model.
       const t3 = await sup.dispatchTask({ taskId: "cx-astra", repo: "claude-companion", prompt: "Turn 8", family: "codex", model: "claude-opus-5-5" })
       expect(t3.ok && [t3.task.family, t3.task.model]).toEqual(["codex", "gpt-6-astra"])
       expect(spawned[4]!.args).toContain("gpt-6-astra")
-      expect(spawned[4]!.args.join(" ")).not.toContain("claude")
+      expect(spawned[4]!.args.join(" ")).not.toContain("claude-opus")
       finish(4)
 
       // Switching family on resume (codex → gemini/agy) drops the stored codex model and defaults to DEFAULT_GEMINI_WORKER_MODEL.
@@ -1067,9 +1161,66 @@ sleep 30 & wait $!
       expect(spawned[1]!.args).not.toContain("--settings")
       expect(spawned[2]!.args).toContain("--settings")
       expect(spawned[2]!.args[spawned[2]!.args.indexOf("--settings") + 1]).toContain("mcp(*)")
-      expect(spawned[1]!.args).toEqual(buildHeadlessCodexArgs({ prompt: `Deploy\n\n${WORKER_FOOTER}`, sessionId: "ffff1111-2222-4333-8444-555555555551", resume: false, mode: "auto" }))
+      expect(spawned[1]!.args).toEqual([...buildHeadlessCodexArgs({ prompt: `Deploy\n\n${WORKER_FOOTER}`, sessionId: "ffff1111-2222-4333-8444-555555555551", resume: false, mode: "auto" }), ...codexWorkerDbMcpArgs()])
     } finally {
       rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test("a Zettlab dispatch wires the read-only tls DB MCP per family; a Mac dispatch stays untouched", async () => {
+    const harness = (host: string) => {
+      const home = join(tmpdir(), `worker-sup-dbmcp-${host}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+      mkdirSync(join(home, "claude-companion", ".git"), { recursive: true })
+      const spawned: SpawnWorkerOpts[] = []
+      let uuidN = 0
+      const sup = createWorkerSupervisor({
+        host, home, now: () => 1700000000000, uuid: () => `eeee1111-2222-4333-8444-55555555555${uuidN++}`,
+        trust: () => {}, reportJob: () => {},
+        sh: async (_cmd, args) => {
+          if (args.includes("worktree") && args.includes("add")) {
+            const wtPath = args[args.indexOf("add") + (args.includes("-b") ? 4 : 2)]!
+            mkdirSync(join(wtPath, ".git", "info"), { recursive: true })
+          }
+          return { ok: true, out: "origin/main\n", err: "", code: 0 }
+        },
+        spawnWorker: (opts) => { spawned.push(opts); return { pid: 8890, kill() {} } },
+      })
+      return { home, spawned, sup }
+    }
+
+    const z = harness("zettlab")
+    try {
+      expect((await z.sup.dispatchTask({ taskId: "dbmcp-kimi", repo: "claude-companion", prompt: "Read RES-C6M4", family: "kimi" })).ok).toBe(true)
+      const kimiSpawn = z.spawned[0]!
+      expect(kimiSpawn.env.KIMI_CODE_TRUST_WORKSPACE).toBe("1")
+      expect(kimiSpawn.env.TURSO_AUTH_TOKEN).toBeUndefined()
+      expect(kimiSpawn.env.TLS_SQLD_AUTH_TOKEN).toBeUndefined()
+      const kimiCfg = JSON.parse(readFileSync(join(kimiSpawn.cwd, ".kimi-code", "mcp.json"), "utf8")) as { mcpServers: Record<string, { command: string; args: string[] }> }
+      expect(Object.keys(kimiCfg.mcpServers)).toEqual(["tls"])
+      expect(kimiCfg.mcpServers.tls!.args[0]).toMatch(/worker-db-mcp\.ts$/)
+      expect(readFileSync(join(kimiSpawn.cwd, ".git", "info", "exclude"), "utf8")).toContain(".kimi-code/")
+
+      expect((await z.sup.dispatchTask({ taskId: "dbmcp-claude", repo: "claude-companion", prompt: "Read RES-C6M4", family: "claude" })).ok).toBe(true)
+      const claudeSpawn = z.spawned[1]!
+      const mcpIdx = claudeSpawn.args.indexOf("--mcp-config")
+      expect(mcpIdx).toBeGreaterThan(-1)
+      expect(claudeSpawn.args[mcpIdx + 1]).toBe(join(z.home, ".claude-companion", "worker-mcp", "tls.json"))
+      expect(claudeSpawn.args).toContain("--strict-mcp-config")
+      expect(existsSync(claudeSpawn.args[mcpIdx + 1]!)).toBe(true)
+    } finally {
+      rmSync(z.home, { recursive: true, force: true })
+    }
+
+    const m = harness("mac")
+    try {
+      expect((await m.sup.dispatchTask({ taskId: "dbmcp-kimi", repo: "claude-companion", prompt: "Read RES-C6M4", family: "kimi" })).ok).toBe(true)
+      expect(m.spawned[0]!.env.KIMI_CODE_TRUST_WORKSPACE).toBeUndefined()
+      expect(existsSync(join(m.spawned[0]!.cwd, ".kimi-code"))).toBe(false)
+      expect((await m.sup.dispatchTask({ taskId: "dbmcp-claude", repo: "claude-companion", prompt: "Read RES-C6M4", family: "claude" })).ok).toBe(true)
+      expect(m.spawned[1]!.args).not.toContain("--mcp-config")
+      expect(existsSync(join(m.home, ".claude-companion", "worker-mcp"))).toBe(false)
+    } finally {
+      rmSync(m.home, { recursive: true, force: true })
     }
   })
 
