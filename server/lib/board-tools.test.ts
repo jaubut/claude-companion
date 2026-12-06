@@ -6,7 +6,7 @@ import { renderBoardRegion } from "./board-render"
 import { putStroke } from "./board-stroke.test-util"
 import { type BoardRoom, boardPresence, boardRecords } from "./board-room"
 import { boardSchema } from "./board-schema"
-import { BoardOpError, boardRead, boardWrite, parseBoardOps } from "./board-tools"
+import { BoardOpError, BoardPageError, boardRead, boardWrite, parseBoardOps } from "./board-tools"
 
 // board_read / board_write on an in-memory room (canvas-board-sync).
 
@@ -180,5 +180,58 @@ describe("board tools", () => {
     expect(boardRead({ rect: { x: 1200, y: 1040, w: 10, h: 20 } }, room).shapes.map((s) => s.id)).toEqual(["shape:ar"])
     expect((await renderBoardRegion({ ids: ["shape:ar"] }, room)).rect).toEqual({ x: 1018, y: 1018, w: 464, h: 64 })
     expect((await renderBoardRegion({ ids: ["shape:t"] }, room)).shapeCount).toBe(1)
+  })
+
+  test("read scoped to a page by id or name (trimmed, case-insensitive); an unknown page lists the pages", async () => {
+    const room = newRoom()
+    await room.updateStore((store) => { store.put({ id: "page:p2", typeName: "page", name: "6 decembre", index: "a2", meta: {} } as never) })
+    await boardWrite(parseBoardOps([
+      { op: "create", type: "note", id: "shape:here", x: 0, y: 0, text: "3 dec" },
+      { op: "create", type: "note", id: "shape:there", parentId: "page:p2", x: 0, y: 0, text: "6 dec" },
+    ]), "t", room)
+    const ids = (opts: Parameters<typeof boardRead>[0]) => boardRead(opts, room).shapes.map((s) => s.id)
+    expect(ids({})).toEqual(["shape:here"]) // default unchanged: the first page without presence
+    expect(ids({ page: "page:p2" })).toEqual(["shape:there"])
+    expect(ids({ page: "  6 DECEMBRE " })).toEqual(["shape:there"])
+    expect(ids({ page: "Page 1" })).toEqual(["shape:here"])
+    // rect intersects the scoped page's shapes (both notes sit at 0,0)
+    expect(ids({ page: "6 decembre", rect: { x: -10, y: -10, w: 20, h: 20 } })).toEqual(["shape:there"])
+    expect(ids({ rect: { x: -10, y: -10, w: 20, h: 20 } })).toEqual(["shape:here"])
+    const unknown = () => boardRead({ page: "7 decembre" }, room)
+    expect(unknown).toThrow(BoardPageError)
+    expect(unknown).toThrow('"7 decembre"')
+    expect(unknown).toThrow('"Page 1" (page:page)')
+    expect(unknown).toThrow('"6 decembre" (page:p2)')
+  })
+
+  test("focus stays on Jeremie's page; scoped to another page it falls back to that whole page", async () => {
+    const room = newRoom()
+    await room.updateStore((store) => { store.put({ id: "page:p2", typeName: "page", name: "6 decembre", index: "a2", meta: {} } as never) })
+    await boardWrite(parseBoardOps([
+      { op: "create", type: "note", id: "shape:here", x: 0, y: 0 },
+      { op: "create", type: "note", id: "shape:there", parentId: "page:p2", x: 0, y: 0 },
+    ]), "t", room)
+    // A presence on Page 1 with shape:here selected (getPresenceRecords is @internal; faked here).
+    ;(room as unknown as { getPresenceRecords: () => Record<string, unknown> }).getPresenceRecords = () => ({
+      s1: { id: "s1", userName: "J", currentPageId: "page:page", selectedShapeIds: ["shape:here"], lastActivityTimestamp: 1 },
+    })
+    const ids = (opts: Parameters<typeof boardRead>[0]) => boardRead(opts, room).shapes.map((s) => s.id)
+    expect(ids({ focus: true })).toEqual(["shape:here"])
+    expect(ids({ focus: true, page: "Page 1" })).toEqual(["shape:here"]) // his own page, named: unchanged
+    expect(ids({ focus: true, page: "6 decembre" })).toEqual(["shape:there"]) // his selection is on another page
+  })
+
+  test("renderBoardRegion with page renders that page from the stored shapes; an unknown page rejects", async () => {
+    const room = newRoom()
+    await room.updateStore((store) => { store.put({ id: "page:p2", typeName: "page", name: "6 decembre", index: "a2", meta: {} } as never) })
+    await boardWrite(parseBoardOps([
+      { op: "create", type: "note", id: "shape:here", x: 0, y: 0 },
+      { op: "create", type: "note", id: "shape:there", parentId: "page:p2", x: 5000, y: 5000 },
+    ]), "t", room)
+    const out = await renderBoardRegion({ page: "6 decembre" }, room)
+    expect(out.shapeCount).toBe(1)
+    expect(out.rect).toEqual({ x: 4968, y: 4968, w: 264, h: 264 }) // the p2 note, padded
+    expect([...out.png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    await expect(renderBoardRegion({ page: "nope" }, room)).rejects.toThrow(BoardPageError)
   })
 })

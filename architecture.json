@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05",
+  "generatedAt": "2026-12-06",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -973,7 +973,7 @@
         },
         {
           "path": "lib/board-mcp.ts",
-          "lines": 144,
+          "lines": 152,
           "kind": "lib",
           "exports": [
             "BOARD_MCP_TOOLS",
@@ -1175,7 +1175,7 @@
         },
         {
           "path": "lib/board-tools.ts",
-          "lines": 388,
+          "lines": 402,
           "kind": "lib",
           "exports": [
             "BOARD_MAX_OPS",
@@ -1187,6 +1187,7 @@
             "BoardReadOpts",
             "BoardOp",
             "BoardOpError",
+            "BoardPageError",
             "Shape",
             "strokeSegments",
             "BOARD_FONT",
@@ -13276,6 +13277,12 @@
         },
         "renderBoardRegion": {
           "module": "lib/board-render.ts",
+          "callers": [
+            "lib/board-mcp.ts"
+          ]
+        },
+        "BoardPageError": {
+          "module": "lib/board-tools.ts",
           "callers": [
             "lib/board-mcp.ts"
           ]

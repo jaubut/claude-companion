@@ -98,6 +98,27 @@ describe("board MCP", () => {
     expect(result(await rpc("tools/call", { name: "board_render", arguments: { rect: { x: 0, y: 0, w: -1, h: 5 } } })).isError).toBe(true)
   })
 
+  test("board_read page: scopes to another page by id or name; an unknown page → isError listing pages; render works there", async () => {
+    await room.updateStore((store) => { store.put({ id: "page:dec", typeName: "page", name: "6 decembre", index: "a2", meta: {} } as never) })
+    await rpc("tools/call", { name: "board_write", arguments: { ops: [{ op: "create", type: "note", id: "shape:dec", parentId: "page:dec", x: 0, y: 0, text: "dec" }] } })
+    const shapeIds = (r: { body: Record<string, unknown> }) => (result(r).structuredContent!.shapes as Array<{ id: string }>).map((s) => s.id)
+    expect(shapeIds(await rpc("tools/call", { name: "board_read", arguments: { page: " 6 Decembre " } }))).toEqual(["shape:dec"])
+    expect(shapeIds(await rpc("tools/call", { name: "board_read", arguments: { page: "page:dec" } }))).toEqual(["shape:dec"])
+    // Default unchanged: the open page's shapes, not the other page's note.
+    const def = shapeIds(await rpc("tools/call", { name: "board_read", arguments: {} }))
+    expect(def).toContain("shape:m1")
+    expect(def).not.toContain("shape:dec")
+    const bad = result(await rpc("tools/call", { name: "board_read", arguments: { page: "7 decembre" } }))
+    expect(bad.isError).toBe(true)
+    expect(String(bad.structuredContent!.error)).toContain('"7 decembre"')
+    expect(String(bad.structuredContent!.error)).toContain('"6 decembre" (page:dec)')
+    expect(result(await rpc("tools/call", { name: "board_render", arguments: { page: "nope" } })).isError).toBe(true)
+    const rendered = result(await rpc("tools/call", { name: "board_read", arguments: { page: "6 decembre", render: true } }))
+    expect(rendered.content[0]).toMatchObject({ type: "image", mimeType: "image/png" })
+    expect(Buffer.from(rendered.content[0]!.data as string, "base64").subarray(1, 4).toString()).toBe("PNG")
+    expect((JSON.parse(rendered.content[1]!.text as string) as { shapes: Array<{ id: string }> }).shapes.map((s) => s.id)).toEqual(["shape:dec"])
+  })
+
   test("an unknown tool → JSON-RPC error", async () => {
     expect((await rpc("tools/call", { name: "nope" })).body.error).toMatchObject({ code: -32601 })
   })

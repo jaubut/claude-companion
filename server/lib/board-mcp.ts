@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs"
 import { boardAssetFile } from "./board-assets"
 import { renderBoardRegion } from "./board-render"
 import type { BoardRoom } from "./board-room"
-import { BOARD_MAX_OPS, BoardOpError, type Rect, boardRead, boardWrite, parseBoardOps } from "./board-tools"
+import { BOARD_MAX_OPS, BoardOpError, BoardPageError, type Rect, boardRead, boardWrite, parseBoardOps } from "./board-tools"
 import { CANVAS_MCP_TOOLS, createCanvasMcpHandler } from "./canvas-mcp"
 import { type JsonRpcResponse, rpcErr, rpcOk, toolResult } from "./worker-mcp"
 
@@ -17,9 +17,10 @@ const RECT_SCHEMA = {
   type: "object",
   required: ["x", "y", "w", "h"],
   properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } },
-  description: "A page-coordinate region: the shapes on Jeremie's page that intersect it (ignored with ids).",
+  description: "A page-coordinate region: the shapes on the scoped page that intersect it (ignored with ids).",
 } as const
 const MAX_DIM_SCHEMA = { type: "number", description: "Longest side of the PNG in px (default 2000)." } as const
+const PAGE_SCHEMA = { type: "string", description: "Scope to this page instead of Jeremie's: a page id (page:…) or its exact name (trimmed, case-insensitive). An unknown page errors with the list of pages." } as const
 
 /** A rect argument: undefined when absent, null when malformed. */
 function rectArg(v: unknown): Rect | undefined | null {
@@ -32,7 +33,7 @@ function rectArg(v: unknown): Rect | undefined | null {
 export const BOARD_MCP_TOOLS = [
   {
     name: "board_read",
-    description: "Read Jeremie's live Canvas board: pages, shapes (id, type, page coordinates, text, arrow ends, image file) and presence (who is on which page, their selection and viewport). Default scope: the page Jeremie is on. `focus` = his selection plus descendants, else the shapes in his viewport. `rect` = the shapes intersecting a page region. Capped at 500 shapes (`truncated`). `render: true` also returns a PNG of the same scope: handwriting (Apple Pencil draw / highlight strokes), notes, text, images and arrows as Jeremie sees them, so never ask him for a screenshot.",
+    description: "Read Jeremie's live Canvas board: pages, shapes (id, type, page coordinates, text, arrow ends, image file) and presence (who is on which page, their selection and viewport). Default scope: the page Jeremie is on; `page` (id or exact name) scopes shapes, `rect`, the `focus` fallback and the render to another page. `focus` = his selection plus descendants, else the shapes in his viewport (only when scoped to his page). `rect` = the shapes intersecting a page region. Capped at 500 shapes (`truncated`). `render: true` also returns a PNG of the same scope, rendered server-side from the stored shapes (any page, not only the one he has open): handwriting (Apple Pencil draw / highlight strokes), notes, text, images and arrows as Jeremie sees them, so never ask him for a screenshot.",
     inputSchema: {
       type: "object",
       properties: {
@@ -40,6 +41,7 @@ export const BOARD_MCP_TOOLS = [
         focus: { type: "boolean", description: "Jeremie's selection plus descendants, else what his viewport shows." },
         html: { type: "boolean", description: "Include live-frame html." },
         rect: RECT_SCHEMA,
+        page: PAGE_SCHEMA,
         render: { type: "boolean", description: "Also return a PNG picture of the scope (handwriting included)." },
         maxDim: MAX_DIM_SCHEMA,
       },
@@ -61,13 +63,14 @@ export const BOARD_MCP_TOOLS = [
   },
   {
     name: "board_render",
-    description: "See the board as a PNG: handwriting (Apple Pencil draw / highlight strokes), notes, text, shapes, images, arrows. Scope as board_read: `ids`, `focus` (Jeremie's selection, else his viewport), `rect` (page region); default his whole page. Returns the image + {ok, rect, shapeCount}.",
+    description: "See the board as a PNG: handwriting (Apple Pencil draw / highlight strokes), notes, text, shapes, images, arrows. Scope as board_read: `ids`, `focus` (Jeremie's selection, else his viewport), `rect` (page region), `page` (id or exact name); default his whole page. Rendered server-side from the stored shapes, so any page renders. Returns the image + {ok, rect, shapeCount}.",
     inputSchema: {
       type: "object",
       properties: {
         ids: { type: "array", items: { type: "string" }, description: "Only these shapes (and their descendants)." },
         focus: { type: "boolean", description: "Jeremie's selection plus descendants, else what his viewport shows." },
         rect: RECT_SCHEMA,
+        page: PAGE_SCHEMA,
         maxDim: MAX_DIM_SCHEMA,
       },
     },
@@ -87,12 +90,17 @@ export function createBoardMcpHandler(deps: BoardMcpDeps = {}) {
       const ids = Array.isArray(args.ids) ? args.ids.filter((x): x is string => typeof x === "string") : undefined
       const rect = rectArg(args.rect)
       if (rect === null) return rpcOk(id, toolResult({ ok: false, error: "rect needs finite x, y and positive w, h" }, true))
-      const scope = { ids, focus: args.focus === true, rect }
-      const read = name === "board_read" ? boardRead({ ...scope, html: args.html === true }, room()) : null
-      if (read && args.render !== true) return rpcOk(id, toolResult(read))
-      const r = await renderBoardRegion({ ...scope, maxDim: typeof args.maxDim === "number" ? args.maxDim : undefined }, room())
-      const meta = read ?? { ok: true, rect: r.rect, shapeCount: r.shapeCount }
-      return rpcOk(id, { content: [{ type: "image", data: r.png.toString("base64"), mimeType: "image/png" }, { type: "text", text: JSON.stringify(meta) }] })
+      const scope = { ids, focus: args.focus === true, rect, page: typeof args.page === "string" ? args.page : undefined }
+      try {
+        const read = name === "board_read" ? boardRead({ ...scope, html: args.html === true }, room()) : null
+        if (read && args.render !== true) return rpcOk(id, toolResult(read))
+        const r = await renderBoardRegion({ ...scope, maxDim: typeof args.maxDim === "number" ? args.maxDim : undefined }, room())
+        const meta = read ?? { ok: true, rect: r.rect, shapeCount: r.shapeCount }
+        return rpcOk(id, { content: [{ type: "image", data: r.png.toString("base64"), mimeType: "image/png" }, { type: "text", text: JSON.stringify(meta) }] })
+      } catch (err) {
+        if (err instanceof BoardPageError) return rpcOk(id, toolResult({ ok: false, error: err.message }, true))
+        throw err
+      }
     }
     if (name === "board_write") {
       try {
