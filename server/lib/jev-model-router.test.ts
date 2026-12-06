@@ -45,14 +45,15 @@ function brainJev(deepPlanning: number, routineMergeOrAck: number): JevOutcome {
 }
 
 describe("Jev worker model router", () => {
-  test("routes single_spot and focused_feature tasks to claude-sonnet-5-5", () => {
+  test("routes tiny edits to Gemini Hydrogen and focused implementation to Kimi", () => {
     const single = pickWorkerModelFromOutcome(workerJev("single_spot", 0.92, 0.05, 0.02), {
       repo: "tls-dashboard-v2",
       title: "Fix invoice badge color",
       prompt: "Change badge text in InvoiceRow.vue from gray to emerald.",
     })
     expect(single).toMatchObject({
-      model: "claude-sonnet-5-5",
+      model: "gemini-4-hydrogen-low",
+      family: "gemini",
       reason: "single_spot",
       source: "jev",
     })
@@ -63,20 +64,22 @@ describe("Jev worker model router", () => {
       prompt: "Add a 30-day filter dropdown to TripsView.vue and update TripsView.test.ts.",
     })
     expect(focused).toMatchObject({
-      model: "claude-sonnet-5-5",
+      model: "kimi-code/k3.1-pro-highspeed",
+      family: "kimi",
       reason: "focused_feature",
       source: "jev",
     })
   })
 
-  test("escalates security_or_auth, money_or_data_integrity, and cross_module tasks to claude-opus-5-5", () => {
+  test("escalates security, money, and vague cross-module tasks to Gemini Neon", () => {
     const sec = pickWorkerModelFromOutcome(workerJev("focused_feature", 0.8, 0.88, 0.1), {
       repo: "claude-companion",
       title: "Harden bwrap sandbox rules",
       prompt: "Update leadSettings in brain-lead.ts to block unsandboxed token reads.",
     })
     expect(sec).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "gemini-4-neon-high",
+      family: "gemini",
       reason: "security_or_auth",
       source: "jev",
     })
@@ -87,7 +90,8 @@ describe("Jev worker model router", () => {
       prompt: "Fix tax rounding on multi-invoice Stripe payouts and add a migration.",
     })
     expect(money).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "gemini-4-neon-high",
+      family: "gemini",
       reason: "money_or_data_integrity",
       source: "jev",
     })
@@ -98,7 +102,8 @@ describe("Jev worker model router", () => {
       prompt: "Update server/wiring/orchestrator.ts, server/lib/sessions.ts, and CompanionClient.swift.",
     })
     expect(cross).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "gemini-4-neon-high",
+      family: "gemini",
       reason: "cross_module",
       source: "jev",
     })
@@ -109,30 +114,31 @@ describe("Jev worker model router", () => {
       prompt: "Update CardA.vue, CardB.vue, and CardC.vue.",
     })
     expect(borderlineCross).toMatchObject({
-      model: "claude-sonnet-5-5",
+      model: "gemini-4-carbon-high",
+      family: "gemini",
       reason: "fallback",
       source: "code",
     })
   })
 
-  test("routes cross_module by spec_explicit: explicit spec -> Sonnet, vague or security/auth -> Opus", () => {
+  test("routes an explicit cross-module spec to Kimi and vague or risky work to Gemini Neon", () => {
     const input = { repo: "claude-companion", title: "Wire resolver", prompt: "Edit a.ts, b.ts, c.ts; verify with bun test." }
     const explicit = pickWorkerModelFromOutcome(workerJev("cross_module", 0.9, 0.1, 0.1, 0.85), input)
-    expect(explicit).toMatchObject({ model: "claude-sonnet-5-5", reason: "spec_explicit", source: "jev" })
+    expect(explicit).toMatchObject({ model: "kimi-code/k3.1-pro-highspeed", family: "kimi", reason: "spec_explicit", source: "jev" })
     expect(explicit.judgments?.specExplicit).toBe(0.85)
 
     const vague = pickWorkerModelFromOutcome(workerJev("cross_module", 0.9, 0.1, 0.1, 0.3), input)
-    expect(vague).toMatchObject({ model: "claude-opus-5-5", reason: "cross_module" })
+    expect(vague).toMatchObject({ model: "gemini-4-neon-high", family: "gemini", reason: "cross_module" })
 
     const missing = pickWorkerModelFromOutcome(workerJev("cross_module", 0.9, 0.1, 0.1), input)
-    expect(missing).toMatchObject({ model: "claude-opus-5-5", reason: "cross_module" })
+    expect(missing).toMatchObject({ model: "gemini-4-neon-high", family: "gemini", reason: "cross_module" })
     expect(missing.judgments?.specExplicit).toBeNull()
 
     const sec = pickWorkerModelFromOutcome(workerJev("cross_module", 0.9, 0.9, 0.1, 0.95), input)
-    expect(sec).toMatchObject({ model: "claude-opus-5-5", reason: "security_or_auth" })
+    expect(sec).toMatchObject({ model: "gemini-4-neon-high", family: "gemini", reason: "security_or_auth" })
   })
 
-  test("follow-up turns 2-3 re-route via Jev (Sonnet for localized fixes even after an Opus turn 1); pinned stays; turn 4+ escalates", async () => {
+  test("follow-ups reroute, explicit pins stay, and turn 4 enters Gemini's high tier without another Jev call", async () => {
     let called = 0
     const failing = (async () => {
       called++
@@ -144,65 +150,69 @@ describe("Jev worker model router", () => {
       { ...base, turnCount: 2, explicitModel: "claude-opus-5-5", existingModel: "claude-opus-5-5" },
       { enabled: true, jev: { key: "k", fetch: failing } },
     )
-    expect(pinned).toEqual({ model: "claude-opus-5-5", reason: "explicit", source: "code", jevMs: 0 })
+    expect(pinned).toEqual({ model: "claude-opus-5-5", family: "claude", reason: "explicit", source: "code", jevMs: 0 })
     expect(called).toBe(0)
 
-    // Jev unreachable (500): turn 2 and 3 fall back to Sonnet, never lock to the Opus of turn 1.
     for (const turnCount of [2, 3]) {
       const d = await decideWorkerModel(
         { ...base, turnCount, existingModel: "claude-opus-5-5" },
         { enabled: true, jev: { key: "k", fetch: failing } },
       )
-      expect(d.model).toBe("claude-sonnet-5-5")
-      expect(d.reason).not.toBe("session_keep")
+      expect(d).toMatchObject({ model: "gemini-4-carbon-high", family: "gemini", reason: "fallback" })
     }
     expect(called).toBe(2)
 
     const off = await decideWorkerModel({ ...base, turnCount: 2, existingModel: "claude-opus-5-5" }, { enabled: false })
-    expect(off).toEqual({ model: "claude-sonnet-5-5", reason: "followup_sonnet", source: "code", jevMs: 0 })
+    expect(off).toEqual({ model: "gemini-4-carbon-high", family: "gemini", reason: "followup_default", source: "code", jevMs: 0 })
 
     const retry4 = await decideWorkerModel(
       { ...base, turnCount: 4, existingModel: "claude-sonnet-5-5" },
       { enabled: true, jev: { key: "k", fetch: failing } },
     )
-    expect(retry4).toEqual({ model: "claude-opus-5-5", reason: "retry_escalation", source: "code", jevMs: 0 })
+    expect(retry4).toEqual({ model: "gemini-4-neon-high", family: "gemini", reason: "retry_escalation", source: "code", jevMs: 0 })
     expect(called).toBe(2)
   })
 
-  test("a security or money task keeps Opus on turns 2-3, router on or off; other prior reasons re-route", async () => {
-    const base = { repo: "r", title: "t", prompt: "Fix the review comment in a.ts", existingModel: "claude-opus-5-5" }
+  test("high-risk follow-ups keep their family but not a lower tier; other prior reasons reroute", async () => {
+    const base = {
+      repo: "r", title: "t", prompt: "Fix the review comment in a.ts", existingModel: "kimi-code/k3.1-pro-highspeed",
+      family: "kimi" as const, allowFamilyChange: false,
+    }
     for (const priorReason of ["security_or_auth", "money_or_data_integrity"] as const) {
       for (const turnCount of [2, 3]) {
         for (const enabled of [true, false]) {
           const d = await decideWorkerModel({ ...base, turnCount, priorReason }, { enabled, jev: { key: "k", fetch: (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch } })
-          expect(d).toEqual({ model: "claude-opus-5-5", reason: priorReason, source: "code", jevMs: 0 })
+          expect(d).toEqual({ model: "kimi-code/k3.1-pro", family: "kimi", reason: priorReason, source: "code", jevMs: 0 })
         }
       }
     }
-    expect((await decideWorkerModel({ ...base, turnCount: 2, priorReason: "cross_module" }, { enabled: false })).model).toBe("claude-sonnet-5-5")
-    expect((await decideWorkerModel({ ...base, turnCount: 1, priorReason: "security_or_auth" }, { enabled: false })).model).toBe("claude-sonnet-5-5")
+    expect((await decideWorkerModel({ ...base, turnCount: 2, priorReason: "cross_module" }, { enabled: false })).model).toBe("kimi-code/k3.1-pro-highspeed")
+    expect((await decideWorkerModel({ ...base, turnCount: 1, priorReason: "security_or_auth" }, { enabled: false })).model).toBe("kimi-code/k3.1-pro-highspeed")
   })
 
-  test("turn 2-3 localized fix routes to Sonnet via the truth table, security_or_auth still Opus", () => {
+  test("localized fixes stay low tier, security enters high tier, and existing families stay sticky", () => {
     const input = { repo: "r", title: "t", prompt: "Fix review comment", turnCount: 2, existingModel: "claude-opus-5-5" }
     expect(pickWorkerModelFromOutcome(workerJev("single_spot", 0.9, 0.05, 0.02), input)).toMatchObject({
-      model: "claude-sonnet-5-5", reason: "single_spot",
+      model: "gemini-4-hydrogen-low", family: "gemini", reason: "single_spot",
     })
     expect(pickWorkerModelFromOutcome(workerJev("single_spot", 0.9, 0.9, 0.02), input)).toMatchObject({
-      model: "claude-opus-5-5", reason: "security_or_auth",
+      model: "gemini-4-neon-high", family: "gemini", reason: "security_or_auth",
     })
     expect(pickWorkerModelFromOutcome(workerJev("single_spot", 0.9, 0.05, 0.02), { ...input, turnCount: 4 })).toMatchObject({
-      model: "claude-opus-5-5", reason: "retry_escalation",
+      model: "gemini-4-neon-high", family: "gemini", reason: "retry_escalation",
     })
+    expect(pickWorkerModelFromOutcome(workerJev("single_spot", 0.9, 0.05, 0.02), {
+      ...input, family: "kimi", allowFamilyChange: false,
+    })).toMatchObject({ model: "kimi-code/kimi-for-coding", family: "kimi" })
   })
 
-  test("falls back cleanly to claude-sonnet-5-5 when Jev is unreachable", () => {
+  test("falls back cleanly to Gemini Carbon when Jev is unreachable", () => {
     const out = pickWorkerModelFromOutcome({ ok: false, error: "timeout", latencyMs: 1200 }, {
       repo: "r",
       title: "t",
       prompt: "p",
     })
-    expect(out).toEqual({ model: "claude-sonnet-5-5", reason: "fallback", source: "code", jevMs: 1200 })
+    expect(out).toEqual({ model: "gemini-4-carbon-high", family: "gemini", reason: "fallback", source: "code", jevMs: 1200 })
   })
 })
 

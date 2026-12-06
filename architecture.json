@@ -1620,7 +1620,7 @@
         },
         {
           "path": "lib/brain-model.ts",
-          "lines": 63,
+          "lines": 64,
           "kind": "lib",
           "exports": [
             "BrainEffortTier",
@@ -3331,7 +3331,7 @@
         },
         {
           "path": "lib/jev-model-router.ts",
-          "lines": 269,
+          "lines": 293,
           "kind": "lib",
           "exports": [
             "JEV_ROUTER_TIMEOUT_MS",
@@ -3342,8 +3342,8 @@
             "WORKER_QUESTIONS",
             "workerRouterState",
             "WORKER_RETRY_ESCALATION_TURN",
-            "SPEC_EXPLICIT_SONNET_MIN",
-            "CROSS_MODULE_OPUS_MIN_PROB",
+            "SPEC_EXPLICIT_MIN",
+            "CROSS_MODULE_HIGH_MIN_PROB",
             "pickWorkerModelFromOutcome",
             "decideWorkerModel",
             "BrainTurnModelDecision",
@@ -3352,14 +3352,15 @@
             "decideBrainTurnModel"
           ],
           "state": [
-            "OPUS_FLOOR_REASONS: Set"
+            "HIGH_TIER_FLOOR_REASONS: Set"
           ],
           "emits": [],
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
           "imports": [
-            "lib/jev.ts"
+            "lib/jev.ts",
+            "lib/worker-invocation.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6147,7 +6148,7 @@
         },
         {
           "path": "lib/subscriptions.ts",
-          "lines": 214,
+          "lines": 259,
           "kind": "lib",
           "exports": [
             "Subscription",
@@ -6156,10 +6157,14 @@
             "CodexRead",
             "parseCodexRollout",
             "chatgptSubscription",
+            "parseAntigravityUsage",
+            "refreshAntigravityUsage",
             "subscriptions",
             "resetSubscriptionsCache"
           ],
           "state": [
+            "let agyCache",
+            "let agyRefresh",
             "let cache"
           ],
           "emits": [],
@@ -7607,7 +7612,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 455,
+          "lines": 456,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -7882,7 +7887,7 @@
         },
         {
           "path": "lib/worker-supervisor.ts",
-          "lines": 589,
+          "lines": 594,
           "kind": "lib",
           "exports": [
             "DispatchTaskInput",
@@ -8761,7 +8766,7 @@
         },
         {
           "path": "routes/gauge.ts",
-          "lines": 37,
+          "lines": 38,
           "kind": "route-host",
           "exports": [
             "handleGaugeRoute"
@@ -8981,7 +8986,7 @@
         },
         {
           "path": "routes/model.ts",
-          "lines": 337,
+          "lines": 347,
           "kind": "route-host",
           "exports": [
             "handleModelRoute"
@@ -9728,7 +9733,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 559,
+          "lines": 590,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -9736,6 +9741,7 @@
             "BRAIN_RUNTIME_ALLOWED_TOOLS",
             "buildBrainClaudeArgs",
             "writeBrainMcpConfig",
+            "writeBrainKimiMcpConfig",
             "AGY_BOOT_PREFIX",
             "BrainDeltaEvent",
             "createHeadlessBrainRunner"
@@ -9747,6 +9753,7 @@
           "apiCalls": [],
           "imports": [
             "lib/adaptive-routing.ts",
+            "lib/auth.ts",
             "lib/brain.ts",
             "lib/brain-model.ts",
             "lib/brain-store.ts",
@@ -13758,7 +13765,8 @@
           "callers": [
             "lib/body-investigate-engine.ts",
             "lib/vault-upstream.ts",
-            "routes/capture.ts"
+            "routes/capture.ts",
+            "wiring/brain-headless.ts"
           ]
         },
         "BODY_CHANNEL": {
@@ -15029,6 +15037,7 @@
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/github-webhook.ts",
+            "lib/jev-model-router.ts",
             "lib/worker-supervisor.ts",
             "lib/worker-task.ts"
           ]
@@ -15187,6 +15196,15 @@
           "callers": [
             "lib/jev-model-router.ts",
             "lib/jev-router.ts"
+          ]
+        },
+        "resolveWorkerFamily": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/jev-model-router.ts",
+            "lib/worker-supervisor.ts",
+            "lib/worker-task.ts",
+            "wiring/desk-deliver.ts"
           ]
         },
         "systemOne": {
@@ -16792,6 +16810,7 @@
             "lib/worker-session.ts",
             "routes/hooks.ts",
             "routes/hooks.ts#POST /hooks/session-end",
+            "routes/model.ts#POST /api/model/set",
             "wiring/brain-headless.ts"
           ]
         },
@@ -18115,21 +18134,14 @@
         "buildHeadlessKimiArgs": {
           "module": "lib/worker-invocation.ts",
           "callers": [
-            "lib/worker-supervisor.ts"
+            "lib/worker-supervisor.ts",
+            "wiring/brain-headless.ts"
           ]
         },
         "buildWorkerEnv": {
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/worker-supervisor.ts"
-          ]
-        },
-        "resolveWorkerFamily": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts",
-            "lib/worker-task.ts",
-            "wiring/desk-deliver.ts"
           ]
         },
         "modelFitsFamily": {
@@ -19508,6 +19520,12 @@
             "routes/gauge.ts#GET /api/subscriptions"
           ]
         },
+        "refreshAntigravityUsage": {
+          "module": "lib/subscriptions.ts",
+          "callers": [
+            "routes/gauge.ts#GET /api/subscriptions"
+          ]
+        },
         "GithubWebhookDispatcher": {
           "module": "wiring/github-webhook.ts",
           "callers": [
@@ -19793,6 +19811,15 @@
             "routes/model.ts"
           ]
         },
+        "workerSupervisor": {
+          "module": "wiring/worker-mcp.ts",
+          "callers": [
+            "routes/model.ts",
+            "routes/model.ts#POST /api/model/set",
+            "wiring/desk-deliver.ts",
+            "wiring/github-webhook.ts"
+          ]
+        },
         "SessionPane": {
           "module": "lib/session-pane.ts",
           "callers": [
@@ -19845,14 +19872,6 @@
           "module": "lib/agy-feed.ts",
           "callers": [
             "routes/model.ts#POST /api/model/set"
-          ]
-        },
-        "workerSupervisor": {
-          "module": "wiring/worker-mcp.ts",
-          "callers": [
-            "routes/model.ts#POST /api/model/set",
-            "wiring/desk-deliver.ts",
-            "wiring/github-webhook.ts"
           ]
         },
         "setKeys": {
@@ -21145,6 +21164,12 @@
           ]
         },
         "agyBin": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "kimiBin": {
           "module": "lib/worker-invocation.ts",
           "callers": [
             "wiring/brain-headless.ts"

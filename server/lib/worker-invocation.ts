@@ -291,7 +291,7 @@ export function formatGeminiStreamInput(prompt: string): string {
  *  secret-root deny list agy/claude workers get does not apply here. */
 export function buildHeadlessKimiArgs(opts: {
   prompt: string; sessionId: string; resume: boolean; mode: string; model?: string
-  promptDir?: string; onTempDir?: (dir: string) => void
+  agentFile?: string; promptDir?: string; onTempDir?: (dir: string) => void
 }): string[] {
   let printPrompt = opts.prompt
   let addDir: string | null = null
@@ -308,6 +308,7 @@ export function buildHeadlessKimiArgs(opts: {
   }
   const args: string[] = []
   if (opts.resume) args.push("-S", opts.sessionId)
+  else if (opts.agentFile?.trim()) args.push("--agent-file", opts.agentFile.trim())
   if (opts.model?.trim()) args.push("-m", opts.model.trim())
   if (opts.mode === "plan") args.push("--plan")
   if (addDir) args.push("--add-dir", addDir)

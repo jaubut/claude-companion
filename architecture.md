@@ -16,15 +16,15 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/sessions.ts` | 659 ⚠ 659 > cap 600 | lib | 26 | state: sessions: Map, archived: Map, headlessIds: Set, listeners: Set, let pidDeadAdopter, let pruneTimer, let titleResolver, resolvingTitle: Set |
 | `lib/auto-compact.ts` | 599 | lib | 18 |  |
 | `wiring/brain.ts` | 598 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
+| `lib/worker-supervisor.ts` | 594 | lib | 5 |  |
 | `lib/a2ui-macros.ts` | 593 | lib | 14 |  |
-| `lib/worker-supervisor.ts` | 589 | lib | 5 |  |
+| `wiring/brain-headless.ts` | 590 | lib | 9 |  |
 | `lib/activity.ts` | 586 | lib | 17 | state: activityListeners: Set, sessionKeyOf: WeakMap, let lastSessions, let pruneTimer, let pollTimer, progress: WeakMap, agentStatusByKey: Map |
 | `lib/canvas-event-log.ts` | 578 | lib | 19 | state: let defaultStore |
 | `lib/discover.ts` | 577 | lib | 18 | state: let firstDone, let firstExpected, let resolveFirst |
 | `lib/a2ui.ts` | 571 | lib | 35 | state: ALLOWED_COMPONENTS: Set, DANGEROUS_KEYS: Set |
 | `lib/a2ui-actions.ts` | 566 | lib | 1 | state: inFlightActions: Map |
 | `routes/hooks.ts` | 565 | route-host | 1 | emits: user_prompt · routes: 8 |
-| `wiring/brain-headless.ts` | 559 | lib | 8 |  |
 | `lib/dispatch-tasks.ts` | 555 | lib | 55 |  |
 | `lib/keyboard-inject.ts` | 552 | lib | 4 | state: let injectQueue |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
@@ -44,7 +44,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/triage.ts` | 467 | lib | 11 | state: let liveResolver, let live, prCacheDrop: WeakMap |
 | `lib/canvas-event-snapshot.ts` | 459 | lib | 14 | state: laneSubscribers: Map, pendingSnapshots: Map |
 | `lib/command-list.ts` | 459 | lib | 21 |  |
-| `lib/worker-invocation.ts` | 455 | lib | 45 |  |
+| `lib/worker-invocation.ts` | 456 | lib | 45 |  |
 | `lib/questions.ts` | 446 | lib | 30 | state: pending: Map, expiryTimers: Map, handlers: Set, expiryHandlers: Set, resolvedHandlers: Set, parkedAnswers: Map, parkTimers: Map, answeredAtByKey: Map, recentlyAnswered: Map, recentlyFellThrough: Map |
 | `lib/submit-confirm.ts` | 446 | lib | 21 | state: watches: Set, paneLocks: Map |
 | `routes/api.ts` | 442 | route-host | 1 | state: HISTORY_KINDS: Set, HISTORY_FILTERS: Set · emits: super_auto, resolved · routes: 24 |
@@ -72,9 +72,9 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/brain-turn-harness.ts` | 351 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
 | `lib/brain-store.ts` | 350 | lib | 31 |  |
 | `lib/outbound.ts` | 348 | lib | 27 |  |
+| `routes/model.ts` | 347 | route-host | 1 | state: inFlight: Set · routes: 3 |
 | `wiring/resolver.ts` | 342 | lib | 13 |  |
 | `lib/approval-history.ts` | 339 | lib | 32 | state: let db, listeners: Set |
-| `routes/model.ts` | 337 | route-host | 1 | state: inFlight: Set · routes: 3 |
 | `lib/worker-mcp.ts` | 336 | lib | 15 |  |
 | `lib/spawn-session.ts` | 329 | lib | 18 | state: RETIRED_APPS: Set |
 | `lib/ops-triage.ts` | 327 | lib | 18 |  |
@@ -89,6 +89,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/triage-pr.ts` | 296 | lib | 21 |  |
 | `lib/live-repo.ts` | 294 | lib | 27 | state: let probe |
 | `wiring/auto-compact.ts` | 294 | lib | 6 | state: let statsDb · emits: inject_error |
+| `lib/jev-model-router.ts` | 293 | lib | 16 | state: HIGH_TIER_FLOOR_REASONS: Set |
 | `lib/trip-model.ts` | 290 | lib | 24 |  |
 | `lib/apns.ts` | 285 | lib | 9 | state: let keyPromise, let cachedJwt, sessions: Map |
 | `routes/notes.ts` | 283 | lib | 1 | state: NOTE_IMAGE_MIMES: Set |
@@ -98,13 +99,13 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/question-hook.ts` | 272 | lib | 7 |  |
 | `lib/tasks-agent-chat.ts` | 272 | lib | 14 |  |
 | `lib/resolver-engine.ts` | 270 | lib | 9 |  |
-| `lib/jev-model-router.ts` | 269 | lib | 16 | state: OPUS_FLOOR_REASONS: Set |
 | `lib/brain-lane-isolation.ts` | 267 | lib | 6 |  |
 | `wiring/auto-deploy.ts` | 267 | lib | 14 | state: let live |
 | `lib/canvas-mcp.ts` | 266 | lib | 4 |  |
 | `lib/records-store.ts` | 266 | lib | 22 | state: DATE_FIELDS: Set, let lock |
 | `lib/link-media-guard.ts` | 263 | lib | 10 | state: let shared |
 | `lib/github-webhook.ts` | 261 | lib | 10 | state: TRIGGER_ACTIONS: Set, SKIP_LABELS: Set, REDISPATCH_LABELS: Set |
+| `lib/subscriptions.ts` | 259 | lib | 10 | state: let agyCache, let agyRefresh, let cache |
 | `ws.ts` | 257 | lib | 4 | state: activeSockets: Set, let keepaliveTimer · emits: init, brain, brain_trace, brain_stream, approval, question, resolved, key_saved, inject_error, pong, resolve_failed |
 | `lib/vault-guard.ts` | 256 | lib | 19 | state: peers: WeakMap |
 | `wiring/orchestrator.ts` | 256 | lib | 15 | state: taskListeners: Set, let triageDigest · emits: orchestrator, orchestrator_task, orchestrator_channel |
@@ -136,7 +137,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/dialogs.ts` | 216 | lib | 7 |  |
 | `wiring/canvas.ts` | 216 | lib | 8 | state: let store, let deliver, let lastStatus · emits: canvas · listens: onSessions, onActivity |
 | `lib/brain-trace.ts` | 215 | lib | 14 | state: TERMINAL: Set |
-| `lib/subscriptions.ts` | 214 | lib | 8 | state: let cache |
 | `routes/goals.ts` | 214 | route-host | 12 | route: GET /api/goals |
 | `wiring/worker-mcp.ts` | 214 | lib | 10 | state: lastSqldSync: Map, let relayStarted, let relaying, let relayAgain |
 | `lib/board-page-capture.ts` | 211 | lib | 7 |  |
@@ -276,8 +276,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `routes/github-webhook.ts` | 66 | lib | 4 |  |
 | `lib/link-media-palette.ts` | 65 | lib | 3 |  |
 | `lib/merge-gate.test-util.ts` | 65 | lib | 13 |  |
+| `lib/brain-model.ts` | 64 | lib | 6 |  |
 | `lib/feature-flags.ts` | 64 | lib | 6 |  |
-| `lib/brain-model.ts` | 63 | lib | 6 |  |
 | `wiring/dispatch.ts` | 63 | lib | 3 | state: polledListeners: Set · emits: brain_trace |
 | `lib/agent-pid.ts` | 61 | lib | 3 |  |
 | `lib/auto-compact-guard.ts` | 61 | lib | 5 |  |
@@ -310,8 +310,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/cli-json.ts` | 40 | lib | 1 |  |
 | `wiring/brain-todo.ts` | 40 | lib | 2 |  |
 | `lib/field-guide.ts` | 39 | lib | 4 |  |
+| `routes/gauge.ts` | 38 | route-host | 1 | routes: 3 |
 | `lib/claude-mcp-trust.ts` | 37 | lib | 2 |  |
-| `routes/gauge.ts` | 37 | route-host | 1 | routes: 3 |
 | `wiring/media.ts` | 37 | lib | 2 | state: let timer |
 | `routes/files.ts` | 36 | lib | 1 |  |
 | `routes/media.ts` | 36 | route-host | 1 | route: GET /api/media/ |
@@ -566,6 +566,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `capturePane()` | `lib/tmux-pane.ts` | `lib/inject-verified.ts`, `lib/pane-clean.ts`, `lib/session-pane.ts`, `lib/submit-confirm.ts`, `wiring/dialogs.ts`, `wiring/pane-mirror.ts` |
 | `TriageOption()` | `lib/triage.ts` | `lib/mytask-triage.ts`, `lib/outbound.ts`, `lib/resolver.ts`, `lib/triage-engine.ts`, `wiring/resolver.ts`, `wiring/triage.ts` |
 | `forwardVault()` | `lib/vault-upstream.ts` | `lib/secret-requests.ts`, `lib/secret-store.ts`, `routes/capture.ts`, `routes/records.ts`, `routes/trips.ts`, `routes/vault.ts` |
+| `removeSessionByKey()` | `lib/sessions.ts` | `lib/session-prune-gone.ts`, `lib/worker-session.ts`, `routes/hooks.ts`, `routes/hooks.ts#POST /hooks/session-end`, `routes/model.ts#POST /api/model/set`, `wiring/brain-headless.ts` |
 | `rowId()` | `lib/brain-trace.ts` | `lib/worker-progress-trace.ts`, `wiring/brain-activity.ts`, `wiring/brain-handoff.ts`, `wiring/brain-todo.ts`, `wiring/brain.ts`, `wiring/events.ts` |
 | `deskRunner()` | `wiring/desk-deliver.ts` | `routes/api.ts#* /api/feed`, `routes/hooks.ts#POST /hooks/user-prompt-submit`, `routes/hooks.ts#POST /hooks/session-end`, `routes/model.ts`, `routes/model.ts#POST /api/model/set`, `wiring/auto-compact.ts` |
 | `sqldExec()` | `lib/tls-sqld.ts` | `routes/my-tasks.ts`, `wiring/body-investigate.ts`, `wiring/dispatch.ts`, `wiring/tasks-agent.ts`, `wiring/triage.ts`, `wiring/worker-mcp.ts` |
@@ -596,7 +597,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `ExpenseFields()` | `lib/receipt-qa-store.ts` | `lib/receipt-capture.ts`, `lib/receipt-checks.ts`, `lib/receipt-jev.ts`, `lib/receipt-qa-worker.ts`, `lib/receipt-sonnet.ts` |
 | `isLoopback()` | `lib/vault-guard.ts` | `lib/request-gate.ts`, `routes/builder-jobs.ts#POST /hooks/builder-progress`, `routes/copy-jobs.ts#POST /hooks/copy-progress`, `routes/gauge.ts#POST /hooks/gauge`, `routes/hooks.ts#POST /hooks/dispatch-event` |
 | `itemId()` | `lib/triage.ts` | `lib/resolver-engine.ts`, `lib/resolver-store.ts`, `lib/triage-engine.ts`, `lib/triage-store.ts`, `wiring/resolver-dry-run.ts` |
-| `removeSessionByKey()` | `lib/sessions.ts` | `lib/session-prune-gone.ts`, `lib/worker-session.ts`, `routes/hooks.ts`, `routes/hooks.ts#POST /hooks/session-end`, `wiring/brain-headless.ts` |
 | `agentFromHeaders()` | `lib/hook-common.ts` | `lib/worker-hook-gate.ts`, `routes/hooks.ts`, `routes/hooks.ts#POST /hooks/pre-tool-use`, `routes/hooks.ts#POST /hooks/permission-request`, `routes/hooks.ts#POST /hooks/stop` |
 | `upsertRow()` | `lib/brain-trace.ts` | `lib/worker-progress-trace.ts`, `wiring/brain-activity.ts`, `wiring/brain-handoff.ts`, `wiring/brain-todo.ts`, `wiring/brain.ts` |
 | `WorkerTurn()` | `lib/worker-task-store.ts` | `lib/worker-receipt-outbox.ts`, `lib/worker-supervisor.ts`, `lib/worker-task.ts`, `lib/worker-turn-watch.ts`, `lib/worker-turns.ts` |
@@ -623,6 +623,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `InvestigationStore()` | `lib/body-investigate.ts` | `lib/body-investigate-engine.ts`, `lib/triage-sources.ts`, `wiring/body-investigate.ts`, `wiring/triage.ts` |
 | `envForHome()` | `lib/agents-home.ts` | `lib/body-investigate-engine.ts`, `wiring/auto-deploy.ts`, `wiring/body-agent.ts`, `wiring/brain-lead.ts` |
 | `toTaskDto()` | `lib/dispatch-tasks.ts` | `lib/body-investigate-engine.ts`, `routes/orchestrator.ts`, `routes/orchestrator.ts#GET /api/orchestrator/thread`, `wiring/orchestrator.ts` |
+| `getAuthToken()` | `lib/auth.ts` | `lib/body-investigate-engine.ts`, `lib/vault-upstream.ts`, `routes/capture.ts`, `wiring/brain-headless.ts` |
 | `getKv()` | `lib/brain-store.ts` | `lib/brain-model.ts`, `wiring/brain-headless.ts`, `wiring/brain-stuck-events.ts`, `wiring/brain.ts` |
 | `defaultKillPid()` | `lib/worker-pid.ts` | `lib/brain-stream.ts`, `lib/desk-runner.ts`, `lib/worker-spawn.ts`, `lib/worker-supervisor.ts` |
 | `estimateTokens()` | `lib/skill-types.ts` | `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts`, `lib/skill-loader.ts`, `lib/skill-prompt.ts` |
@@ -630,9 +631,11 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `ESC_SETTLE_MS()` | `lib/command-list.ts` | `lib/command-scrape.ts`, `lib/key-gate.ts`, `routes/dialogs.ts#POST /api/dialog/key`, `routes/model.ts#POST /api/model/cancel` |
 | `isBrainInternalEvent()` | `lib/brain.ts` | `lib/context-pruning.ts`, `routes/orchestrator.ts#GET /api/orchestrator/thread`, `wiring/dispatch.ts`, `wiring/orchestrator.ts` |
 | `Channel()` | `lib/orchestrator-channels.ts` | `lib/dispatch-poller.ts`, `lib/front-door.ts`, `routes/orchestrator.ts`, `wiring/body.ts` |
+| `WorkerFamily()` | `lib/worker-invocation.ts` | `lib/github-webhook.ts`, `lib/jev-model-router.ts`, `lib/worker-supervisor.ts`, `lib/worker-task.ts` |
 | `INJECT_SEND_MS()` | `lib/key-gate.ts` | `lib/inject-verified.ts`, `lib/keyboard-inject.ts`, `lib/submit-confirm.ts`, `lib/tmux-inject.ts` |
 | `JevQuestion()` | `lib/jev.ts` | `lib/jev-model-router.ts`, `lib/jev-router.ts`, `lib/trip-classify.ts`, `wiring/trips.ts` |
 | `JevOutcome()` | `lib/jev.ts` | `lib/jev-model-router.ts`, `lib/jev-router.ts`, `lib/trip-classify.ts`, `wiring/trips.ts` |
+| `resolveWorkerFamily()` | `lib/worker-invocation.ts` | `lib/jev-model-router.ts`, `lib/worker-supervisor.ts`, `lib/worker-task.ts`, `wiring/desk-deliver.ts` |
 | `systemOne()` | `lib/jev.ts` | `lib/jev-model-router.ts`, `lib/jev-router.ts`, `wiring/triage.ts`, `wiring/trips.ts` |
 | `MergeGateFn()` | `lib/merge-gate.ts` | `lib/merge-gate.test-util.ts`, `lib/triage-pr.ts`, `wiring/brain-pr-merge.ts`, `wiring/triage.ts` |
 | `approveUrl()` | `lib/dispatch-tasks.ts` | `lib/pipeline.ts`, `wiring/body-agent.ts`, `wiring/proposals.ts`, `wiring/repo-view.ts` |
@@ -658,6 +661,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `REASON_MAX()` | `wiring/brain-pr-close.ts` | `routes/brain.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-task-cancel.ts` |
 | `builderJobs()` | `wiring/builder-jobs.ts` | `routes/builder-jobs.ts#POST /hooks/builder-progress`, `routes/builder-jobs.ts#GET /api/builder-jobs`, `wiring/worker-mcp.ts`, `ws.ts` |
 | `commandCatalog()` | `lib/command-catalog.ts` | `routes/command.ts#POST /api/command/suggest`, `routes/command.ts#POST /api/command/list`, `wiring/brain-headless.ts`, `wiring/desk-deliver.ts` |
+| `workerSupervisor()` | `wiring/worker-mcp.ts` | `routes/model.ts`, `routes/model.ts#POST /api/model/set`, `wiring/desk-deliver.ts`, `wiring/github-webhook.ts` |
 | `isModelPicker()` | `lib/model-control.ts` | `routes/model.ts`, `routes/model.ts#POST /api/model/open`, `routes/model.ts#POST /api/model/set`, `routes/model.ts#POST /api/model/cancel` |
 | `writeCtx()` | `wiring/orchestrator.ts` | `routes/orchestrator.ts`, `wiring/brain-handoff.ts`, `wiring/proposals.ts`, `wiring/triage.ts` |
 | `setTaskStatus()` | `lib/orchestrator-chat.ts` | `routes/orchestrator.ts`, `wiring/body-agent.ts`, `wiring/proposals.ts`, `wiring/repo-view.ts` |
@@ -693,7 +697,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `isProblemState()` | `lib/body-investigate.ts` | `lib/body-investigate-engine.ts`, `wiring/body-investigate.ts`, `wiring/triage.ts` |
 | `KnownPaths()` | `lib/body-investigator.ts` | `lib/body-investigate-engine.ts`, `lib/resolver-prompt.ts`, `wiring/body-agent.ts` |
 | `resolveAgentsHome()` | `lib/agents-home.ts` | `lib/body-investigate-engine.ts`, `wiring/body-agent.ts`, `wiring/resolver.ts` |
-| `getAuthToken()` | `lib/auth.ts` | `lib/body-investigate-engine.ts`, `lib/vault-upstream.ts`, `routes/capture.ts` |
 | `InvestigationResult()` | `lib/body-investigate.ts` | `lib/body-investigator.ts`, `lib/resolver-work.ts`, `wiring/resolver.ts` |
 | `runReadonlyClaude()` | `lib/readonly-claude.ts` | `lib/body-investigator.ts`, `lib/quick-look.ts`, `wiring/resolver.ts` |
 | `SpawnWorkerOpts()` | `lib/worker-spawn.ts` | `lib/brain-stream.ts`, `lib/desk-runner.ts`, `lib/worker-supervisor.ts` |
@@ -712,7 +715,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `DispatchColumns()` | `lib/dispatch-tasks.ts` | `lib/dispatch-poller.ts`, `lib/pipeline.ts`, `lib/triage-sources.ts` |
 | `listDispatchTasks()` | `lib/dispatch-tasks.ts` | `lib/dispatch-poller.ts`, `lib/pipeline.ts`, `wiring/resolver-dry-run.ts` |
 | `Catalog()` | `lib/project-catalog.ts` | `lib/front-door.ts`, `lib/jev-router.ts`, `wiring/orchestrator.ts` |
-| `WorkerFamily()` | `lib/worker-invocation.ts` | `lib/github-webhook.ts`, `lib/worker-supervisor.ts`, `lib/worker-task.ts` |
 | `SpawnAgent()` | `lib/spawn-session.ts` | `lib/hook-common.ts`, `lib/question-hook.ts`, `routes/api.ts#POST /api/spawn-session` |
 | `paneTooNarrow()` | `lib/tmux-pane.ts` | `lib/inject-guard.ts`, `lib/inject-verified.ts`, `wiring/auto-compact.ts` |
 | `tmuxPaneWidth()` | `lib/tmux-pane.ts` | `lib/inject-verified.ts`, `wiring/dialogs.ts`, `wiring/pane-mirror.ts` |
@@ -740,7 +742,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `TriageStore()` | `lib/triage-store.ts` | `lib/triage-engine.ts`, `wiring/triage-repos.ts`, `wiring/triage.ts` |
 | `TripRow()` | `lib/trip-dashboard.ts` | `lib/trip-classify.ts`, `lib/trip-service.ts`, `wiring/trips.ts` |
 | `TripUpload()` | `lib/trip-model.ts` | `lib/trip-service.ts`, `lib/trip-store.ts`, `routes/trips.ts` |
-| `resolveWorkerFamily()` | `lib/worker-invocation.ts` | `lib/worker-supervisor.ts`, `lib/worker-task.ts`, `wiring/desk-deliver.ts` |
 | `PersistedTaskRecord()` | `lib/worker-task-store.ts` | `lib/worker-supervisor.ts`, `lib/worker-task.ts`, `lib/worker-turns.ts` |
 | `tokenCount()` | `lib/push-tokens.ts` | `routes/api.ts`, `routes/api.ts#POST /api/register-token`, `routes/api.ts#DELETE /api/register-token` |
 | `deliverInject()` | `wiring/desk-deliver.ts` | `routes/api.ts`, `routes/api.ts#* /api/feed`, `ws.ts` |
@@ -762,7 +763,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `unmarkWaiting()` | `wiring/waiting.ts` | `routes/hooks.ts#POST /hooks/pre-tool-use`, `wiring/dialogs.ts`, `wiring/events.ts` |
 | `markWaiting()` | `wiring/waiting.ts` | `routes/hooks.ts#POST /hooks/stop`, `wiring/dialogs.ts`, `wiring/events.ts` |
 | `sessionPaneOf()` | `lib/session-pane.ts` | `routes/model.ts#POST /api/model/open`, `routes/model.ts#POST /api/model/set`, `routes/model.ts#POST /api/model/cancel` |
-| `workerSupervisor()` | `wiring/worker-mcp.ts` | `routes/model.ts#POST /api/model/set`, `wiring/desk-deliver.ts`, `wiring/github-webhook.ts` |
 | `emitTask()` | `wiring/orchestrator.ts` | `routes/orchestrator.ts`, `wiring/brain-handoff.ts`, `wiring/proposals.ts` |
 | `listChannels()` | `lib/orchestrator-channels.ts` | `routes/orchestrator.ts`, `routes/orchestrator.ts#GET /api/orchestrator/channels`, `routes/orchestrator.ts#GET /api/orchestrator/thread` |
 | `DEFAULT_AGENT()` | `lib/dispatch-tasks.ts` | `routes/orchestrator.ts`, `wiring/brain-handoff.ts`, `wiring/orchestrator.ts` |
@@ -963,6 +963,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `reportTurn()` | `lib/worker-task-store.ts` | `lib/worker-receipt-outbox.ts`, `lib/worker-turns.ts` |
 | `DEFAULT_GEMINI_WORKER_MODEL()` | `lib/worker-invocation.ts` | `lib/worker-supervisor.ts`, `wiring/worker-mcp.ts` |
 | `buildHeadlessGeminiArgs()` | `lib/worker-invocation.ts` | `lib/worker-supervisor.ts`, `wiring/brain-headless.ts` |
+| `buildHeadlessKimiArgs()` | `lib/worker-invocation.ts` | `lib/worker-supervisor.ts`, `wiring/brain-headless.ts` |
 | `workerStateFile()` | `lib/worker-task-store.ts` | `lib/worker-supervisor.ts`, `wiring/worker-mcp.ts` |
 | `defaultResolveRepoDir()` | `lib/worker-worktree.ts` | `lib/worker-supervisor.ts`, `wiring/brain-lead.ts` |
 | `loadTaskRecords()` | `lib/worker-task-store.ts` | `lib/worker-supervisor.ts`, `lib/worker-task.ts` |

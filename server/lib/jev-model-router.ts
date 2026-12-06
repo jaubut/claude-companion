@@ -1,4 +1,13 @@
 import { type JevOpts, type JevOutcome, type JevQuestion, systemOne } from "./jev"
+import { type WorkerFamily, resolveWorkerFamily } from "./worker-invocation"
+
+type WorkerTier = "low" | "standard" | "high"
+
+const TIER_MODELS: Record<WorkerTier, Record<WorkerFamily, string>> = {
+  low: { gemini: "gemini-4-hydrogen-low", kimi: "kimi-code/kimi-for-coding", claude: "claude-sonnet-5-5", codex: "" },
+  standard: { gemini: "gemini-4-carbon-high", kimi: "kimi-code/k3.1-pro-highspeed", claude: "claude-sonnet-5-5", codex: "" },
+  high: { gemini: "gemini-4-neon-high", kimi: "kimi-code/k3.1-pro", claude: "claude-opus-5-5", codex: "" },
+}
 
 // Jev (TypeSafe System One) task-based model router for Companion orchestration:
 // - Judgments from Jev (atomic Choice + Noul questions on task state)
@@ -16,22 +25,25 @@ export interface WorkerModelInput {
   turnCount?: number
   explicitModel?: string | null
   existingModel?: string | null
-  /** The reason the task's previous turn was routed with: a security or money task keeps Opus on its follow-ups. */
+  family?: WorkerFamily
+  allowFamilyChange?: boolean
+  /** The reason the task's previous turn was routed with: a security or money task keeps the high tier on its follow-ups. */
   priorReason?: string | null
 }
 
-/** Turn-1 reasons whose follow-up turns never drop below Opus (a follow-up brief alone no longer shows why). */
-const OPUS_FLOOR_REASONS = new Set(["security_or_auth", "money_or_data_integrity"])
+/** Turn-1 reasons whose follow-up turns never drop below the high tier. */
+const HIGH_TIER_FLOOR_REASONS = new Set(["security_or_auth", "money_or_data_integrity"])
 
 export interface WorkerModelDecision {
-  model: "claude-opus-5-5" | "claude-sonnet-5-5"
+  model: string
+  family: WorkerFamily
   reason:
     | "explicit"
     | "retry_escalation"
     | "security_or_auth"
     | "money_or_data_integrity"
     | "spec_explicit"
-    | "followup_sonnet"
+    | "followup_default"
     | "cross_module"
     | "focused_feature"
     | "single_spot"
@@ -45,6 +57,19 @@ export interface WorkerModelDecision {
     moneyOrData: number | null
     specExplicit: number | null
   }
+}
+
+function workerDecision(
+  input: WorkerModelInput,
+  tier: WorkerTier,
+  reason: WorkerModelDecision["reason"],
+  source: WorkerModelDecision["source"],
+  jevMs: number,
+  preferredFamily: WorkerFamily = "gemini",
+  judgments?: WorkerModelDecision["judgments"],
+): WorkerModelDecision {
+  const family = input.allowFamilyChange === false ? (input.family ?? preferredFamily) : preferredFamily
+  return { model: TIER_MODELS[tier][family], family, reason, source, jevMs, ...(judgments ? { judgments } : {}) }
 }
 
 export const WORKER_SCOPE_CRITERIA: Record<WorkerScope, string> = {
@@ -105,21 +130,21 @@ export function workerRouterState(input: WorkerModelInput): Record<string, unkno
 const isWorkerScope = (s: string): s is WorkerScope =>
   s === "single_spot" || s === "focused_feature" || s === "cross_module"
 
-/** Turn count at which repeated worker retries escalate to Opus (turns 1-3 stay eligible for Sonnet). */
+/** Turn count at which repeated worker retries enter the high tier. */
 export const WORKER_RETRY_ESCALATION_TURN = 4
-/** `spec_explicit` bar for keeping a cross-module task on Sonnet: the planner's brief already names files and contracts. */
-export const SPEC_EXPLICIT_SONNET_MIN = 0.7
-/** Confidence bar for `cross_module` Opus routing (keeps routine multi-file PRs on Sonnet). */
-export const CROSS_MODULE_OPUS_MIN_PROB = 0.75
+/** A sufficiently explicit cross-module brief stays below the high tier. */
+export const SPEC_EXPLICIT_MIN = 0.7
+/** Confidence required before cross-module scope alone enters the high tier. */
+export const CROSS_MODULE_HIGH_MIN_PROB = 0.75
 
-/** Deterministic truth table mapping Jev's judgments + turn count to a Claude worker model. */
+/** Deterministic truth table mapping Jev's judgments to a builder family and tier. */
 export function pickWorkerModelFromOutcome(out: JevOutcome, input: WorkerModelInput): WorkerModelDecision {
   const turnCount = input.turnCount ?? 1
   if (turnCount >= WORKER_RETRY_ESCALATION_TURN) {
-    return { model: "claude-opus-5-5", reason: "retry_escalation", source: "code", jevMs: out.latencyMs }
+    return workerDecision(input, "high", "retry_escalation", "code", out.latencyMs)
   }
   if (!out.ok) {
-    return { model: "claude-sonnet-5-5", reason: "fallback", source: "code", jevMs: out.latencyMs }
+    return workerDecision(input, "standard", "fallback", "code", out.latencyMs)
   }
 
   const scopeAns = out.answers.scope
@@ -140,24 +165,24 @@ export function pickWorkerModelFromOutcome(out: JevOutcome, input: WorkerModelIn
   const judgments = { scope, scopeProb, securityOrAuth, moneyOrData, specExplicit }
 
   if (securityOrAuth !== null && securityOrAuth >= 0.65) {
-    return { model: "claude-opus-5-5", reason: "security_or_auth", source: "jev", jevMs: out.latencyMs, judgments }
+    return workerDecision(input, "high", "security_or_auth", "jev", out.latencyMs, "gemini", judgments)
   }
   if (moneyOrData !== null && moneyOrData >= 0.65) {
-    return { model: "claude-opus-5-5", reason: "money_or_data_integrity", source: "jev", jevMs: out.latencyMs, judgments }
+    return workerDecision(input, "high", "money_or_data_integrity", "jev", out.latencyMs, "gemini", judgments)
   }
-  if (scope === "cross_module" && scopeProb >= CROSS_MODULE_OPUS_MIN_PROB) {
-    if (specExplicit !== null && specExplicit >= SPEC_EXPLICIT_SONNET_MIN) {
-      return { model: "claude-sonnet-5-5", reason: "spec_explicit", source: "jev", jevMs: out.latencyMs, judgments }
+  if (scope === "cross_module" && scopeProb >= CROSS_MODULE_HIGH_MIN_PROB) {
+    if (specExplicit !== null && specExplicit >= SPEC_EXPLICIT_MIN) {
+      return workerDecision(input, "standard", "spec_explicit", "jev", out.latencyMs, "kimi", judgments)
     }
-    return { model: "claude-opus-5-5", reason: "cross_module", source: "jev", jevMs: out.latencyMs, judgments }
+    return workerDecision(input, "high", "cross_module", "jev", out.latencyMs, "gemini", judgments)
   }
   if (scope === "single_spot") {
-    return { model: "claude-sonnet-5-5", reason: "single_spot", source: "jev", jevMs: out.latencyMs, judgments }
+    return workerDecision(input, "low", "single_spot", "jev", out.latencyMs, "gemini", judgments)
   }
   if (scope === "focused_feature") {
-    return { model: "claude-sonnet-5-5", reason: "focused_feature", source: "jev", jevMs: out.latencyMs, judgments }
+    return workerDecision(input, "standard", "focused_feature", "jev", out.latencyMs, "kimi", judgments)
   }
-  return { model: "claude-sonnet-5-5", reason: "fallback", source: "code", jevMs: out.latencyMs, judgments }
+  return workerDecision(input, "standard", "fallback", "code", out.latencyMs, "gemini", judgments)
 }
 
 export async function decideWorkerModel(
@@ -167,7 +192,8 @@ export async function decideWorkerModel(
   const explicit = input.explicitModel?.trim()
   if (explicit && explicit.toLowerCase() !== "auto") {
     return {
-      model: explicit as "claude-opus-5-5" | "claude-sonnet-5-5",
+      model: explicit,
+      family: resolveWorkerFamily({ model: explicit }) ?? input.family ?? "gemini",
       reason: "explicit",
       source: "code",
       jevMs: 0,
@@ -175,16 +201,14 @@ export async function decideWorkerModel(
   }
   const turnCount = input.turnCount ?? 1
   if (turnCount >= WORKER_RETRY_ESCALATION_TURN) {
-    return { model: "claude-opus-5-5", reason: "retry_escalation", source: "code", jevMs: 0 }
+    return workerDecision(input, "high", "retry_escalation", "code", 0)
   }
-  if (turnCount >= 2 && input.priorReason && OPUS_FLOOR_REASONS.has(input.priorReason)) {
-    return { model: "claude-opus-5-5", reason: input.priorReason as "security_or_auth" | "money_or_data_integrity", source: "code", jevMs: 0 }
+  if (turnCount >= 2 && input.priorReason && HIGH_TIER_FLOOR_REASONS.has(input.priorReason)) {
+    return workerDecision(input, "high", input.priorReason as "security_or_auth" | "money_or_data_integrity", "code", 0)
   }
   const enabled = opts.enabled ?? (process.env.NODE_ENV !== "test" && process.env.COMPANION_JEV_MODEL_ROUTER?.trim() !== "0")
   if (!enabled) {
-    return turnCount >= 2
-      ? { model: "claude-sonnet-5-5", reason: "followup_sonnet", source: "code", jevMs: 0 }
-      : { model: "claude-sonnet-5-5", reason: "fallback", source: "code", jevMs: 0 }
+    return workerDecision(input, "standard", turnCount >= 2 ? "followup_default" : "fallback", "code", 0)
   }
   const out = await systemOne(workerRouterState(input), WORKER_QUESTIONS, {
     timeoutMs: JEV_ROUTER_TIMEOUT_MS,

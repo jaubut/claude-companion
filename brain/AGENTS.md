@@ -1,4 +1,4 @@
-# Brain (Antigravity / Gemini 4)
+# Brain (Claude / Gemini / Kimi)
 
 Follow your loaded `./CLAUDE.md` rules strictly (already in your system prompt — do not re-read it with `read_file`).
 

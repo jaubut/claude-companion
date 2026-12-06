@@ -26,6 +26,13 @@
       "windows": [],
       "status": "unknown",
       "updatedAt": null
+    },
+    {
+      "provider": "kimi",
+      "plan": null,
+      "windows": [],
+      "status": "unknown",
+      "updatedAt": null
     }
   ]
 }

@@ -27,6 +27,7 @@ import {
   getBrainModel,
   resolveBrainEffortDefault,
   resolveBrainSessionModel,
+  writeBrainKimiMcpConfig,
   writeBrainMcpConfig,
 } from "./brain-headless"
 
@@ -46,6 +47,26 @@ describe("writeBrainMcpConfig", () => {
     expect(cfg.mcpServers.board!.headersHelper).toMatch(/scripts\/board-mcp-headers\.sh$/)
     expect(raw).not.toContain(process.env.COMPANION_AUTH_TOKEN!)
     expect(raw.toLowerCase()).not.toContain("bearer")
+  })
+})
+
+describe("writeBrainKimiMcpConfig", () => {
+  test("writes secret-free board and TLS project MCP config", () => {
+    const brainDir = mkdtempSync(join(tmpdir(), "cc-kimi-brain-"))
+    const home = mkdtempSync(join(tmpdir(), "cc-kimi-home-"))
+    const path = writeBrainKimiMcpConfig(brainDir, home, 4999)
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+    const raw = readFileSync(path, "utf8")
+    const cfg = JSON.parse(raw) as { mcpServers: Record<string, Record<string, unknown>> }
+    expect(cfg.mcpServers.board).toEqual({
+      url: "http://127.0.0.1:4999/api/mcp/board",
+      bearerTokenEnvVar: "COMPANION_AUTH_TOKEN",
+    })
+    expect(cfg.mcpServers.tls).toEqual({
+      command: join(home, ".bun", "bin", "bun"),
+      args: [join(home, ".agents", "mcp-tls", "index.ts")],
+    })
+    expect(raw).not.toContain(process.env.COMPANION_AUTH_TOKEN ?? "token-not-set")
   })
 })
 
@@ -86,6 +107,9 @@ describe("brain family and Gemini 4 resolution", () => {
     expect(brainFamilyForModel("orchestrator")).toBe("gemini")
     expect(brainFamilyForModel("claude-opus-5-5")).toBe("claude")
     expect(brainFamilyForModel("claude-sonnet-5-5")).toBe("claude")
+    expect(brainFamilyForModel("kimi-for-coding")).toBe("kimi")
+    expect(brainFamilyForModel("kimi-code/kimi-for-coding")).toBe("kimi")
+    expect(brainFamilyForModel("k3.1-pro-highspeed")).toBe("kimi")
   })
 
   test("resolves default model from picker, COMPANION_BRAIN_DEFAULT_MODEL, COMPANION_BRAIN_EFFORT_DEFAULT, or COMPANION_BRAIN_FAMILY=gemini (gemini-4-carbon-low default)", () => {
@@ -249,6 +273,72 @@ describe("brain family and Gemini 4 resolution", () => {
       event: "user",
       message: { content: "hello brain" },
     })
+  })
+})
+
+describe("Kimi Brain", () => {
+  test("launches with the read-only agent, streams replies, and resumes the Kimi session without changing the Companion session id", async () => {
+    setKv("brain_model", "kimi-code/kimi-for-coding")
+    setKv("kimi_conversation_id", "")
+    const spawns: SpawnWorkerOpts[] = []
+    const stops: Array<{ sid: string; reply: string }> = []
+    const runner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async (sid, reply) => { stops.push({ sid, reply }) },
+      spawnWorker: (opts) => {
+        spawns.push(opts)
+        const turn = spawns.length
+        queueMicrotask(() => {
+          opts.onStdoutLine(JSON.stringify({ role: "assistant", content: `kimi answer ${turn}` }))
+          opts.onStdoutLine(JSON.stringify({ role: "meta", type: "session.resume_hint", session_id: "kimi-cli-session-1" }))
+          opts.onExit(0, null)
+        })
+        return { pid: 6161, kill() {} }
+      },
+      log: () => {},
+    })
+
+    try {
+      await runner.spawn(null)
+      const sid = runner.syncSession()!.sessionId
+      expect((await runner.deliver("first kimi turn")).status).toBe(200)
+      await Bun.sleep(5)
+      expect(spawns).toHaveLength(1)
+      expect(spawns[0]!.cmd).toMatch(/(?:^|\/)kimi$/)
+      expect(spawns[0]!.args).toContain("--agent-file")
+      expect(spawns[0]!.args).toContain(join(BRAIN_DIR, "kimi-agent.md"))
+      expect(spawns[0]!.args).not.toContain("-S")
+      expect(spawns[0]!.env.KIMI_CODE_TRUST_WORKSPACE).toBe("1")
+      expect(getKv("kimi_conversation_id")).toBe("kimi-cli-session-1")
+      expect(stops).toEqual([{ sid, reply: "kimi answer 1" }])
+
+      expect((await runner.deliver("second kimi turn")).status).toBe(200)
+      await Bun.sleep(5)
+      expect(spawns[1]!.args).toContain("-S")
+      expect(spawns[1]!.args).toContain("kimi-cli-session-1")
+      expect(spawns[1]!.args).not.toContain("--agent-file")
+      expect(stops[1]).toEqual({ sid, reply: "kimi answer 2" })
+
+      await runner.stopAgent()
+      await runner.spawn(sid)
+      expect((await runner.deliver("after companion restart")).status).toBe(200)
+      await Bun.sleep(5)
+      expect(spawns[2]!.args).toContain("-S")
+      expect(spawns[2]!.args).toContain("kimi-cli-session-1")
+      expect(stops[2]).toEqual({ sid, reply: "kimi answer 3" })
+
+      const profile = readFileSync(join(BRAIN_DIR, "kimi-agent.md"), "utf8")
+      expect(profile).toContain("${base_prompt}")
+      expect(profile).toContain("subagents: []")
+      expect(profile).toContain("  - mcp__tls__*")
+      expect(profile).toContain("  - mcp__board__*")
+      expect(profile).not.toContain("  - Write\n")
+      expect(profile).not.toContain("  - Edit\n")
+    } finally {
+      await runner.stopAgent()
+      setKv("brain_model", "auto")
+      setKv("kimi_conversation_id", "")
+    }
   })
 })
 

@@ -1,12 +1,12 @@
-// AI subscriptions' plan usage for the phone widget: Claude, ChatGPT (Codex), Gemini.
+// AI subscriptions' plan usage for the phone widget: Claude, ChatGPT (Codex), Gemini, Kimi.
 // Contract: docs/subscriptions-api.md. Every source is local and free — nothing
 // here calls a model or an account API:
 //   - claude:  the gauge's account limits (lib/gauge.ts, live) + the plan from
 //              ~/.claude.json oauthAccount (no secrets in that block's fields we read).
 //   - chatgpt: the newest `rate_limits` a Codex rollout logged (~/.codex/sessions,
 //              located through ~/.codex/state_5.sqlite).
-//   - gemini:  Antigravity (agy) keeps no quota or plan on disk; its quota lives
-//              behind its OAuth token, which we don't use → always "unknown".
+//   - gemini:  `agy usage` refreshes Antigravity's account quotas without a model call.
+//   - kimi:    no non-interactive local source yet → explicitly "unknown".
 // File reads are cached CACHE_MS.
 
 import { existsSync, readFileSync, openSync, readSync, fstatSync, closeSync } from "node:fs"
@@ -15,11 +15,11 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import type { GaugeAccount } from "./gauge"
 
-type Provider = "claude" | "chatgpt" | "gemini"
+type Provider = "claude" | "chatgpt" | "gemini" | "kimi"
 type WindowLabel = "5h" | "weekly" | "daily" | "monthly"
 type SubStatus = "ok" | "near" | "limited" | "unknown"
 
-interface SubWindow { label: WindowLabel; usedPct: number; resetsAt: string | null }
+interface SubWindow { label: WindowLabel; usedPct: number; resetsAt: string | null; modelGroup?: "Gemini models" | "Claude and GPT models" }
 export interface Subscription {
   provider: Provider
   plan: string | null
@@ -189,6 +189,50 @@ function readCodex(home: string): CodexRead | null {
   return null
 }
 
+// ---- Antigravity (`agy usage`) ----
+
+export function parseAntigravityUsage(text: string, now = Date.now()): Subscription | null {
+  const windows: SubWindow[] = []
+  const re = /^(Gemini Models|Claude and GPT models)\s+(Weekly|Five Hour) Limit Remaining\s+(\d+(?:\.\d+)?)%\s+(\S+)\s*$/gm
+  for (const m of text.matchAll(re)) {
+    const modelGroup = m[1] === "Gemini Models" ? "Gemini models" as const : "Claude and GPT models" as const
+    const label: WindowLabel = m[2] === "Weekly" ? "weekly" : "5h"
+    const remaining = Number(m[3])
+    if (!Number.isFinite(remaining)) continue
+    const rawReset = Date.parse(m[4] ?? "")
+    const resetsAt = Number.isFinite(rawReset) && rawReset > 0 ? new Date(rawReset).toISOString() : null
+    windows.push(rolled({ label, usedPct: Math.min(100, Math.max(0, 100 - remaining)), resetsAt, modelGroup }, now))
+  }
+  return windows.length ? { provider: "gemini", plan: null, windows, status: statusOf(windows), updatedAt: iso(now) } : null
+}
+
+let agyCache: { at: number; subscription: Subscription } | null = null
+let agyRefresh: Promise<void> | null = null
+
+export async function refreshAntigravityUsage(
+  now = Date.now(), home = homedir(), run?: () => Promise<string>,
+): Promise<void> {
+  if (!run && process.env.NODE_ENV === "test") return
+  if (agyCache && now - agyCache.at < CACHE_MS) return
+  if (agyRefresh) return agyRefresh
+  const execute = run ?? (async () => {
+    const bin = join(home, ".local", "bin", "agy")
+    const proc = Bun.spawn([existsSync(bin) ? bin : "agy", "usage"], { stdout: "pipe", stderr: "pipe" })
+    const timer = setTimeout(() => { try { proc.kill() } catch { /* already exited */ } }, 10_000)
+    try {
+      const out = await new Response(proc.stdout).text()
+      return await proc.exited === 0 ? out : ""
+    } finally {
+      clearTimeout(timer)
+    }
+  })
+  agyRefresh = execute().then((text) => {
+    const subscription = parseAntigravityUsage(text, now)
+    if (subscription) agyCache = { at: now, subscription }
+  }).catch(() => undefined).finally(() => { agyRefresh = null })
+  return agyRefresh
+}
+
 // ---- assembly + cache ----
 
 let cache: { at: number; claudePlan: string | null; chatgpt: CodexRead | null } | null = null
@@ -206,8 +250,9 @@ export function subscriptions(account: GaugeAccount | null, now = Date.now(), ho
   return [
     claudeSubscription(account, cache.claudePlan, now),
     chatgptSubscription(cache.chatgpt, now),
-    { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
+    agyCache?.subscription ?? { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
+    { provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null },
   ]
 }
 
-export function resetSubscriptionsCache(): void { cache = null }
+export function resetSubscriptionsCache(): void { cache = null; agyCache = null }

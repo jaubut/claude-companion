@@ -1012,11 +1012,11 @@ sleep 30 & wait $!
       expect(spawned[4]!.args.join(" ")).not.toContain("claude-opus")
       finish(4)
 
-      // Switching family on resume (codex → gemini/agy) drops the stored codex model and defaults to DEFAULT_GEMINI_WORKER_MODEL.
+      // Switching family on resume drops the stored codex model; turn 4 uses the retry-escalation tier.
       const t4 = await sup.dispatchTask({ taskId: "cx-astra", repo: "claude-companion", prompt: "Switch to agy", family: "gemini" })
-      expect(t4.ok && [t4.task.family, t4.task.model]).toEqual(["gemini", DEFAULT_GEMINI_WORKER_MODEL])
+      expect(t4.ok && [t4.task.family, t4.task.model]).toEqual(["gemini", "gemini-4-neon-high"])
       expect(spawned[5]!.cmd).toMatch(/(^|\/)agy$/)
-      expect(spawned[5]!.args).toEqual([`--print=Switch to agy\n\n${WORKER_FOOTER}`, "--output-format", "stream-json", "--model", DEFAULT_GEMINI_WORKER_MODEL, "--dangerously-skip-permissions", "--settings", agyWorkerSettings()])
+      expect(spawned[5]!.args).toEqual([`--print=Switch to agy\n\n${WORKER_FOOTER}`, "--output-format", "stream-json", "--model", "gemini-4-neon-high", "--dangerously-skip-permissions", "--settings", agyWorkerSettings()])
       spawned[5]!.onStdoutLine(JSON.stringify({ event: "init", conversation_id: "agy-conv-1", init: { cwd: "/w" } }))
       spawned[5]!.onExit(0, null)
 
@@ -1038,6 +1038,61 @@ sleep 30 & wait $!
       expect(tClaude.ok && tClaude.task.family).toBe("claude")
       expect(tClaude.ok && tClaude.task.model).toMatch(/^claude-/)
       expect(spawned[9]!.args.join(" ")).not.toContain("gpt-6-astra")
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  test("picker family switches discard the live old session and invoke each selected CLI and model fresh", async () => {
+    const home = join(tmpdir(), `worker-sup-family-switch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    mkdirSync(join(home, "claude-companion", ".git"), { recursive: true })
+    const spawned: SpawnWorkerOpts[] = []
+    let uuidN = 0
+    const sup = createWorkerSupervisor({
+      host: "zettlab", home, now: () => 1700000000000, uuid: () => `switch-session-${uuidN++}`,
+      trust: () => {}, reportJob: () => {}, loadAgentSecrets: async () => ({}),
+      sh: async (_cmd, args) => {
+        if (args.includes("worktree") && args.includes("add")) mkdirSync(args[args.indexOf("add") + (args.includes("-b") ? 4 : 2)]!, { recursive: true })
+        return { ok: true, out: "origin/main\n", err: "", code: 0 }
+      },
+      spawnWorker: (opts) => { spawned.push(opts); return { pid: 7780, kill() {} } },
+    })
+    const picks = [
+      { family: "codex", model: "gpt-5.4", cmd: "codex", flag: "-m", resumeFlag: "resume" },
+      { family: "gemini", model: "Gemini 4 Argon (Low)", cmd: "agy", flag: "--model", resumeFlag: "--conversation" },
+      { family: "kimi", model: "kimi-code/k3.1-pro", cmd: "kimi", flag: "-m", resumeFlag: "-S" },
+      { family: "claude", model: "claude-haiku-4-5", cmd: "claude", flag: "--model", resumeFlag: "--resume" },
+    ] as const
+    const finish = (opts: SpawnWorkerOpts, sessionId: string) => {
+      opts.onStdoutLine(JSON.stringify({ type: "system", subtype: "init", session_id: sessionId }))
+      opts.onStdoutLine(JSON.stringify({ type: "result", result: "Done https://github.com/jaubut/claude-companion/pull/555" }))
+      opts.onExit(0, null)
+    }
+    try {
+      await sup.dispatchTask({ taskId: "family-switch", repo: "claude-companion", prompt: "Start Claude", family: "claude", model: "claude-sonnet-5-5" })
+      for (const pick of picks) {
+        const oldProcess = spawned.at(-1)!
+        const oldSession = sup.getTask("family-switch")!.sessionId
+        const selected = sup.setTaskModel("family-switch", pick.model)!
+        expect([selected.family, selected.model]).toEqual([pick.family, pick.model])
+        expect(selected.sessionId).not.toBe(oldSession)
+        expect(resolveWorkerFamily({ model: pick.model })).toBe(pick.family)
+        expect(modelFitsFamily(pick.model, pick.family)).toBe(true)
+        for (const other of ["claude", "codex", "gemini", "kimi"] as const) {
+          expect(modelFitsFamily(pick.model, other)).toBe(other === pick.family)
+        }
+
+        finish(oldProcess, `obsolete-${pick.family}-session`)
+        expect(sup.getTask("family-switch")!.sessionId).toBe(selected.sessionId)
+        const next = await sup.dispatchTask({ taskId: "family-switch", repo: "claude-companion", prompt: `Use ${pick.family}` })
+        expect(next.ok && [next.task.family, next.task.model, next.task.sessionId]).toEqual([pick.family, pick.model, selected.sessionId])
+        const invocation = spawned.at(-1)!
+        expect(invocation.cmd).toMatch(new RegExp(`(^|/)${pick.cmd}$`))
+        expect(invocation.args).not.toContain(pick.resumeFlag)
+        const modelArg = pick.family === "gemini" ? "gemini-4-argon-low" : pick.model
+        expect(invocation.args[invocation.args.indexOf(pick.flag) + 1]).toBe(modelArg)
+      }
+      finish(spawned.at(-1)!, "final-claude-session")
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
