@@ -7559,6 +7559,29 @@
           "externals": []
         },
         {
+          "path": "lib/worker-db-mcp.ts",
+          "lines": 255,
+          "kind": "lib",
+          "exports": [
+            "WORKER_DB_MCP_SERVER_NAME",
+            "WORKER_DB_MCP_TOOLS",
+            "assertReadOnlySql",
+            "WorkerDbMcpDeps",
+            "createWorkerDbMcp"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/tls-sqld.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/worker-hook-gate.ts",
           "lines": 25,
           "kind": "lib",
@@ -7584,7 +7607,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 344,
+          "lines": 455,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -7622,6 +7645,15 @@
             "formatGeminiStreamInput",
             "buildHeadlessKimiArgs",
             "WORKER_SANDBOX_HOSTS",
+            "WorkerDbMcpRole",
+            "workerDbMcpRole",
+            "WORKER_DB_MCP_SERVER",
+            "workerDbMcpCommand",
+            "writeClaudeWorkerMcpConfig",
+            "writeKimiWorkerMcpConfig",
+            "excludeKimiWorkerMcpFromGit",
+            "codexWorkerDbMcpArgs",
+            "WorkerDbMcpContext",
             "buildHeadlessWorkerInvocation"
           ],
           "state": [],
@@ -7850,7 +7882,7 @@
         },
         {
           "path": "lib/worker-supervisor.ts",
-          "lines": 588,
+          "lines": 589,
           "kind": "lib",
           "exports": [
             "DispatchTaskInput",
@@ -11314,6 +11346,7 @@
             "companion-server.ts",
             "lib/receipt-qa-worker.ts",
             "lib/tls-sqld-test-db.test-util.ts",
+            "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/goals.ts",
             "routes/my-tasks.ts",
@@ -12328,6 +12361,7 @@
             "lib/tls-sqld-test-db.test-util.ts",
             "lib/triage-sources.ts",
             "lib/trip-dashboard.ts",
+            "lib/worker-db-mcp.ts",
             "routes/goals.ts",
             "wiring/auto-compact.ts",
             "wiring/brain-task-cancel.ts"
@@ -13838,6 +13872,7 @@
             "lib/triage-sources.ts",
             "lib/trip-autofile.ts",
             "lib/trip-dashboard.ts",
+            "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/canvas.ts",
             "routes/goals.ts",
@@ -13860,7 +13895,8 @@
             "lib/tasks-agent-row.ts",
             "lib/tasks-agent-testdb.test-util.ts",
             "lib/tasks-agent.ts",
-            "lib/triage-sources.ts"
+            "lib/triage-sources.ts",
+            "lib/worker-db-mcp.ts"
           ]
         },
         "BODY_CACHE_TTL_MS": {
@@ -14719,6 +14755,7 @@
             "lib/tasks-agent-testdb.test-util.ts",
             "lib/tls-sqld-test-db.test-util.ts",
             "lib/triage-engine.ts",
+            "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/goals.ts#GET /api/goals",
             "routes/my-tasks.ts",
@@ -18096,6 +18133,12 @@
           ]
         },
         "modelFitsFamily": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/worker-supervisor.ts"
+          ]
+        },
+        "workerDbMcpRole": {
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/worker-supervisor.ts"

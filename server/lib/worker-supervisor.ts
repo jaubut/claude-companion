@@ -10,7 +10,7 @@ import {
   ALLOWED_FAMILIES, ALLOWED_MODES, DEFAULT_GEMINI_WORKER_MODEL, DEFAULT_REAP_GRACE_MS, REPO_NAME_RE, SAFE_IDENTIFIER_RE, TASK_ID_RE, WORKER_FOOTER, WORKER_SHIP_RULE, WORKER_TURN_RULE,
   type PlanProgress, type StreamJsonEvent, type WorkerFamily, type WorkerProgress, type WorkerTaskStatus,
   applyProgressEvent, buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs, buildHeadlessKimiArgs, progressOf,
-  buildHeadlessWorkerInvocation, buildWorkerEnv, defaultLoadAgentSecrets, modelFitsFamily, normalizeAgyCliModelFlag, parseStreamJsonLine, resolveWorkerFamily,
+  buildHeadlessWorkerInvocation, buildWorkerEnv, defaultLoadAgentSecrets, modelFitsFamily, normalizeAgyCliModelFlag, parseStreamJsonLine, resolveWorkerFamily, workerDbMcpRole,
 } from "./worker-invocation"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, attachDetachedWorker, defaultSpawnWorker, spawnDetachedWorker } from "./worker-spawn"
 import { defaultGetParentPid, defaultGetPidIdentity, defaultIsPidAlive, defaultKillPid } from "./worker-pid"
@@ -87,6 +87,7 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
   const getParentPid = deps.getParentPid ?? (deps.isPidAlive ? () => null : defaultGetParentPid)
   const selfPid = deps.selfPid ?? process.pid, selfPidIdentity = getPidIdentity(selfPid)
   const stateFile = deps.stateFile ?? workerStateFile(deps.home)
+  const dbMcpRole = workerDbMcpRole({ host: deps.host })
   // Records of workers another live Companion (prod, while a test or dev instance loads the same file) still runs: kept as-is.
   const foreignRecords: PersistedTaskRecord[] = []
   const killGraceMs = Math.max(50, deps.killGraceMs ?? 3_000)
@@ -470,10 +471,10 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const dCtx = deps.designContext?.().trim() ?? ""
         const branchNote = otherBranch ? `[Resumed worktree is on branch ${otherBranch}, not dispatch/${taskId}: keep working on it, uncommitted work is intact.]\n\n` : ""
         const effectivePrompt = composeWorkerPrompt({ prompt, resume, worktree: task.worktree, branchNote, designContext: dCtx, maxChars: PROMPT_MAX, targetBranch: task.targetBranch })
-        const invocation = buildHeadlessWorkerInvocation({ family, prompt: effectivePrompt, sessionId: task.sessionId, resume, mode, agent, model: effectiveModel ?? undefined })
+        const invocation = buildHeadlessWorkerInvocation({ family, prompt: effectivePrompt, sessionId: task.sessionId, resume, mode, agent, model: effectiveModel ?? undefined, dbMcp: { role: dbMcpRole, home: deps.home, worktree: task.worktree } })
         task.logFile = join(dirname(stateFile), "companion-worker-logs", `${taskId}.t${myTurn}`); task.logOffset = 0
         const failed = runTurn(task, (cb) => spawnWorker({
-          cmd: invocation.cmd, args: invocation.args, cwd: task.worktree, env: buildWorkerEnv(process.env, taskId, task.builder, secrets), logFile: task.logFile!, ...cb,
+          cmd: invocation.cmd, args: invocation.args, cwd: task.worktree, env: { ...buildWorkerEnv(process.env, taskId, task.builder, secrets), ...invocation.env }, logFile: task.logFile!, ...cb,
         }), { timeoutS: input.timeoutS, cleanup: invocation.cleanup })
         if (failed) return { ok: false, status: 500, error: failed }
         return { ok: true, task: toSnapshot(task), claim: claimStatus }
