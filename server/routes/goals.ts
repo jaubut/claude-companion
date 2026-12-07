@@ -1,3 +1,5 @@
+import { type CompanionDbBackend, DashboardKeyMissing, DashboardUnreachable, companionDbBackend } from "../lib/dashboard-client"
+import { dashboardListAllTasks, dashboardListNotesFull } from "../lib/dashboard-reads"
 import { type QueryFn, type Row, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldQuery } from "../lib/tls-sqld"
 
 // GET /api/goals — read-only proxy of active projects + their next open tasks
@@ -174,16 +176,54 @@ export async function buildGoals(query: QueryFn, now: () => number = Date.now): 
   return { generatedAt: new Date(now()).toISOString(), projects }
 }
 
+export async function buildGoalsFromDashboard(now: () => number = Date.now): Promise<GoalsResponse> {
+  const [allNotes, allTasks] = await Promise.all([dashboardListNotesFull(), dashboardListAllTasks()])
+  const sortTs = (v: string | null) => (v ?? "").replace("T", " ").slice(0, 19)
+  const capped = allNotes
+    .filter((n) => n.folder === "projects" && (n.status === "active" || n.status === "pending"))
+    .sort((a, b) => sortTs(b.updated_at).localeCompare(sortTs(a.updated_at)))
+    .slice(0, PROJECT_CAP)
+  const idSet = new Set(capped.map((n) => n.id))
+  const byNote = new Map<string, { tasks: GoalTask[]; open: number }>()
+  const openTasks = allTasks
+    .filter((t) => !t.done && idSet.has(t.noteId))
+    .sort((a, b) => (a.noteId < b.noteId ? -1 : a.noteId > b.noteId ? 1 : a.position - b.position || (a.id < b.id ? -1 : 1)))
+  for (const t of openTasks) {
+    const entry = byNote.get(t.noteId) ?? { tasks: [], open: 0 }
+    entry.open++
+    if (entry.tasks.length < TASKS_PER_PROJECT) {
+      entry.tasks.push({ id: t.id, text: t.text, dueDate: t.dueDate, assignee: t.assignee, dispatchStatus: t.dispatchStatus })
+    }
+    byNote.set(t.noteId, entry)
+  }
+  const projects = capped.map((n): GoalProject => {
+    const t = byNote.get(n.id)
+    return {
+      id: n.id,
+      refCode: n.ref_code,
+      title: n.title || n.id,
+      status: n.status ?? "",
+      statusParagraph: extractStatusParagraph(n.body),
+      updatedAt: isoDate(n.updated_at),
+      nextTasks: t?.tasks ?? [],
+      openCount: t?.open ?? 0,
+    }
+  })
+  return { generatedAt: new Date(now()).toISOString(), projects }
+}
+
 // ── Handler + cache ──────────────────────────────────────────────────────────
 
 export interface GoalsDeps {
   query?: QueryFn
+  backend?: () => CompanionDbBackend
   now?: () => number
   ttlMs?: number
 }
 
 export function createGoalsHandler(deps: GoalsDeps = {}) {
   const query = deps.query ?? sqldQuery
+  const useDashboard = () => !deps.query && (deps.backend ?? companionDbBackend)() === "dashboard"
   const now = deps.now ?? Date.now
   const ttl = deps.ttlMs ?? CACHE_TTL_MS
   let cached: { at: number; body: GoalsResponse; gen: number } | null = null
@@ -197,13 +237,15 @@ export function createGoalsHandler(deps: GoalsDeps = {}) {
     if (!fresh && cached && now() - cached.at < ttl) return Response.json(cached.body)
     const gen = ++nextGen
     try {
-      const body = await buildGoals(query, now)
+      const body = useDashboard() ? await buildGoalsFromDashboard(now) : await buildGoals(query, now)
       if (!cached || gen > cached.gen) cached = { at: now(), body, gen }
       return Response.json(body)
     } catch (err) {
-      // TlsSqldUnreachable messages are fixed strings (no SQL, no token). A
+      // Fixed-string error messages (no SQL, no token/key). A
       // code bug still maps to 503 but is distinguishable in the log.
-      const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+      const what = err instanceof TlsSqldUnreachable || err instanceof DashboardKeyMissing || err instanceof DashboardUnreachable
+        ? err.message
+        : `unexpected error (${(err as Error)?.name ?? typeof err})`
       console.error(`[goals] ${what}`)
       return Response.json({ error: TLS_SQLD_UNREACHABLE }, { status: 503 })
     }

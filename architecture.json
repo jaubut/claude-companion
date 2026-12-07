@@ -11,7 +11,7 @@
       "modules": [
         {
           "path": "companion-server.ts",
-          "lines": 245,
+          "lines": 249,
           "kind": "route-host",
           "exports": [
             "createCompanionServer"
@@ -117,6 +117,9 @@
             "routes/canvas.ts",
             "routes/canvas-event-log.ts",
             "routes/design-state.ts",
+            "lib/canvas.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/tls-sqld.ts",
             "wiring/canvas.ts",
             "wiring/design-state.ts",
@@ -2437,7 +2440,7 @@
         },
         {
           "path": "lib/dashboard-client.ts",
-          "lines": 202,
+          "lines": 241,
           "kind": "lib",
           "exports": [
             "DASHBOARD_KEY_NAME",
@@ -2473,7 +2476,15 @@
             "updateNote",
             "uploadNoteImage",
             "fetchNoteImage",
-            "searchDashboard"
+            "searchDashboard",
+            "CompanionDbBackend",
+            "companionDbBackend",
+            "listNotesFull",
+            "listTasks",
+            "listTasksByNote",
+            "updateTask",
+            "listAccounting",
+            "getChartOfAccounts"
           ],
           "state": [],
           "emits": [],
@@ -2482,6 +2493,45 @@
           "apiCalls": [],
           "imports": [
             "lib/secret-store.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/dashboard-reads.ts",
+          "lines": 444,
+          "kind": "lib",
+          "exports": [
+            "DashboardNote",
+            "DashboardTask",
+            "flattenDashboardTasks",
+            "dashboardGetNote",
+            "dashboardListNotesFull",
+            "dashboardListNotes",
+            "dashboardSearchNotes",
+            "dashboardBrainMemoryRef",
+            "resolveBrainMemoryRef",
+            "dashboardListAllTasks",
+            "dashboardListNoteTasks",
+            "dashboardListMine",
+            "dashboardSetMineDone",
+            "dashboardSetMineDue",
+            "dashboardAutoCompactNoteState",
+            "dashboardReadCanvasReferences",
+            "dashboardCanvasContextPrompt",
+            "dashboardDupExpenses",
+            "dashboardChartRows"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/dashboard-client.ts",
+            "lib/canvas.ts",
+            "lib/my-tasks.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -4052,7 +4102,7 @@
         },
         {
           "path": "lib/mytask-triage.ts",
-          "lines": 136,
+          "lines": 143,
           "kind": "lib",
           "exports": [
             "BATCH_MIN",
@@ -5015,7 +5065,7 @@
         },
         {
           "path": "lib/receipt-qa-worker.ts",
-          "lines": 436,
+          "lines": 443,
           "kind": "lib",
           "exports": [
             "MAX_ATTEMPTS",
@@ -5047,6 +5097,7 @@
           "apiCalls": [],
           "imports": [
             "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/log.ts",
             "lib/receipt-checks.ts",
             "lib/receipt-capture.ts",
@@ -7604,7 +7655,7 @@
         },
         {
           "path": "lib/worker-db-mcp.ts",
-          "lines": 255,
+          "lines": 283,
           "kind": "lib",
           "exports": [
             "WORKER_DB_MCP_SERVER_NAME",
@@ -7619,6 +7670,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -8597,7 +8650,7 @@
         },
         {
           "path": "routes/canvas.ts",
-          "lines": 210,
+          "lines": 212,
           "kind": "lib",
           "exports": [
             "CanvasRouteDeps",
@@ -8869,7 +8922,7 @@
         },
         {
           "path": "routes/goals.ts",
-          "lines": 214,
+          "lines": 256,
           "kind": "route-host",
           "exports": [
             "GoalTask",
@@ -8881,6 +8934,7 @@
             "extractStatusParagraph",
             "isoDate",
             "buildGoals",
+            "buildGoalsFromDashboard",
             "GoalsDeps",
             "createGoalsHandler",
             "handleGoalsRoute"
@@ -8897,6 +8951,8 @@
           ],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -9074,7 +9130,7 @@
         },
         {
           "path": "routes/my-tasks.ts",
-          "lines": 120,
+          "lines": 126,
           "kind": "route-host",
           "exports": [
             "CACHE_TTL_MS",
@@ -9096,6 +9152,8 @@
           ],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/log.ts",
             "lib/my-tasks.ts",
             "lib/tls-sqld.ts",
@@ -9468,7 +9526,7 @@
         },
         {
           "path": "wiring/auto-compact.ts",
-          "lines": 294,
+          "lines": 297,
           "kind": "lib",
           "exports": [
             "compactionStatsSince",
@@ -9495,6 +9553,8 @@
             "lib/db-path.ts",
             "lib/my-tasks.ts",
             "lib/triage-pr.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/tls-sqld.ts",
             "lib/log.ts",
             "lib/sessions.ts",
@@ -10157,6 +10217,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-reads.ts",
             "lib/log.ts",
             "state.ts",
             "lib/brain.ts",
@@ -10211,7 +10272,7 @@
         },
         {
           "path": "wiring/canvas.ts",
-          "lines": 216,
+          "lines": 220,
           "kind": "lib",
           "exports": [
             "canvasStore",
@@ -10240,6 +10301,8 @@
             "lib/activity.ts",
             "lib/log.ts",
             "lib/sessions.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/tls-sqld.ts",
             "state.ts",
             "wiring/design-state.ts"
@@ -10988,7 +11051,7 @@
         },
         {
           "path": "wiring/triage.ts",
-          "lines": 467,
+          "lines": 480,
           "kind": "lib",
           "exports": [
             "PR_ROWS_TTL_MS",
@@ -11029,6 +11092,9 @@
             "lib/triage-pr.ts",
             "lib/triage-sources.ts",
             "lib/triage-store.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
+            "lib/my-tasks.ts",
             "lib/mytask-triage.ts",
             "lib/tls-sqld.ts",
             "lib/live-repo.ts",
@@ -11406,6 +11472,33 @@
             "wiring/tasks-agent.ts",
             "wiring/triage.ts",
             "wiring/trips.ts"
+          ]
+        },
+        "readReferences": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "companion-server.ts",
+            "routes/canvas.ts"
+          ]
+        },
+        "companionDbBackend": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "companion-server.ts",
+            "lib/dashboard-reads.ts",
+            "lib/receipt-qa-worker.ts",
+            "lib/worker-db-mcp.ts",
+            "routes/goals.ts",
+            "routes/my-tasks.ts",
+            "wiring/auto-compact.ts",
+            "wiring/canvas.ts",
+            "wiring/triage.ts"
+          ]
+        },
+        "dashboardReadCanvasReferences": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "companion-server.ts"
           ]
         },
         "disableAutoSelectFamily": {
@@ -14454,6 +14547,157 @@
             "lib/receipt-jev.ts"
           ]
         },
+        "DashboardUnreachable": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/receipt-capture.ts",
+            "lib/receipt-qa-worker.ts",
+            "lib/trip-dashboard.ts",
+            "lib/voice-memo.ts",
+            "lib/worker-db-mcp.ts",
+            "routes/capture.ts",
+            "routes/goals.ts#GET /api/goals",
+            "routes/my-tasks.ts",
+            "routes/notes.ts",
+            "routes/taste.ts",
+            "routes/trips.ts"
+          ]
+        },
+        "getChartOfAccounts": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "listAccounting": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "listNotes": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "routes/notes.ts"
+          ]
+        },
+        "listNotesFull": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "listNotesLite": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/voice-memo.ts"
+          ]
+        },
+        "listTasksByNote": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "searchDashboard": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "routes/notes.ts"
+          ]
+        },
+        "updateTask": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "CanvasNode": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "routes/canvas.ts",
+            "wiring/canvas.ts"
+          ]
+        },
+        "ContextPrompt": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "NOTE_TRUNCATED": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "ReferencedNote": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/note-media.ts",
+            "routes/canvas.ts"
+          ]
+        },
+        "oneLine": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/spawn-seed.ts",
+            "wiring/canvas.ts"
+          ]
+        },
+        "referenceRef": {
+          "module": "lib/canvas.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "routes/canvas.ts"
+          ]
+        },
+        "normDate": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/tasks-agent-chat.ts",
+            "lib/tasks-agent-row.ts",
+            "lib/tasks-agent.ts",
+            "routes/my-tasks.ts#* /api/tasks/mine"
+          ]
+        },
+        "TaskRow": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/mytask-triage.ts",
+            "lib/tasks-agent-chat.ts"
+          ]
+        },
+        "MINE": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/tasks-agent-chat.ts",
+            "lib/tasks-agent.ts",
+            "wiring/auto-compact.ts"
+          ]
+        },
+        "MINE_LIMIT": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/dashboard-reads.ts"
+          ]
+        },
+        "WriteResult": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/dashboard-reads.ts",
+            "lib/mytask-triage.ts"
+          ]
+        },
         "CONTROL_CHARS_RE": {
           "module": "lib/figcraft.ts",
           "callers": [
@@ -15470,13 +15714,6 @@
             "lib/model-control.ts"
           ]
         },
-        "TaskRow": {
-          "module": "lib/my-tasks.ts",
-          "callers": [
-            "lib/mytask-triage.ts",
-            "lib/tasks-agent-chat.ts"
-          ]
-        },
         "SourceItem": {
           "module": "lib/triage.ts",
           "callers": [
@@ -15495,6 +15732,15 @@
             "wiring/triage.ts"
           ]
         },
+        "listMine": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/mytask-triage.ts",
+            "lib/tasks-agent-chat.ts",
+            "routes/my-tasks.ts",
+            "wiring/triage.ts"
+          ]
+        },
         "TASKS_TZ": {
           "module": "lib/my-tasks.ts",
           "callers": [
@@ -15503,14 +15749,6 @@
             "lib/tasks-agent.ts",
             "routes/my-tasks.ts",
             "routes/my-tasks.ts#* /api/tasks/mine"
-          ]
-        },
-        "listMine": {
-          "module": "lib/my-tasks.ts",
-          "callers": [
-            "lib/mytask-triage.ts",
-            "lib/tasks-agent-chat.ts",
-            "routes/my-tasks.ts"
           ]
         },
         "ExecOutcome": {
@@ -15540,14 +15778,16 @@
           "module": "lib/my-tasks.ts",
           "callers": [
             "lib/mytask-triage.ts",
-            "routes/my-tasks.ts#* /api/tasks/mine"
+            "routes/my-tasks.ts#* /api/tasks/mine",
+            "wiring/triage.ts"
           ]
         },
         "setDue": {
           "module": "lib/my-tasks.ts",
           "callers": [
             "lib/mytask-triage.ts",
-            "routes/my-tasks.ts#* /api/tasks/mine"
+            "routes/my-tasks.ts#* /api/tasks/mine",
+            "wiring/triage.ts"
           ]
         },
         "SafeParseResult": {
@@ -15620,12 +15860,6 @@
         },
         "transcriptOf": {
           "module": "lib/voice-memo.ts",
-          "callers": [
-            "lib/note-media.ts"
-          ]
-        },
-        "ReferencedNote": {
-          "module": "lib/canvas.ts",
           "callers": [
             "lib/note-media.ts"
           ]
@@ -16011,19 +16245,6 @@
             "lib/receipt-capture.ts"
           ]
         },
-        "DashboardUnreachable": {
-          "module": "lib/dashboard-client.ts",
-          "callers": [
-            "lib/receipt-capture.ts",
-            "lib/receipt-qa-worker.ts",
-            "lib/trip-dashboard.ts",
-            "lib/voice-memo.ts",
-            "routes/capture.ts",
-            "routes/notes.ts",
-            "routes/taste.ts",
-            "routes/trips.ts"
-          ]
-        },
         "saveExpense": {
           "module": "lib/dashboard-client.ts",
           "callers": [
@@ -16043,7 +16264,10 @@
             "lib/receipt-qa-worker.ts",
             "lib/trip-dashboard.ts",
             "lib/voice-memo.ts",
+            "lib/worker-db-mcp.ts",
             "routes/capture.ts",
+            "routes/goals.ts#GET /api/goals",
+            "routes/my-tasks.ts",
             "routes/notes.ts",
             "routes/taste.ts",
             "routes/trips.ts"
@@ -16132,6 +16356,18 @@
         },
         "SonnetRunner": {
           "module": "lib/receipt-sonnet.ts",
+          "callers": [
+            "lib/receipt-qa-worker.ts"
+          ]
+        },
+        "dashboardDupExpenses": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/receipt-qa-worker.ts"
+          ]
+        },
+        "dashboardChartRows": {
+          "module": "lib/dashboard-reads.ts",
           "callers": [
             "lib/receipt-qa-worker.ts"
           ]
@@ -17076,13 +17312,6 @@
             "lib/skill-retrieval.ts"
           ]
         },
-        "oneLine": {
-          "module": "lib/canvas.ts",
-          "callers": [
-            "lib/spawn-seed.ts",
-            "wiring/canvas.ts"
-          ]
-        },
         "hostCan": {
           "module": "lib/live-repo.ts",
           "callers": [
@@ -17159,15 +17388,6 @@
             "lib/suggest-cleanup.ts"
           ]
         },
-        "normDate": {
-          "module": "lib/my-tasks.ts",
-          "callers": [
-            "lib/tasks-agent-chat.ts",
-            "lib/tasks-agent-row.ts",
-            "lib/tasks-agent.ts",
-            "routes/my-tasks.ts#* /api/tasks/mine"
-          ]
-        },
         "TxFn": {
           "module": "lib/tls-sqld.ts",
           "callers": [
@@ -17182,14 +17402,6 @@
           "callers": [
             "lib/tasks-agent-chat.ts",
             "lib/tasks-agent.ts"
-          ]
-        },
-        "MINE": {
-          "module": "lib/my-tasks.ts",
-          "callers": [
-            "lib/tasks-agent-chat.ts",
-            "lib/tasks-agent.ts",
-            "wiring/auto-compact.ts"
           ]
         },
         "setTaskDue": {
@@ -17911,17 +18123,31 @@
             "routes/capture.ts"
           ]
         },
-        "listNotesLite": {
-          "module": "lib/dashboard-client.ts",
-          "callers": [
-            "lib/voice-memo.ts"
-          ]
-        },
         "BRAIN_TAKE_PREFIX": {
           "module": "lib/brain.ts",
           "callers": [
             "lib/voice-memo.ts",
             "routes/capture.ts"
+          ]
+        },
+        "CompanionDbBackend": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/worker-db-mcp.ts",
+            "routes/goals.ts",
+            "routes/my-tasks.ts"
+          ]
+        },
+        "dashboardGetNote": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/worker-db-mcp.ts"
+          ]
+        },
+        "dashboardSearchNotes": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/worker-db-mcp.ts"
           ]
         },
         "processEnvEntries": {
@@ -19326,13 +19552,6 @@
             "wiring/canvas.ts"
           ]
         },
-        "CanvasNode": {
-          "module": "lib/canvas.ts",
-          "callers": [
-            "routes/canvas.ts",
-            "wiring/canvas.ts"
-          ]
-        },
         "parseNodeInput": {
           "module": "lib/canvas.ts",
           "callers": [
@@ -19352,18 +19571,6 @@
           ]
         },
         "parseEdgeInput": {
-          "module": "lib/canvas.ts",
-          "callers": [
-            "routes/canvas.ts"
-          ]
-        },
-        "referenceRef": {
-          "module": "lib/canvas.ts",
-          "callers": [
-            "routes/canvas.ts"
-          ]
-        },
-        "readReferences": {
           "module": "lib/canvas.ts",
           "callers": [
             "routes/canvas.ts"
@@ -19616,6 +19823,18 @@
           "module": "lib/github-webhook.ts",
           "callers": [
             "routes/github-webhook.ts"
+          ]
+        },
+        "dashboardListNotesFull": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "routes/goals.ts"
+          ]
+        },
+        "dashboardListAllTasks": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "routes/goals.ts"
           ]
         },
         "setSessionTitle": {
@@ -19965,6 +20184,13 @@
             "routes/my-tasks.ts"
           ]
         },
+        "dashboardListMine": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "routes/my-tasks.ts",
+            "wiring/triage.ts"
+          ]
+        },
         "buildCascade": {
           "module": "lib/my-tasks.ts",
           "callers": [
@@ -19977,16 +20203,18 @@
             "routes/my-tasks.ts"
           ]
         },
-        "listNotes": {
-          "module": "lib/dashboard-client.ts",
+        "dashboardSetMineDone": {
+          "module": "lib/dashboard-reads.ts",
           "callers": [
-            "routes/notes.ts"
+            "routes/my-tasks.ts#* /api/tasks/mine",
+            "wiring/triage.ts"
           ]
         },
-        "searchDashboard": {
-          "module": "lib/dashboard-client.ts",
+        "dashboardSetMineDue": {
+          "module": "lib/dashboard-reads.ts",
           "callers": [
-            "routes/notes.ts"
+            "routes/my-tasks.ts#* /api/tasks/mine",
+            "wiring/triage.ts"
           ]
         },
         "updateNote": {
@@ -20048,13 +20276,6 @@
             "wiring/brain-pr-merge.ts",
             "wiring/front-door.ts",
             "wiring/orchestrator.ts"
-          ]
-        },
-        "listTasks": {
-          "module": "lib/orchestrator-chat.ts",
-          "callers": [
-            "routes/orchestrator.ts",
-            "routes/orchestrator.ts#GET /api/orchestrator/thread"
           ]
         },
         "setTaskStatus": {
@@ -20682,6 +20903,12 @@
         },
         "KeepNote": {
           "module": "lib/auto-compact-keep.ts",
+          "callers": [
+            "wiring/auto-compact.ts"
+          ]
+        },
+        "dashboardAutoCompactNoteState": {
+          "module": "lib/dashboard-reads.ts",
           "callers": [
             "wiring/auto-compact.ts"
           ]
@@ -21542,6 +21769,12 @@
             "wiring/brain.ts"
           ]
         },
+        "resolveBrainMemoryRef": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "wiring/brain.ts"
+          ]
+        },
         "takeDeliveries": {
           "module": "lib/brain-store.ts",
           "callers": [
@@ -21688,6 +21921,12 @@
         },
         "NodePatch": {
           "module": "lib/canvas.ts",
+          "callers": [
+            "wiring/canvas.ts"
+          ]
+        },
+        "dashboardCanvasContextPrompt": {
+          "module": "lib/dashboard-reads.ts",
           "callers": [
             "wiring/canvas.ts"
           ]
@@ -22811,14 +23050,14 @@
             "wiring/triage.ts"
           ]
         },
-        "createMyTaskTriage": {
-          "module": "lib/mytask-triage.ts",
+        "ownsTrips": {
+          "module": "wiring/trips.ts",
           "callers": [
             "wiring/triage.ts"
           ]
         },
-        "ownsTrips": {
-          "module": "wiring/trips.ts",
+        "createMyTaskTriage": {
+          "module": "lib/mytask-triage.ts",
           "callers": [
             "wiring/triage.ts"
           ]
