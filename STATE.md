@@ -1,8 +1,13 @@
 # STATE — Claude Companion: Single-Thread Orchestrator (PRJ-OR1T)
 
-Last updated: 2026-11-07
+Last updated: 2026-12-07
 
 ## Active Decisions
+
+### Kimi journals join the common feed (2026-12-07)
+**Choice:** `lib/kimi-feed.ts` polls recent `~/.kimi-code/sessions/<workspace>/<id>/agents/main/wire.jsonl` journals into the existing FeedEvent contract, registers headless Kimi sessions, and backfills their history. Discovery also recognizes interactive `kimi` processes and binds the exact session id from its open files. Internal injected reminders are not user prompts; stable journal ids make live polling and history replay idempotent.
+**Why:** the all-agent iOS Activity feed cannot be complete while Kimi has no session discovery or transcript producer.
+**Verify:** `server/lib/kimi-feed.test.ts`, discovery/backfill/feed-contract tests, `bun run typecheck`, `bun run lint`. Live service ingestion is checked after restart; no feed schema or iOS fixture change is needed.
 
 ### Integration tests run on tls-test, nothing else (2026-11-07, task 069fc796)
 **Choice:** `tls-test` is a copy of the notes DB with production's schema and no production data. A bunfig preload (`lib/turso-test-preload.test-util.ts`) refuses any `TURSO_TEST_URL` but that exact host before a test file loads, replaces production's env, and wraps `globalThis.fetch` so no other `*.turso.io` host is reachable. `TURSO_TEST_REQUIRED=1`, set only by CI's `integration` job, turns missing vars into a refusal. A run owns one note and deletes only under it. `scripts/turso-test-schema.ts` syncs from one fixed `sqlite_master` read through `turso db shell`, run by hand; its write path goes through the same allowlist.

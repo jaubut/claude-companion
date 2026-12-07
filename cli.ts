@@ -191,6 +191,7 @@ import { rehydrateSessions } from "./server/lib/rehydrate"
 import { discoverLiveClaudes, expectFirstDiscovery } from "./server/lib/discover"
 import { startCodexFeedMonitor } from "./server/lib/codex-feed"
 import { startAgyFeedMonitor } from "./server/lib/agy-feed"
+import { startKimiFeedMonitor } from "./server/lib/kimi-feed"
 import { getAuthToken, maskToken } from "./server/lib/auth"
 import { companionLog, secureLogFile } from "./server/lib/log"
 import { closeBoardRoom } from "./server/lib/board-room"
@@ -254,10 +255,11 @@ function ensureCodexFeedMonitor(): void {
   codexFeedStarted = true
   startCodexFeedMonitor()
   startAgyFeedMonitor()
-  console.log(`${dim}↯ watching local Codex & Antigravity rollout feeds${reset}`)
+  startKimiFeedMonitor()
+  console.log(`${dim}↯ watching local Codex, Antigravity & Kimi rollout feeds${reset}`)
 }
 
-// Discover live Claude/Codex processes first — gives us tty-keyed entries that
+// Discover live agent processes first — gives us tty-keyed entries that
 // work for inject on boot. Rehydrate then fills in anything that's recently
 // active but not currently running.
 discoverLiveClaudes().then(({ registered }) => {

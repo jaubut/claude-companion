@@ -17,6 +17,7 @@ export function isAgentPidAlive(pid: string, agent: Session["agent"]): boolean {
     const base = comm.split("/").pop() ?? comm
     if (agent === "codex") return base === "codex"
     if (agent === "gemini") return base === "gemini" || base === "agy" || base === "node"
+    if (agent === "kimi") return base === "kimi"
     return base === "claude"
   } catch {
     return false

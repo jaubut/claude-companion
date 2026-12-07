@@ -28,6 +28,7 @@ import {
   readAgyModel,
   readRecentAgyConversations,
 } from "./agy-feed"
+import { readRecentKimiConversations } from "./kimi-feed"
 
 const PROJECTS_DIR = join(homedir(), ".claude", "projects")
 const CODEX_STATE_DB = join(homedir(), ".codex", "state_5.sqlite")
@@ -84,12 +85,12 @@ export function parseAgentPs(raw: string): DiscoveredAgent[] {
     const parts = trimmed.split(/\s+/)
     const cmdBase = parts[0] ?? ""
     const base = cmdBase.split("/").pop() ?? cmdBase
-    if (base !== "claude" && base !== "codex" && base !== "agy" && base !== "gemini") continue
+    if (base !== "claude" && base !== "codex" && base !== "agy" && base !== "gemini" && base !== "kimi") continue
     // `codex exec` workers are non-interactive job runners. They write useful
     // logs, but there is no terminal conversation for the phone to inject into,
     // so keep the live session picker focused on interactive Codex instances.
     if (base === "codex" && parts.slice(1).some((part) => part === "exec" || part === "app-server")) continue
-    if ((base === "agy" || base === "gemini") && parts.slice(1).some((part) => part === "-p" || part === "--print" || part === "--prompt" || part === "acp")) continue
+    if ((base === "agy" || base === "gemini" || base === "kimi") && parts.slice(1).some((part) => part === "-p" || part === "--print" || part === "--prompt" || part === "acp")) continue
     const agent = base === "agy" ? "gemini" : base
     out.push({ agent, pid, tty: `/dev/${tty}`, cwd: "", command: trimmed })
   }
@@ -444,6 +445,15 @@ async function findAgyConversationIdForPid(pid: string): Promise<string> {
   return ""
 }
 
+async function findKimiConversationIdForPid(pid: string): Promise<string> {
+  const raw = await run("lsof", ["-p", pid, "-Fn"])
+  for (const line of raw.split("\n")) {
+    const match = line.match(/\.kimi-code\/sessions\/[^/]+\/(session_[0-9a-f-]{36})\//i)
+    if (match?.[1]) return match[1]
+  }
+  return ""
+}
+
 async function discoverOnce(): Promise<{ registered: number }> {
   let registered = 0
   let pids: DiscoveredAgent[]
@@ -452,6 +462,7 @@ async function discoverOnce(): Promise<{ registered: number }> {
   } catch { return { registered: 0 } }
   const ttyMap = memo(() => mapTtysToPanes())
   const recentAgy = readRecentAgyConversations()
+  const recentKimi = readRecentKimiConversations()
   const agyModel = readAgyModel()
 
   await Promise.all(pids.map(async (p) => {
@@ -488,6 +499,32 @@ async function discoverOnce(): Promise<{ registered: number }> {
           lastActiveAt: convo?.updatedAtMs || undefined,
           agentStatus: convo?.status ?? "idle",
           model: agyModel,
+        }, { provisional: true, sessionIdConfirmed: !!sessionId })
+      } else if (p.agent === "kimi") {
+        const [lockedId, env, startedAt] = await Promise.all([
+          findKimiConversationIdForPid(p.pid),
+          processEnvEntries(p.pid),
+          findProcessStartMs(p.pid),
+        ])
+        const ref = await resolveTmuxRef(p.pid, p.tty, "", { ttyMap, envOf: async () => env })
+        const convo = (lockedId ? recentKimi.find((c) => c.id === lockedId) : undefined)
+          ?? recentKimi.find((c) => c.cwd === cwd)
+        const sessionId = lockedId || convo?.id || ""
+        recordSession({
+          agent: "kimi",
+          cwd: convo?.cwd || cwd,
+          sessionId,
+          tty: p.tty,
+          pid: p.pid,
+          termProgram,
+          tmuxPane: ref.pane,
+          tmuxSocket: ref.socket,
+          title: convo?.title,
+          label: convo?.title,
+          firstSeenAt: startedAt || undefined,
+          lastActiveAt: convo?.updatedAtMs || undefined,
+          agentStatus: convo?.status ?? "idle",
+          model: "",
         }, { provisional: true, sessionIdConfirmed: !!sessionId })
       } else if (p.agent === "codex") {
         const codexCwd = codexCwdFromArgv(await processArgv(p.pid), cwd)

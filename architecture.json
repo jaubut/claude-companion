@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06",
+  "generatedAt": "2026-12-07",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -424,7 +424,7 @@
         },
         {
           "path": "lib/agent-pid.ts",
-          "lines": 61,
+          "lines": 62,
           "kind": "lib",
           "exports": [
             "isAgentPidAlive",
@@ -2628,7 +2628,7 @@
         },
         {
           "path": "lib/discover.ts",
-          "lines": 577,
+          "lines": 614,
           "kind": "lib",
           "exports": [
             "isNoTty",
@@ -2667,7 +2667,8 @@
             "lib/log.ts",
             "lib/session-titles.ts",
             "lib/worker-session.ts",
-            "lib/agy-feed.ts"
+            "lib/agy-feed.ts",
+            "lib/kimi-feed.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -3542,6 +3543,43 @@
             "lib/tmux-inject.ts",
             "lib/tmux-pane.ts",
             "lib/question-driver.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/kimi-feed.ts",
+          "lines": 283,
+          "kind": "lib",
+          "exports": [
+            "KIMI_SESSION_ID_RE",
+            "KimiConversationSummary",
+            "kimiSessionsRoot",
+            "kimiWirePathForSession",
+            "parseKimiWireLine",
+            "readRecentKimiConversations",
+            "eventsFromKimiTranscript",
+            "pollKimiOnce",
+            "startKimiFeedMonitor",
+            "resetKimiFeedStateForTests"
+          ],
+          "state": [
+            "pendingBySession: Map",
+            "offsets: Map",
+            "let timer"
+          ],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/feed.ts",
+            "lib/sessions.ts",
+            "lib/tool-format.ts",
+            "lib/transcript.ts",
+            "lib/transcript-cursor.ts",
+            "lib/transcript-backfill.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6752,7 +6790,7 @@
         },
         {
           "path": "lib/transcript-backfill.ts",
-          "lines": 131,
+          "lines": 138,
           "kind": "lib",
           "exports": [
             "HISTORY_MAX",
@@ -6769,6 +6807,7 @@
           "apiCalls": [],
           "imports": [
             "lib/agy-feed.ts",
+            "lib/kimi-feed.ts",
             "lib/feed.ts",
             "lib/recent-sessions.ts",
             "lib/session-titles.ts",
@@ -12570,6 +12609,7 @@
             "lib/activity.ts",
             "lib/agy-feed.ts",
             "lib/codex-feed.ts",
+            "lib/kimi-feed.ts",
             "lib/transcript-artifacts.ts",
             "lib/transcript.ts"
           ]
@@ -12591,7 +12631,8 @@
           "module": "lib/tool-format.ts",
           "callers": [
             "lib/activity.ts",
-            "lib/agy-feed.ts"
+            "lib/agy-feed.ts",
+            "lib/kimi-feed.ts"
           ]
         },
         "summarize": {
@@ -12602,6 +12643,7 @@
             "lib/approval-history-auto.ts",
             "lib/approval-history.ts",
             "lib/codex-feed.ts",
+            "lib/kimi-feed.ts",
             "lib/question-hook.ts",
             "lib/transcript-backfill.ts",
             "routes/hooks.ts#POST /hooks/pre-tool-use",
@@ -12615,6 +12657,7 @@
             "lib/activity.ts",
             "lib/agy-feed.ts",
             "lib/codex-feed.ts",
+            "lib/kimi-feed.ts",
             "lib/transcript-backfill.ts",
             "lib/transcript.ts"
           ]
@@ -12688,6 +12731,7 @@
           "callers": [
             "lib/agy-feed.ts",
             "lib/brain-stream.ts",
+            "lib/kimi-feed.ts",
             "lib/transcript-backfill.ts",
             "lib/transcript.ts"
           ]
@@ -12736,6 +12780,7 @@
           "callers": [
             "lib/agy-feed.ts",
             "lib/codex-feed.ts",
+            "lib/kimi-feed.ts",
             "lib/transcript-artifacts.ts",
             "lib/transcript-backfill.ts",
             "wiring/events.ts"
@@ -12745,6 +12790,7 @@
           "module": "lib/transcript.ts",
           "callers": [
             "lib/agy-feed.ts",
+            "lib/kimi-feed.ts",
             "lib/transcript-backfill.ts"
           ]
         },
@@ -12770,7 +12816,8 @@
         "HistorySession": {
           "module": "lib/transcript-backfill.ts",
           "callers": [
-            "lib/agy-feed.ts"
+            "lib/agy-feed.ts",
+            "lib/kimi-feed.ts"
           ]
         },
         "cancelQuestionsFor": {
@@ -12798,6 +12845,7 @@
             "lib/codex-feed.ts",
             "lib/desk-runner.ts",
             "lib/discover.ts",
+            "lib/kimi-feed.ts",
             "lib/session-archive.ts",
             "lib/session-prune-gone.ts",
             "lib/session-resolve.ts",
@@ -12866,6 +12914,7 @@
             "lib/agy-feed.ts",
             "lib/desk-runner.ts",
             "lib/discover.ts",
+            "lib/kimi-feed.ts",
             "lib/rehydrate.ts",
             "lib/worker-session.ts",
             "routes/hooks.ts",
@@ -14668,6 +14717,12 @@
             "lib/discover.ts"
           ]
         },
+        "readRecentKimiConversations": {
+          "module": "lib/kimi-feed.ts",
+          "callers": [
+            "lib/discover.ts"
+          ]
+        },
         "seenKey": {
           "module": "lib/dispatch-tasks.ts",
           "callers": [
@@ -15302,6 +15357,13 @@
           "module": "lib/tmux-inject.ts",
           "callers": [
             "lib/keyboard-inject.ts"
+          ]
+        },
+        "markHeadlessSession": {
+          "module": "lib/sessions.ts",
+          "callers": [
+            "lib/kimi-feed.ts",
+            "lib/worker-session.ts"
           ]
         },
         "checkUrl": {
@@ -17366,6 +17428,18 @@
             "wiring/events.ts"
           ]
         },
+        "kimiWirePathForSession": {
+          "module": "lib/kimi-feed.ts",
+          "callers": [
+            "lib/transcript-backfill.ts"
+          ]
+        },
+        "eventsFromKimiTranscript": {
+          "module": "lib/kimi-feed.ts",
+          "callers": [
+            "lib/transcript-backfill.ts"
+          ]
+        },
         "SESSION_ID_RE": {
           "module": "lib/recent-sessions.ts",
           "callers": [
@@ -18049,12 +18123,6 @@
           "module": "lib/worker-task-store.ts",
           "callers": [
             "lib/worker-receipt-outbox.ts"
-          ]
-        },
-        "markHeadlessSession": {
-          "module": "lib/sessions.ts",
-          "callers": [
-            "lib/worker-session.ts"
           ]
         },
         "workerAgentStatus": {
