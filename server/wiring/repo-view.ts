@@ -1,3 +1,7 @@
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardListDispatchTasks } from "../lib/dashboard-dispatch"
+import { dashboardGetNote } from "../lib/dashboard-reads"
 import { approveUrl } from "../lib/dispatch-tasks"
 import { companionLog } from "../lib/log"
 import { createProposal, getTask, setTaskStatus } from "../lib/orchestrator-chat"
@@ -97,6 +101,14 @@ export function createRepoView(deps: RepoViewDeps): RepoView {
 
   /** The open resolve task for this repo (exact title), newest first; throws when notes DB is down. */
   async function openAgent(r: KnownRepo): Promise<RepoAgent | null> {
+    if (shouldUseDashboard(deps.dispatch.query)) {
+      const want = agentTaskTitle(r.name)
+      const list = await dashboardListDispatchTasks({ windowDays: 30, limit: 300, statuses: ["pending", "queued", "running", "blocked", "completed"] })
+      const hit = list
+        .filter((t) => t.text === want && t.done === 0 && OPEN_AGENT_STATES.includes((t.dispatch_status ?? "") as (typeof OPEN_AGENT_STATES)[number]))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+      return hit ? { taskId: hit.id, status: String(hit.dispatch_status) } : null
+    }
     const rows = await deps.dispatch.query(
       `SELECT id, dispatch_status FROM tasks WHERE text = ? AND done = 0 AND dispatch_status IN (${OPEN_AGENT_STATES.map(() => "?").join(", ")}) ORDER BY created_at DESC LIMIT 1`,
       [agentTaskTitle(r.name), ...OPEN_AGENT_STATES],
@@ -113,6 +125,10 @@ export function createRepoView(deps: RepoViewDeps): RepoView {
   /** The repo's project note id (REPO_MAP `project` is a note id or a ref_code); null = none in the notes DB. */
   async function noteOf(r: KnownRepo): Promise<string | null> {
     if (!r.project) return null
+    if (shouldUseDashboard(deps.dispatch.query)) {
+      const note = await dashboardGetNote(r.project)
+      return note?.id ?? null
+    }
     const rows = await deps.dispatch.query("SELECT id FROM notes WHERE id = ? OR ref_code = ? LIMIT 1", [r.project, r.project])
     return rows[0] ? String(rows[0].id) : null
   }
@@ -146,11 +162,16 @@ export function createRepoView(deps: RepoViewDeps): RepoView {
     }
     const status = out.queued ? "queued" : "pending"
     try {
-      await deps.dispatch.exec(
-        "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-        [AGENT, "repo:agent", "repo", r.slug, `${AGENT} filed to resolve ${blocked.length} blocked PR(s) in ${r.name}`.slice(0, 200),
-          JSON.stringify({ source: "companion", host: HOST_INFO.name, dispatchTaskId: out.dispatchTaskId, prs: blocked.map((p) => p.number) })],
-      )
+      const summary = `${AGENT} filed to resolve ${blocked.length} blocked PR(s) in ${r.name}`.slice(0, 200)
+      const meta = { source: "companion", host: HOST_INFO.name, dispatchTaskId: out.dispatchTaskId, prs: blocked.map((p) => p.number) }
+      if (shouldUseDashboard(deps.dispatch.exec)) {
+        await dashboardPostActivity({ agent_slug: AGENT, action: "repo:agent", target_kind: "repo", target_id: r.slug, summary, meta })
+      } else {
+        await deps.dispatch.exec(
+          "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+          [AGENT, "repo:agent", "repo", r.slug, summary, JSON.stringify(meta)],
+        )
+      }
     } catch (e) {
       companionLog(`[repo-view] agent_activity insert failed (${(e as Error)?.message ?? "error"})`)
     }

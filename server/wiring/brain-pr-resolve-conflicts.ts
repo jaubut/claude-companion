@@ -1,5 +1,7 @@
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
 import { CONFLICT_RESOLVER_MODEL, buildConflictResolverPrompt, conflictTaskId } from "../lib/conflict-resolver"
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
 import { hasLedgerApproval } from "../lib/pr-review-ledger"
@@ -108,11 +110,16 @@ export async function resolveAgentPrConflicts(p: ResolveInput, deps: ResolveDeps
     return fail(502, "dispatch_failed", { detail: run.error.slice(0, 200) })
   }
   try {
-    await deps.exec(
-      "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-      [BRAIN_AGENT, PR_RESOLVE_ACTION, "pr", v.url, `${p.repo}#${p.pr} conflict resolver dispatched: ${reason}`.slice(0, 200),
-        JSON.stringify({ repo: p.repo, pr: p.pr, url: v.url, branch: v.headRefName, base: v.baseRefName, head: v.headRefOid, taskId, reason, source: "companion" })],
-    )
+    const summary = `${p.repo}#${p.pr} conflict resolver dispatched: ${reason}`.slice(0, 200)
+    const meta = { repo: p.repo, pr: p.pr, url: v.url, branch: v.headRefName, base: v.baseRefName, head: v.headRefOid, taskId, reason, source: "companion" }
+    if (shouldUseDashboard(deps.exec)) {
+      await dashboardPostActivity({ agent_slug: BRAIN_AGENT, action: PR_RESOLVE_ACTION, target_kind: "pr", target_id: v.url, summary, meta })
+    } else {
+      await deps.exec(
+        "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+        [BRAIN_AGENT, PR_RESOLVE_ACTION, "pr", v.url, summary, JSON.stringify(meta)],
+      )
+    }
   } catch (err) {
     companionLog(`[brain] pr-resolve-conflicts: activity row failed (${(err as Error)?.name ?? "error"})`)
   }
@@ -123,7 +130,7 @@ export async function resolveAgentPrConflicts(p: ResolveInput, deps: ResolveDeps
 
 const realDeps: ResolveDeps = {
   gh: realGh,
-  exec: (sql, args) => dispatchWiring.exec(sql, args),
+  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
   sleep: (ms) => Bun.sleep(ms),
   humanApproved: (pr) => hasRecentUserMergeApproval(pr),

@@ -2,8 +2,9 @@ import { type BodySnapshot, buildComponentDetail } from "../lib/body"
 import { validateAlert } from "../lib/body-alert"
 import { type TokensSnapshot, parseRange } from "../lib/body-tokens"
 import { type InvestigationRecord, investigationDto } from "../lib/body-investigate"
+import { bodyQuery } from "../lib/body-sqlite"
 import { companionLog } from "../lib/log"
-import { type QueryFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldQuery } from "../lib/tls-sqld"
+import { type QueryFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
 import { type BodyAlertSink, bodyAlertSink, bodySnapshot, tokensSnapshot } from "../wiring/body"
 import { parseInvestigateBody } from "../lib/body-investigator"
 import { type CompactionStats, localDayStart } from "../lib/auto-compact-stats"
@@ -48,7 +49,7 @@ function unreachable(err: unknown): Response {
 }
 
 export function createBodyHandler(deps: BodyRouteDeps = {}) {
-  const query = deps.query ?? sqldQuery
+  const query = deps.query ?? bodyQuery
   const snapshot = deps.snapshot ?? bodySnapshot
   const tokens = deps.tokens ?? tokensSnapshot
   const compactions = deps.compactions ?? compactionStatsSince

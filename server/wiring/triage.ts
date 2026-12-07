@@ -15,7 +15,8 @@ import { type ExecOutcome, type TriageEngine, type TriageResolverHook, createTri
 import { type GhFn, type PrReadiness, closePr, holdReason, mergePr, prReadiness, realGh } from "../lib/triage-pr"
 import { type ApprovedPr, type BodyLookup, NEEDS_HUMAN, bodySources, latestProposals, prApprovals, prGone, prSources, proposalSource, queryPrRows, taskSource, taskSources } from "../lib/triage-sources"
 import { type TriageStore, createTriageStore } from "../lib/triage-store"
-import { companionDbBackend } from "../lib/dashboard-client"
+import { activityToRow, dashboardListActivity, dashboardMaxActivityId, dashboardPostActivity } from "../lib/dashboard-activity"
+import { companionDbBackend, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardListMine, dashboardSetMineDone, dashboardSetMineDue } from "../lib/dashboard-reads"
 import { listMine, setDone, setDue } from "../lib/my-tasks"
 import { type MyTaskTriage, createMyTaskTriage } from "../lib/mytask-triage"
@@ -375,10 +376,15 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
     const kind = src.ref.source === "proposal" ? "proposal" : "task"
     const targetId = src.ref.source === "task" || src.ref.source === "proposal" ? src.ref.taskId : src.refId
     const days = Math.floor(idleMs / 86_400_000)
+    const summary = clip(`Triage card dismissed after ${days} days idle: ${src.title}`, 200)
+    const meta = { itemId: `${src.source}:${src.refId}`, version: src.version, idleDays: days, source: "companion", host: HOST_INFO.name }
+    if (shouldUseDashboard(dispatch.exec)) {
+      await dashboardPostActivity({ agent_slug: "companion", action: "triage:expired", target_kind: kind, target_id: targetId, summary, meta })
+      return
+    }
     await dispatch.exec(
       "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-      ["companion", "triage:expired", kind, targetId, clip(`Triage card dismissed after ${days} days idle: ${src.title}`, 200),
-        JSON.stringify({ itemId: `${src.source}:${src.refId}`, version: src.version, idleDays: days, source: "companion", host: HOST_INFO.name })],
+      ["companion", "triage:expired", kind, targetId, summary, JSON.stringify(meta)],
     )
   }
 
@@ -430,21 +436,28 @@ interface RepoSeamOpts {
  */
 async function unparkPr(dispatch: DispatchWiring, src: SourceItem): Promise<"done" | "already"> {
   if (src.ref.source !== "pr") throw new Error("not a PR")
-  const rows = await dispatch.query(
-    "SELECT action, meta FROM agent_activity WHERE target_kind = 'task' AND target_id = ? AND action LIKE 'pr:%' ORDER BY id DESC LIMIT 50",
-    [src.ref.taskId],
-  )
+  const rows = shouldUseDashboard(dispatch.query)
+    ? (await dashboardListActivity({ target_kind: "task", target_id: src.ref.taskId, order: "desc", limit: 50 })).filter((r) => r.action.startsWith("pr:")).map(activityToRow)
+    : await dispatch.query(
+        "SELECT action, meta FROM agent_activity WHERE target_kind = 'task' AND target_id = ? AND action LIKE 'pr:%' ORDER BY id DESC LIMIT 50",
+        [src.ref.taskId],
+      )
   if (!rows.length || rows[0]!.action === "pr:unpark") return "already"
   const park = rows.find((r) => r.action === NEEDS_HUMAN)
   if (!park) return "already"
   const meta = metaOf(park.meta)
   const url = typeof meta.url === "string" && meta.url ? meta.url : src.ref.prUrl
   const reason = `your Yes on the ${src.repo ?? "repo"} card`
-  await dispatch.exec(
-    "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, 'pr:unpark', 'task', ?, ?, ?)",
-    ["companion", src.ref.taskId, clip(`${src.ref.repo}#${src.ref.number} handed back to the PR shepherd: ${reason}`, 200),
-      JSON.stringify({ url, by: "manual", via: "companion-repo-yes", reason, host: HOST_INFO.name })],
-  )
+  const summary = clip(`${src.ref.repo}#${src.ref.number} handed back to the PR shepherd: ${reason}`, 200)
+  const actMeta = { url, by: "manual", via: "companion-repo-yes", reason, host: HOST_INFO.name }
+  if (shouldUseDashboard(dispatch.exec)) {
+    await dashboardPostActivity({ agent_slug: "companion", action: "pr:unpark", target_kind: "task", target_id: src.ref.taskId, summary, meta: actMeta })
+  } else {
+    await dispatch.exec(
+      "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, 'pr:unpark', 'task', ?, ?, ?)",
+      ["companion", src.ref.taskId, summary, JSON.stringify(actMeta)],
+    )
+  }
   prCacheDrop.get(dispatch)?.()
   return "done"
 }
@@ -457,7 +470,10 @@ export function repoSeams(o: RepoSeamOpts = {}): Pick<RepoRunnerDeps, "unparkPr"
     unparkPr: (src) => unparkPr(dispatch, src),
     revise: async (src, title, prompt, why) => (src.ref.source === "proposal" ? reviseProposal(src.ref.taskId, { title, prompt, why }, markCreated, dispatch) : null),
     rework: (prompt) => (process.env.NODE_ENV === "test" ? Promise.resolve(null) : runBrainCall(resolverConfig().model, prompt)),
-    probe: async () => { await dispatch.query("SELECT 1", []) },
+    probe: async () => {
+      if (shouldUseDashboard(dispatch.query)) { await dashboardMaxActivityId(); return }
+      await dispatch.query("SELECT 1", [])
+    },
     turn: (text) => orchEmit(appendTurn("orchestrator", text, null, GENERAL_CHANNEL)),
   }
 }

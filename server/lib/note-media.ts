@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import type { ReferencedNote } from "./canvas"
-import { fetchNoteImage } from "./dashboard-client"
+import { DashboardUnreachable, dashboardJson, fetchNoteImage, shouldUseDashboard } from "./dashboard-client"
 import { isMediaId, mediaPath, storeImageFile } from "./media"
 import { sentFilePath } from "./sent-files"
 import type { QueryFn } from "./tls-sqld"
@@ -76,7 +76,18 @@ async function imageData(a: { image: string } | { file: string } | { noteImage: 
 // ponytail: a memo with neither (Deepgram still running or failed) is skipped; this read never
 // starts a transcription — POST /api/capture/voice/:id/transcribe does.
 async function transcript(file: string, query: QueryFn): Promise<string | null> {
-  const [row] = await query("SELECT id, raw_text FROM inbox_entries WHERE audio_filename = ? AND type_hint = ? ORDER BY id DESC LIMIT 1", [file, VOICE_HINT])
+  let row: { id?: unknown; raw_text?: unknown } | undefined
+  if (shouldUseDashboard(query)) {
+    const res = await dashboardJson(
+      "GET",
+      `/api/inbox/by-audio/${encodeURIComponent(file)}?type_hint=${encodeURIComponent(VOICE_HINT)}`,
+    )
+    if (res.status === 404 || res.status === 400) return null
+    if (res.status !== 200 || !res.json) throw new DashboardUnreachable(res.status, `inbox/by-audio http ${res.status}`)
+    row = { id: res.json.id, raw_text: res.json.raw_text }
+  } else {
+    row = (await query("SELECT id, raw_text FROM inbox_entries WHERE audio_filename = ? AND type_hint = ? ORDER BY id DESC LIMIT 1", [file, VOICE_HINT]))[0]
+  }
   if (!row) return null
   let device: string | null = null
   try { device = deviceTranscript(Number(row.id)) } catch { /* companion.db busy: fall back to Deepgram's */ }

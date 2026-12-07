@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { shouldUseDashboard } from "./dashboard-client"
+import { dashboardListMine } from "./dashboard-reads"
 import { MINE, TASKS_TZ, type TaskRow, listMine, localDay, normDate, openMine } from "./my-tasks"
 import { setTaskDone, setTaskDue } from "./tasks-agent"
 import { guardedWrite, parseRowVersions, readTasks, versionOf } from "./tasks-agent-row"
@@ -201,7 +203,7 @@ export function createTasksChat(deps: TasksChatDeps) {
     // ONE snapshot, taken before the (slow) model call: the prompt, the card text and the rowVersions all come from it,
     // so an edit made while the model plans can never be taken as current. A task whose row moved between the two
     // reads of the snapshot itself is left out of the plan.
-    const listed = await listMine(deps.query)
+    const listed = shouldUseDashboard(deps.query) ? await dashboardListMine() : await listMine(deps.query)
     const rows = await readTasks(deps.exec, listed.map((x) => x.id))
     const tasks = listed.filter((x) => {
       const r = rows.get(x.id)

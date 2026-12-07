@@ -1,3 +1,5 @@
+import { activityToRow, dashboardListActivity, dashboardListActivityByTargets } from "./dashboard-activity"
+import { shouldUseDashboard } from "./dashboard-client"
 import { type DispatchTask, parseTs } from "./dispatch-tasks"
 import { roundVerdict } from "./pr-review-ledger"
 import { APPROVAL_TTL_MS, APPROVED_MERGE, NEEDS_HUMAN, approvalTime, parkPrefix, parsePrUrl } from "./triage-sources"
@@ -136,6 +138,21 @@ export function stageFields(t: DispatchTask, rows: Row[], now: number): StageFie
  * task id) for these PR urls, newest first. Same url match as pr-review-ledger.headReview.
  */
 async function listFlowRounds(query: QueryFn, urls: string[]): Promise<Row[]> {
+  if (shouldUseDashboard(query)) {
+    const pages = await Promise.all(
+      urls.map((url) => dashboardListActivity({ action: ROUND_ACTION, meta_url: url, order: "desc", limit: 100 })),
+    )
+    const seen = new Set<number>()
+    const out: Row[] = []
+    for (const page of pages) {
+      for (const r of page) {
+        if (seen.has(r.id)) continue
+        seen.add(r.id)
+        if (r.action === ROUND_ACTION && typeof r.meta.url === "string") out.push(activityToRow(r))
+      }
+    }
+    return out.sort((a, b) => Number(b.id) - Number(a.id))
+  }
   const rows = await query(
     "SELECT id, target_id, action, meta, ts FROM agent_activity WHERE action = ? " +
       `AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.url') END IN (${urls.map(() => "?").join(", ")}) ` +
@@ -161,14 +178,16 @@ function mergeRounds(out: Map<string, Row[]>, tasks: DispatchTask[], rounds: Row
 export async function listPrLedger(query: QueryFn, tasks: DispatchTask[]): Promise<Map<string, Row[]>> {
   const out = new Map<string, Row[]>()
   const prTasks = tasks.filter((t) => t.prUrl && t.status === "completed")
-  const ids: SqlArg[] = prTasks.map((t) => t.id)
+  const ids: string[] = prTasks.map((t) => t.id)
   if (!ids.length) return out
-  const rows = await query(
-    "SELECT id, target_id, action, meta, ts FROM agent_activity WHERE target_kind = 'task' " +
-      `AND action IN (${LEDGER_ACTIONS.map(() => "?").join(", ")}) AND target_id IN (${ids.map(() => "?").join(", ")}) ` +
-      "ORDER BY id DESC LIMIT 2000",
-    [...LEDGER_ACTIONS, ...ids],
-  )
+  const rows: Row[] = shouldUseDashboard(query)
+    ? (await dashboardListActivityByTargets(ids, { target_kind: "task", actions: LEDGER_ACTIONS, order: "desc" })).map(activityToRow)
+    : await query(
+        "SELECT id, target_id, action, meta, ts FROM agent_activity WHERE target_kind = 'task' " +
+          `AND action IN (${LEDGER_ACTIONS.map(() => "?").join(", ")}) AND target_id IN (${ids.map(() => "?").join(", ")}) ` +
+          "ORDER BY id DESC LIMIT 2000",
+        [...LEDGER_ACTIONS, ...(ids as SqlArg[])],
+      )
   for (const r of rows) {
     const id = String(r.target_id)
     const list = out.get(id)

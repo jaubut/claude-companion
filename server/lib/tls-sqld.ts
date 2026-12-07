@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { readFileSync } from "node:fs"
+import { markLiveSqld } from "./dashboard-client"
 
 // Minimal notes DB client (tls-sqld on GCP, libSQL Hrana-over-HTTP): read-only proxy routes, plus
 // the guarded dispatch-task writes (sqldExec, orchestrator-one-queue P2).
@@ -192,10 +193,10 @@ async function transaction(stmts: Stmt[]): Promise<{ rows: Row[]; affected: numb
   return results.slice(1, n + 1).map((x) => toRows(x!))
 }
 
-export const sqldQuery: QueryFn = async (sql, args) => (await execute(sql, args)).rows
+export const sqldQuery: QueryFn = markLiveSqld(async (sql, args) => (await execute(sql, args)).rows)
 
 /** Writes only through the named functions in lib/dispatch-tasks.ts — never a generic SQL route. */
-export const sqldExec: ExecFn = execute
+export const sqldExec: ExecFn = markLiveSqld(execute)
 
 /** All-or-nothing writes (tasks agent: the activity row and its mutation commit together). */
-export const sqldTx: TxFn = transaction
+export const sqldTx: TxFn = markLiveSqld(transaction)

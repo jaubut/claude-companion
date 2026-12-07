@@ -70,6 +70,8 @@ export interface DashboardTask {
   dispatchStatus: string | null
   noteTitle: string | null
   noteFolder: string | null
+  updatedAt?: string | null
+  rowVersion?: string | null
 }
 
 function assertOkArray(status: number, value: unknown, label: string): unknown[] {
@@ -129,6 +131,8 @@ export function flattenDashboardTasks(raw: unknown): DashboardTask[] {
         dispatchStatus: optStr(item.dispatchStatus ?? item.dispatch_status),
         noteTitle: optStr(source?.title ?? item.note_title),
         noteFolder: optStr(source?.folder ?? item.note_folder),
+        updatedAt: optStr(item.updatedAt ?? item.updated_at),
+        rowVersion: optStr(item.rowVersion ?? item.row_version),
       })
       if (Array.isArray(item.subtasks)) walk(item.subtasks)
     }

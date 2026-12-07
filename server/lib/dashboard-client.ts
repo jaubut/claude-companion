@@ -9,6 +9,7 @@ import { readSecretValue } from "./secret-store"
 
 export const DASHBOARD_KEY_NAME = "TLS_DASHBOARD_API_KEY"
 const DEFAULT_URL = "https://jeremie.apies.dev"
+const DEFAULT_USER_AGENT = "claude-companion/1.0"
 const DEFAULT_TIMEOUT_MS = 15_000
 // extract = image → B&W PDF (puppeteer) + a vision call: slow by design.
 export const EXTRACT_TIMEOUT_MS = 120_000
@@ -44,7 +45,11 @@ export function encodeIdPath(id: string): string {
 async function send(method: string, path: string, body: unknown, timeoutMs: number): Promise<Response> {
   const key = dashboardKey()
   if (!key) throw new DashboardKeyMissing()
-  const headers: Record<string, string> = { "X-API-Key": key, Accept: "application/json" }
+  const headers: Record<string, string> = {
+    "X-API-Key": key,
+    Accept: "application/json",
+    "User-Agent": DEFAULT_USER_AGENT,
+  }
   if (body !== undefined) headers["Content-Type"] = "application/json"
   let res: Response
   try {
@@ -207,6 +212,29 @@ export type CompanionDbBackend = "sqld" | "dashboard"
 /** Explicit backend switch (default "sqld"): flip COMPANION_DB_BACKEND=dashboard to route ported paths off tls-sqld. */
 export function companionDbBackend(env: Record<string, string | undefined> = process.env): CompanionDbBackend {
   return (env.COMPANION_DB_BACKEND ?? "").trim().toLowerCase() === "dashboard" ? "dashboard" : "sqld"
+}
+
+const LIVE_SQLD_FNS = new WeakSet<Function>()
+
+/** Register a live tls-sqld closure so backend-aware adapters switch to dashboard HTTP only on live paths, never test stubs. */
+export function markLiveSqld<T extends Function>(fn: T): T {
+  LIVE_SQLD_FNS.add(fn)
+  return fn
+}
+
+export function isLiveSqld(fn: unknown): boolean {
+  return typeof fn === "function" && LIVE_SQLD_FNS.has(fn)
+}
+
+/** True when COMPANION_DB_BACKEND=dashboard and no custom test query/exec/tx stub was injected. */
+export function shouldUseDashboard(fn?: Function | null, env: Record<string, string | undefined> = process.env): boolean {
+  if (companionDbBackend(env) !== "dashboard") return false
+  return fn === undefined || fn === null || LIVE_SQLD_FNS.has(fn)
+}
+
+/** True for either a tls-sqld outage or a dashboard API outage / missing key (all map to 503 tls_sqld_unreachable). */
+export function isDbUnreachable(err: unknown): boolean {
+  return err instanceof DashboardKeyMissing || err instanceof DashboardUnreachable || (err instanceof Error && err.name === "TlsSqldUnreachable")
 }
 
 /** Full-body projection of every note (a JSON array; tls-dashboard-v2 GET /api/notes?full=1). */

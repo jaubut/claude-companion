@@ -8,6 +8,10 @@ import { type FixCard, localizeCwd } from "../lib/body-fix"
 import { type BodyHost, type InvestigationRecord, hostFromId, localBodyHost, ownerHost } from "../lib/body-investigate"
 import { DEFAULT_NOTE_ID } from "../lib/body-investigate-engine"
 import { type KnownPaths, knownPaths } from "../lib/body-investigator"
+import { bodyQuery } from "../lib/body-sqlite"
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { isLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardGetDispatchTask } from "../lib/dashboard-dispatch"
 import { approveUrl, resolveAgent } from "../lib/dispatch-tasks"
 import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 import { companionLog } from "../lib/log"
@@ -44,7 +48,7 @@ let deps: BodyAgentDeps = {
   store: createBodyAgentStore(db),
   localHost: () => localBodyHost(),
   now: Date.now,
-  detail: (id, dispatch) => buildComponentDetail(dispatch.query, id),
+  detail: (id, dispatch) => buildComponentDetail(isLiveSqld(dispatch.query) ? bodyQuery : dispatch.query, id),
   investigation: (id) => investigationStore().latestFinished(id),
   fixCard: (taskId) => bodyFixStore.card(taskId),
   paths: (c) => knownPaths(c),
@@ -73,8 +77,10 @@ const sqldDown = (e: unknown): Response => {
 async function openRun(componentId: string, dispatch: DispatchWiring): Promise<Response | null> {
   const run = deps.store.latest(componentId)
   if (!run) return null
-  const [row] = await dispatch.query("SELECT dispatch_status FROM tasks WHERE id = ?", [run.dispatchTaskId])
-  if (!row || !OPEN_DISPATCH_STATES.includes(String(row.dispatch_status ?? ""))) return null
+  const status = shouldUseDashboard(dispatch.query)
+    ? (await dashboardGetDispatchTask(run.dispatchTaskId))?.dispatch_status ?? ""
+    : String((await dispatch.query("SELECT dispatch_status FROM tasks WHERE id = ?", [run.dispatchTaskId]))[0]?.dispatch_status ?? "")
+  if (!status || !OPEN_DISPATCH_STATES.includes(status)) return null
   return err(409, "already_running", { taskId: run.taskId, dispatchTaskId: run.dispatchTaskId, host: run.host, agent: run.agent })
 }
 
@@ -122,12 +128,17 @@ async function file(componentId: string, p: Plan, dispatch: DispatchWiring): Pro
 }
 
 async function logActivity(dispatch: DispatchWiring, componentId: string, p: Plan, s: { taskId: string; dispatchTaskId: string }, instruction: string | null) {
-  const meta = JSON.stringify({ source: "companion", host: HOST_INFO.name, owner: p.owner, taskId: s.taskId, dispatchTaskId: s.dispatchTaskId, instruction })
+  const metaObj = { source: "companion", host: HOST_INFO.name, owner: p.owner, taskId: s.taskId, dispatchTaskId: s.dispatchTaskId, instruction }
+  const summary = `${p.agent} filed for ${p.owner} for ${componentId}`.slice(0, 200)
   try {
-    await dispatch.exec(
-      "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-      [p.agent, "body:agent", "body_component", componentId, `${p.agent} filed for ${p.owner} for ${componentId}`.slice(0, 200), meta],
-    )
+    if (shouldUseDashboard(dispatch.exec)) {
+      await dashboardPostActivity({ agent_slug: p.agent, action: "body:agent", target_kind: "body_component", target_id: componentId, summary, meta: metaObj })
+    } else {
+      await dispatch.exec(
+        "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+        [p.agent, "body:agent", "body_component", componentId, summary, JSON.stringify(metaObj)],
+      )
+    }
   } catch (e) {
     companionLog(`[body-agent] agent_activity insert failed (${(e as Error)?.message ?? "error"})`)
   }

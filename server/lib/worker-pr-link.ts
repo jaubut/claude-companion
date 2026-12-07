@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs"
 import { isLocalHandoffPendingSync } from "./brain-store"
+import { shouldUseDashboard } from "./dashboard-client"
+import { dashboardGetDispatchTask, dashboardTransitionDispatchTask, isOwnableDispatchRow } from "./dashboard-dispatch"
 import { verifyHandoffClaim } from "./handoff-claim"
 import { companionLog } from "./log"
 import type { GhFn } from "./triage-pr"
@@ -58,6 +60,14 @@ async function attempt(deps: LinkDeps, t: LinkTarget, write: boolean): Promise<L
   const canon = typeof head.url === "string" ? PR_URL.exec(head.url) : null
   if (!canon || canon[1]!.toLowerCase() !== t.repo.toLowerCase() || canon[2] !== m[2]) return "repo_mismatch"
   try {
+    if (shouldUseDashboard(deps.exec)) {
+      if (!write) {
+        const task = await dashboardGetDispatchTask(t.taskId)
+        return task && isOwnableDispatchRow(task) ? "would_link" : "not_linked"
+      }
+      const out = await dashboardTransitionDispatchTask(t.taskId, { op: "link_pr", pr_url: head.url as string })
+      return out.ok ? "linked" : "not_linked"
+    }
     if (!write) return (await deps.exec(`SELECT 1 FROM tasks WHERE ${OWNABLE}`, [t.taskId])).rows.length ? "would_link" : "not_linked"
     const { affected } = await deps.exec(`UPDATE tasks SET dispatch_pr_url = ?, updated_at = datetime('now') WHERE ${OWNABLE}`, [head.url as string, t.taskId])
     return affected > 0 ? "linked" : "not_linked"
@@ -68,11 +78,15 @@ async function attempt(deps: LinkDeps, t: LinkTarget, write: boolean): Promise<L
 
 /** Dispatch-time binding: true when the claim is this id's and repo's and the row of this id is OWNABLE; else the refusal
  *  reason (the claim check's, or `not_ownable`). null = the read failed (no answer). */
-export async function bindWorkerTask(exec: ExecFn, taskId: string, repo: string, claim: unknown): Promise<true | string | null> {
+export async function bindWorkerTask(exec: ExecFn, taskId: string, repo: string, claim: unknown, owner = "companion:worker:local"): Promise<true | string | null> {
   const refused = claimRefusal({ taskId, repo, claim })
   if (refused) return refused
   if (isLocalHandoffPendingSync(taskId)) return true
   try {
+    if (shouldUseDashboard(exec)) {
+      const out = await dashboardTransitionDispatchTask(taskId, { op: "bind", to: "running", dispatch_owner: owner })
+      return out.ok ? true : "not_ownable"
+    }
     return (await exec(`SELECT 1 FROM tasks WHERE ${OWNABLE}`, [taskId])).rows.length > 0 || "not_ownable"
   } catch {
     return null
@@ -143,7 +157,10 @@ export async function backfillWorkerPrLinks(
     const { taskId, repo } = r
     const claim = typeof r.handoffClaim === "string" ? r.handoffClaim : null
     if (!claim || claimRefusal({ taskId, repo, claim }, deps.log)) continue
-    if (!await deps.exec(`SELECT 1 FROM tasks WHERE ${OWNABLE}`, [taskId]).then((x) => x.rows.length > 0, () => false)) continue
+    const ownable = shouldUseDashboard(deps.exec)
+      ? await dashboardGetDispatchTask(taskId).then((t) => !!t && isOwnableDispatchRow(t), () => false)
+      : await deps.exec(`SELECT 1 FROM tasks WHERE ${OWNABLE}`, [taskId]).then((x) => x.rows.length > 0, () => false)
+    if (!ownable) continue
     const list = await deps.gh(["pr", "list", "--repo", `jaubut/${repo}`, "--head", `dispatch/${taskId}`, "--state", "open", "--json", "url"]).catch(() => null)
     let prs: unknown = null
     try {

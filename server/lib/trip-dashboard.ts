@@ -1,4 +1,4 @@
-import { DashboardKeyMissing, DashboardUnreachable, dashboardJson, dashboardValue, encodeIdPath } from "./dashboard-client"
+import { DashboardKeyMissing, DashboardUnreachable, dashboardJson, dashboardValue, encodeIdPath, shouldUseDashboard } from "./dashboard-client"
 import { type ClientInfo, HISTORY_MIN_CONF } from "./trip-classify"
 import { type Trip, normalizeTrip } from "./trip-model"
 import type { QueryFn, Row } from "./tls-sqld"
@@ -134,22 +134,37 @@ const COLS = "id, started_at, ended_at, start_lat, start_lon, end_lat, end_lon, 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null)
 const sv = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null)
 
-export function toTripRow(r: Row): TripRow | null {
-  const [a, b, c, d] = [n(r.start_lat), n(r.start_lon), n(r.end_lat), n(r.end_lon)]
-  if (a === null || b === null || c === null || d === null || !sv(r.started_at)) return null
+export function toTripRow(r: Row | Record<string, unknown>): TripRow | null {
+  const [a, b, c, d] = [n(r.start_lat ?? r.startLat), n(r.start_lon ?? r.startLon), n(r.end_lat ?? r.endLat), n(r.end_lon ?? r.endLon)]
+  const startedAt = sv(r.started_at ?? r.startedAt)
+  if (a === null || b === null || c === null || d === null || !startedAt) return null
+  const approval = r.approval_id ?? r.approvalId
   return {
-    id: String(r.id), startedAt: String(r.started_at), endedAt: sv(r.ended_at), startLat: a, startLon: b, endLat: c, endLon: d,
-    startLabel: sv(r.start_label), endLabel: sv(r.end_label), km: n(r.km), durationMin: n(r.duration_min),
-    classification: sv(r.classification) ?? "unclassified", clientSlug: sv(r.client_slug), status: sv(r.status),
-    updatedAt: sv(r.updated_at), classifiedBy: sv(r.classified_by), classifierConfidence: n(r.classifier_confidence),
-    approvalId: r.approval_id === null || r.approval_id === undefined ? null : String(r.approval_id),
+    id: String(r.id), startedAt, endedAt: sv(r.ended_at ?? r.endedAt), startLat: a, startLon: b, endLat: c, endLon: d,
+    startLabel: sv(r.start_label ?? r.startLabel), endLabel: sv(r.end_label ?? r.endLabel), km: n(r.km),
+    durationMin: n(r.duration_min ?? r.durationMin),
+    classification: sv(r.classification) ?? "unclassified", clientSlug: sv(r.client_slug ?? r.clientSlug), status: sv(r.status),
+    updatedAt: sv(r.updated_at ?? r.updatedAt), classifiedBy: sv(r.classified_by ?? r.classifiedBy),
+    classifierConfidence: n(r.classifier_confidence ?? r.classifierConfidence),
+    approvalId: approval === null || approval === undefined ? null : String(approval),
   }
 }
 
-const rows = (list: Row[]): TripRow[] => list.map(toTripRow).filter((t): t is TripRow => !!t)
+const rows = (list: Array<Row | Record<string, unknown>>): TripRow[] => list.map(toTripRow).filter((t): t is TripRow => !!t)
+
+async function fetchDashboardTripRecords(params: Record<string, string | number | null | undefined>): Promise<Record<string, unknown>[]> {
+  const r = await dashboardJson("GET", `/api/trips${qs(params)}`, undefined, 30_000)
+  if (r.status !== 200 || !Array.isArray(r.json?.trips)) {
+    throw new DashboardUnreachable(r.status, `trips http ${r.status}`)
+  }
+  return (r.json!.trips as unknown[]).filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x))
+}
 
 /** Trips with both ends located (history + home learning), newest first. */
 export async function readLocatedTrips(query: QueryFn, limit = 3000): Promise<TripRow[]> {
+  if (shouldUseDashboard(query)) {
+    return rows(await fetchDashboardTripRecords({ order: "started_desc", limit }))
+  }
   return rows(await query(
     `SELECT ${COLS} FROM trip_entries WHERE start_lat IS NOT NULL AND end_lat IS NOT NULL AND (status IS NULL OR status != 'superseded') ORDER BY started_at DESC LIMIT ?`,
     [limit],
@@ -158,6 +173,16 @@ export async function readLocatedTrips(query: QueryFn, limit = 3000): Promise<Tr
 
 /** The unclassified backlog (the autofile sweep): closed, located, ≥ minKm, since `sinceIso`, oldest first. */
 export async function readBackfill(query: QueryFn, sinceIso: string, limit: number, minKm: number): Promise<TripRow[]> {
+  if (shouldUseDashboard(query)) {
+    return rows(await fetchDashboardTripRecords({
+      classification: "unclassified",
+      status: "closed",
+      from: sinceIso,
+      min_km: minKm,
+      order: "started_asc",
+      limit,
+    }))
+  }
   return rows(await query(
     `SELECT ${COLS} FROM trip_entries WHERE classification = 'unclassified' AND status = 'closed' AND started_at >= ? AND km >= ? AND start_lat IS NOT NULL AND end_lat IS NOT NULL ORDER BY started_at ASC LIMIT ?`,
     [sinceIso, minKm, limit],
@@ -166,6 +191,18 @@ export async function readBackfill(query: QueryFn, sinceIso: string, limit: numb
 
 /** Trips Jeremie classified on the dashboard since `sinceSql` (`YYYY-MM-DD HH:MM:SS`, UTC), oldest change first. */
 export async function readHumanSince(query: QueryFn, sinceSql: string, limit: number): Promise<TripRow[]> {
+  if (shouldUseDashboard(query)) {
+    const list = await fetchDashboardTripRecords({
+      classified_by: "human",
+      updated_since: sinceSql,
+      order: "updated_asc",
+      limit,
+    })
+    return rows(list.filter((r) => {
+      const cls = sv(r.classification)
+      return cls === "business" || cls === "billable" || cls === "personal"
+    }))
+  }
   return rows(await query(
     `SELECT ${COLS} FROM trip_entries WHERE classified_by = 'human' AND updated_at >= ? AND classification IN ('business', 'billable', 'personal') ORDER BY updated_at ASC LIMIT ?`,
     [sinceSql, limit],
@@ -173,6 +210,15 @@ export async function readHumanSince(query: QueryFn, sinceSql: string, limit: nu
 }
 
 export async function readTrip(query: QueryFn, id: string): Promise<{ row: TripRow | null; classification: string | null }> {
+  if (shouldUseDashboard(query)) {
+    const r = await dashboardJson("GET", `/api/trips/${encodeIdPath(id)}`)
+    if (r.status === 404) return { row: null, classification: null }
+    if (r.status !== 200 || !r.json) throw new DashboardUnreachable(r.status, `trip http ${r.status}`)
+    const rec = r.json.trip && typeof r.json.trip === "object" && !Array.isArray(r.json.trip)
+      ? (r.json.trip as Record<string, unknown>)
+      : r.json
+    return { row: toTripRow(rec), classification: sv(rec.classification) ?? "unclassified" }
+  }
   const list = await query(`SELECT ${COLS} FROM trip_entries WHERE id = ?`, [id])
   const r = list[0]
   return r ? { row: toTripRow(r), classification: sv(r.classification) ?? "unclassified" } : { row: null, classification: null }
@@ -183,6 +229,30 @@ export const KM_BANDS: [number, number][] = [[0, 10], [10, 40], [40, 100_000]]
 
 /** Business / personal counts per distance band (mileage imports included), behind the history quality gate (trip-classify historyFrom). */
 export async function readBandCounts(query: QueryFn): Promise<BandCount[]> {
+  if (shouldUseDashboard(query)) {
+    const list = await fetchDashboardTripRecords({ limit: 5000 })
+    const counts = new Map<number, { business: number; personal: number }>()
+    for (const r of list) {
+      const km = n(r.km)
+      const cls = sv(r.classification)
+      if (km === null || (cls !== "business" && cls !== "billable" && cls !== "personal")) continue
+      const by = sv(r.classified_by ?? r.classifiedBy)
+      const approval = r.approval_id ?? r.approvalId
+      const conf = n(r.classifier_confidence ?? r.classifierConfidence)
+      if (!(by === null || by === "human" || approval != null || (conf !== null && conf >= HISTORY_MIN_CONF))) continue
+      const band = km < 10 ? 0 : km < 40 ? 1 : 2
+      const bucket = counts.get(band) ?? { business: 0, personal: 0 }
+      if (cls === "personal") bucket.personal++
+      else bucket.business++
+      counts.set(band, bucket)
+    }
+    return [...counts.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([band, c]) => {
+        const [minKm, maxKm] = KM_BANDS[band] ?? KM_BANDS[2]!
+        return { minKm, maxKm, business: c.business, personal: c.personal }
+      })
+  }
   const list = await query(
     "SELECT CASE WHEN km < 10 THEN 0 WHEN km < 40 THEN 1 ELSE 2 END AS band, " +
       "SUM(CASE WHEN classification IN ('business', 'billable') THEN 1 ELSE 0 END) AS business, " +

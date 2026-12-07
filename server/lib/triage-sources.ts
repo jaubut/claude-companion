@@ -1,3 +1,5 @@
+import { shouldUseDashboard } from "./dashboard-client"
+import { dashboardQueryPrRows } from "./dashboard-dispatch"
 import { type DispatchColumns, type DispatchTask, parseTs } from "./dispatch-tasks"
 import { type InvestigationStore, MAX_ATTEMPTS } from "./body-investigate"
 import type { Task } from "./orchestrator-chat"
@@ -99,6 +101,7 @@ export const prGone = (state: string | undefined): boolean => !!state && state !
  * those only while the park is the newest pr:* row. Column list from a fixed vocabulary only.
  */
 export async function queryPrRows(query: QueryFn, cols: DispatchColumns): Promise<PrRows> {
+  if (shouldUseDashboard(query)) return dashboardQueryPrRows()
   const prCol = cols.prUrl ? "t.dispatch_pr_url" : "NULL"
   const prFilter = cols.prUrl ? "t.dispatch_pr_url LIKE 'https://github.com/%' OR " : ""
   const parked = "t.id IN (SELECT target_id FROM agent_activity WHERE target_kind = 'task' AND action = ?)"

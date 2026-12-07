@@ -1,3 +1,5 @@
+import { activityToRow, dashboardListActivity } from "./dashboard-activity"
+import { shouldUseDashboard } from "./dashboard-client"
 import type { ExecFn } from "./tls-sqld"
 
 // The brain PR gates' read side of the pr-flow ledger (notes DB `agent_activity`):
@@ -64,10 +66,12 @@ export function roundVerdict(meta: Record<string, unknown>): { verdict: HeadRevi
  */
 export async function headReview(exec: ExecFn, url: string, head: string): Promise<HeadReview | null> {
   if (!url || !head) return null
-  const { rows } = await exec(
-    "SELECT id, action, meta FROM agent_activity WHERE action IN ('pr:review', 'pr:flow-round') AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.url') END = ? ORDER BY id ASC",
-    [url],
-  )
+  const rows = shouldUseDashboard(exec)
+    ? (await dashboardListActivity({ actions: [REVIEW_ACTION, ROUND_ACTION], meta_url: url, order: "asc", limit: 500 })).map(activityToRow)
+    : (await exec(
+        "SELECT id, action, meta FROM agent_activity WHERE action IN ('pr:review', 'pr:flow-round') AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.url') END = ? ORDER BY id ASC",
+        [url],
+      )).rows
   let newest: HeadReview | null = null
   for (const row of rows) {
     const meta = parseMeta(row.meta)
@@ -105,10 +109,12 @@ function tsMs(ts: string | null | undefined): number {
  */
 export async function hasLedgerApproval(exec: ExecFn, url: string, head: string, now = Date.now()): Promise<boolean> {
   if (!url || !HEAD_SHA_RE.test(head)) return false
-  const { rows } = await exec(
-    "SELECT id, action, meta, ts FROM agent_activity WHERE action IN ('pr:approved-merge', 'pr:needs-human', 'pr:hold') AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.url') END = ? ORDER BY id ASC",
-    [url],
-  )
+  const rows = shouldUseDashboard(exec)
+    ? (await dashboardListActivity({ actions: [APPROVED_ACTION, "pr:needs-human", "pr:hold"], meta_url: url, order: "asc", limit: 500 })).map(activityToRow)
+    : (await exec(
+        "SELECT id, action, meta, ts FROM agent_activity WHERE action IN ('pr:approved-merge', 'pr:needs-human', 'pr:hold') AND CASE WHEN json_valid(meta) THEN json_extract(meta, '$.url') END = ? ORDER BY id ASC",
+        [url],
+      )).rows
   let lastPark = 0
   let newest: { id: number; at: number } | null = null
   for (const row of rows) {

@@ -1,3 +1,5 @@
+import { dashboardPostActivity } from "./dashboard-activity"
+import { DashboardUnreachable, dashboardJson, shouldUseDashboard } from "./dashboard-client"
 import type { ExecFn, QueryFn, Row } from "./tls-sqld"
 
 // Jeremie's own tasks as a cascade: urgency section → project (the task's note)
@@ -264,10 +266,36 @@ export async function setDue(exec: ExecFn, id: string, due: string | null): Prom
  * one row (INSERT OR IGNORE). `due` = YYYY-MM-DD or null.
  */
 export async function addTodo(exec: ExecFn, t: { id: string; noteId: string; text: string; due: string | null }): Promise<{ inserted: boolean }> {
+  const assignee = MINE[0] ?? "human:jeremie"
+  if (shouldUseDashboard(exec)) {
+    const res = await dashboardJson("POST", "/api/task", {
+      id: t.id,
+      idempotency_key: t.id,
+      note_id: t.noteId,
+      text: t.text,
+      due_date: t.due ?? "",
+      assignee,
+    })
+    if (res.status < 200 || res.status >= 300 || res.json?.ok !== true) {
+      throw new DashboardUnreachable(res.status, `post task http ${res.status}`)
+    }
+    const inserted = res.json.inserted === true
+    if (inserted) {
+      await dashboardPostActivity({
+        agent_slug: "companion",
+        action: "task_created",
+        target_kind: "task",
+        target_id: t.id,
+        summary: `to-do from the brain: ${t.text}`.slice(0, 200),
+        meta: { source: "companion", note: t.noteId, due: t.due, by: "brain" },
+      }).catch(() => { /* observability only — never undo the write */ })
+    }
+    return { inserted }
+  }
   const { affected } = await exec(
     "INSERT OR IGNORE INTO tasks (id, note_id, text, description, done, due_date, position, assignee, created_at, updated_at) " +
       "VALUES (?, ?, ?, '', 0, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE note_id = ?), ?, datetime('now'), datetime('now'))",
-    [t.id, t.noteId, t.text, t.due ?? "", t.noteId, MINE[0] ?? "human:jeremie"],
+    [t.id, t.noteId, t.text, t.due ?? "", t.noteId, assignee],
   )
   if (affected > 0) await ledger(exec, t.id, "task_created", `to-do from the brain: ${t.text}`, { note: t.noteId, due: t.due, by: "brain" })
   return { inserted: affected > 0 }

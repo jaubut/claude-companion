@@ -29,7 +29,8 @@ import { approveProposal, filedStatus, rejectProposal } from "../wiring/proposal
 import { frontDoor } from "../wiring/front-door"
 import { withIdempotency } from "../lib/idempotency"
 import { bodySnapshot } from "../wiring/body"
-import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
+import { isDbUnreachable } from "../lib/dashboard-client"
+import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 import { type DispatchWiring, dispatchWiring } from "../wiring/dispatch"
 import { handleKeyCommand, isKeyCommand } from "../lib/secret-store"
 import { BODY_CHANNEL, type BodySnapshot, type BodyVitals, vitalsHeader } from "../lib/body"
@@ -49,7 +50,7 @@ const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/
 const NOTE_ID_MAX = 300
 
 function unreachable(err: unknown): Response {
-  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = isDbUnreachable(err) ? (err as Error).message : `unexpected error (${(err as Error)?.name ?? typeof err})`
   companionLog(`[orchestrator] ${what}`)
   return Response.json({ ok: false, error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }

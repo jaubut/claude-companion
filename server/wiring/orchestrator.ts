@@ -23,7 +23,8 @@ import { investigationDigestFor } from "./body-investigate"
 import {
   DEFAULT_AGENT, type ProjectRef, type RequiresHost, type WriteCtx, agentAllowlist, fileTask, getDispatchTask, getNote, newDispatchId, resolveAgent, toTaskDto,
 } from "../lib/dispatch-tasks"
-import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
+import { isDbUnreachable } from "../lib/dashboard-client"
+import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 import { type DispatchWiring, dispatchWiring } from "./dispatch"
 
 // Orchestrator wiring (PRJ-OR1T): emit helpers, filing a proposal to the one
@@ -134,7 +135,7 @@ export async function fileProposal(
       requiresHost: opts.requiresHost ?? null,
     })).status === "queued"
   } catch (err) {
-    const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+    const what = isDbUnreachable(err) ? (err as Error).message : `unexpected error (${(err as Error)?.name ?? typeof err})`
     companionLog(`[orchestrator] file [${task.taskId}] failed: ${what}`)
     return { ok: false, status: 503, error: TLS_SQLD_UNREACHABLE }
   }

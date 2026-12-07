@@ -1,7 +1,8 @@
+import { isDbUnreachable } from "../lib/dashboard-client"
 import { companionLog } from "../lib/log"
 import type { TasksAgent } from "../lib/tasks-agent"
 import type { TasksChat } from "../lib/tasks-agent-chat"
-import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
+import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 
 // Brain → Tasks agent tab (PRJ-CT4M WP5, contract docs/tasks-agent-api.md):
 //   GET  /api/tasks/agent                      → { generatedAt, today, tz, digest, proposals, load }
@@ -22,7 +23,7 @@ export interface TasksAgentRouteDeps {
 }
 
 function fail(err: unknown): Response {
-  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = isDbUnreachable(err) ? (err as Error).message : `unexpected error (${(err as Error)?.name ?? typeof err})`
   companionLog(`[tasks-agent] ${what}`)
   return Response.json({ error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }
