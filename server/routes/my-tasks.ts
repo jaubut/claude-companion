@@ -1,3 +1,5 @@
+import { type CompanionDbBackend, DashboardKeyMissing, DashboardUnreachable, companionDbBackend } from "../lib/dashboard-client"
+import { dashboardListMine, dashboardSetMineDone, dashboardSetMineDue } from "../lib/dashboard-reads"
 import { companionLog } from "../lib/log"
 import { type MyTasksResponse, TASKS_TZ, buildCascade, fingerprint, listMine, localDay, normDate, setDone, setDue } from "../lib/my-tasks"
 import { type ExecFn, type QueryFn, TLS_SQLD_UNREACHABLE, TlsSqldUnreachable, sqldExec, sqldQuery } from "../lib/tls-sqld"
@@ -23,13 +25,16 @@ const WRITE = /^\/api\/tasks\/([^/]+)\/(done|due)$/
 export interface MyTasksDeps {
   query?: QueryFn
   exec?: ExecFn
+  backend?: () => CompanionDbBackend
   now?: () => number
   notify?: (frame: Record<string, unknown>) => void
   ttlMs?: number
 }
 
 function fail(err: unknown): Response {
-  const what = err instanceof TlsSqldUnreachable ? err.message : `unexpected error (${(err as Error)?.name ?? typeof err})`
+  const what = err instanceof TlsSqldUnreachable || err instanceof DashboardKeyMissing || err instanceof DashboardUnreachable
+    ? err.message
+    : `unexpected error (${(err as Error)?.name ?? typeof err})`
   companionLog(`[tasks] ${what}`)
   return Response.json({ error: TLS_SQLD_UNREACHABLE }, { status: 503 })
 }
@@ -37,6 +42,7 @@ function fail(err: unknown): Response {
 export function createMyTasks(deps: MyTasksDeps = {}) {
   const query = deps.query ?? sqldQuery
   const exec = deps.exec ?? sqldExec
+  const useDashboard = () => !deps.query && !deps.exec && (deps.backend ?? companionDbBackend)() === "dashboard"
   const now = deps.now ?? Date.now
   const notify = deps.notify ?? broadcast
   const ttl = deps.ttlMs ?? CACHE_TTL_MS
@@ -44,7 +50,7 @@ export function createMyTasks(deps: MyTasksDeps = {}) {
   let lastPrint: string | null = null
 
   async function load(): Promise<{ body: MyTasksResponse; print: string }> {
-    const rows = await listMine(query)
+    const rows = useDashboard() ? await dashboardListMine() : await listMine(query)
     const t = now()
     const tz = TASKS_TZ()
     const out = { body: buildCascade(rows, localDay(t, tz), t, tz), print: fingerprint(rows) }
@@ -79,14 +85,14 @@ export function createMyTasks(deps: MyTasksDeps = {}) {
     try {
       if (m[2] === "done") {
         if (typeof body.done !== "boolean") return Response.json({ error: "done_must_be_boolean" }, { status: 400 })
-        const r = await setDone(exec, id, body.done)
+        const r = useDashboard() ? await dashboardSetMineDone(id, body.done) : await setDone(exec, id, body.done)
         if (!r.ok) return Response.json({ error: r.error }, { status: 404 })
         changed(id, body.done ? "done" : "reopened")
         return Response.json(r)
       }
       const due = body.due === null ? null : normDate(body.due)
       if (body.due !== null && (!due || due !== body.due)) return Response.json({ error: "due_must_be_yyyy_mm_dd_or_null" }, { status: 400 })
-      const r = await setDue(exec, id, due)
+      const r = useDashboard() ? await dashboardSetMineDue(id, due) : await setDue(exec, id, due)
       if (!r.ok) return Response.json({ error: r.error }, { status: 404 })
       changed(id, "due")
       return Response.json(r)

@@ -33,6 +33,9 @@ import { tasksAgent, tasksChat } from "./wiring/tasks-agent"
 import { createCanvasRoute } from "./routes/canvas"
 import { handleCanvasEventLogRoute, matchLaneWsPath, WS_LANES_PREFIX } from "./routes/canvas-event-log"
 import { handleDesignStateRoute } from "./routes/design-state"
+import { readReferences } from "./lib/canvas"
+import { companionDbBackend } from "./lib/dashboard-client"
+import { dashboardReadCanvasReferences } from "./lib/dashboard-reads"
 import { sqldQuery } from "./lib/tls-sqld"
 import { canvasPickNotify, canvasSend, canvasStatus, canvasStore, referencesFor, setCanvasDeliver } from "./wiring/canvas"
 import { startDesignStateWatcher, syncDesignStateFromCanvasPick } from "./wiring/design-state"
@@ -78,6 +81,7 @@ const handleCanvasRoute = createCanvasRoute({
   pickNotify: canvasPickNotify,
   onPick: (node) => { void syncDesignStateFromCanvasPick(node) },
   query: sqldQuery,
+  readRefs: (nodes) => (companionDbBackend() === "dashboard" ? dashboardReadCanvasReferences(nodes) : readReferences(nodes, sqldQuery)),
 })
 
 export function createCompanionServer(port: number) {

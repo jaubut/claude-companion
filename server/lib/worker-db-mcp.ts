@@ -1,4 +1,6 @@
 import { createInterface } from "node:readline"
+import { type CompanionDbBackend, DashboardKeyMissing, DashboardUnreachable, companionDbBackend } from "./dashboard-client"
+import { dashboardGetNote, dashboardSearchNotes } from "./dashboard-reads"
 import { type QueryFn, type Row, type SqlArg, TlsSqldUnreachable, sqldQuery } from "./tls-sqld"
 
 // Worker-scoped read-only TLS database MCP server (stdio, newline-delimited JSON-RPC).
@@ -117,6 +119,7 @@ export function assertReadOnlySql(sql: string): string {
 
 export interface WorkerDbMcpDeps {
   query?: QueryFn
+  backend?: () => CompanionDbBackend
 }
 
 interface JsonRpcMessage {
@@ -154,6 +157,10 @@ function clipRow(row: Row, max: number): Row {
 }
 
 function dbErrorText(err: unknown): string {
+  if (err instanceof DashboardKeyMissing) {
+    return "TLS dashboard not configured on this host: set TLS_DASHBOARD_API_KEY in ~/.config/tls-agent/secrets.env"
+  }
+  if (err instanceof DashboardUnreachable) return `TLS dashboard unreachable: ${err.message.replace("dashboard unreachable: ", "")}`
   if (err instanceof TlsSqldUnreachable && err.message.includes("no token configured")) {
     return "TLS database not configured on this host: set TLS_SQLD_AUTH_TOKEN (or legacy TURSO_AUTH_TOKEN) in ~/.config/tls-agent/secrets.env"
   }
@@ -164,12 +171,23 @@ function dbErrorText(err: unknown): string {
 
 export function createWorkerDbMcp(deps: WorkerDbMcpDeps = {}) {
   const query = deps.query ?? sqldQuery
+  const useDashboard = () => !deps.query && (deps.backend ?? companionDbBackend)() === "dashboard"
 
   async function callTool(name: string, args: Record<string, unknown>): Promise<ReturnType<typeof toolText>> {
     try {
       if (name === "note") {
         const ref = typeof args.ref_code === "string" ? args.ref_code.trim() : ""
         if (!ref) return toolText({ ok: false, error: "ref_code is required" }, true)
+        if (useDashboard()) {
+          const note = await dashboardGetNote(ref)
+          if (!note) return toolText({ ok: false, error: `note_not_found: ${ref}` }, true)
+          const row: Row = {
+            id: note.id, ref_code: note.ref_code, title: note.title, folder: note.folder,
+            status: note.status, type: note.type, tags: JSON.stringify(note.tags),
+            updated_at: note.updated_at, body: note.body,
+          }
+          return toolText({ ok: true, note: clipRow(row, NOTE_BODY_MAX) })
+        }
         const rows = await query(
           "SELECT id, ref_code, title, folder, status, type, tags, updated_at, body FROM notes WHERE ref_code = ? OR id = ? ORDER BY CASE WHEN ref_code = ? THEN 0 ELSE 1 END LIMIT 1",
           [ref, ref, ref],
@@ -182,6 +200,10 @@ export function createWorkerDbMcp(deps: WorkerDbMcpDeps = {}) {
         const q = typeof args.query === "string" ? args.query.trim() : ""
         if (!q) return toolText({ ok: false, error: "query is required" }, true)
         const limit = Math.min(SEARCH_MAX_LIMIT, Math.max(1, Math.floor(typeof args.limit === "number" && Number.isFinite(args.limit) ? args.limit : 10)))
+        if (useDashboard()) {
+          const rows = await dashboardSearchNotes(q, limit)
+          return toolText({ ok: true, count: rows.length, notes: rows.map((r) => clipRow(r, SEARCH_EXCERPT_MAX + 64)) })
+        }
         const like = `%${q.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`
         const rows = await query(
           "SELECT id, ref_code, title, folder, status, updated_at, substr(body, 1, ?) AS excerpt FROM notes WHERE (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') AND folder != 'journal' AND id NOT LIKE 'journal/%' ORDER BY updated_at DESC LIMIT ?",
@@ -190,6 +212,12 @@ export function createWorkerDbMcp(deps: WorkerDbMcpDeps = {}) {
         return toolText({ ok: true, count: rows.length, notes: rows.map((r) => clipRow(r, SEARCH_EXCERPT_MAX + 64)) })
       }
       if (name === "query") {
+        if (useDashboard()) {
+          return toolText({
+            ok: false,
+            error: "raw_sql_unavailable_on_dashboard_backend: raw SQL is disabled when COMPANION_DB_BACKEND=dashboard; use note or search",
+          }, true)
+        }
         const sql = assertReadOnlySql(typeof args.sql === "string" ? args.sql : "")
         const rawArgs = Array.isArray(args.args) ? args.args : []
         const sqlArgs: SqlArg[] = rawArgs.map((v) => (typeof v === "string" || typeof v === "number" ? v : null))

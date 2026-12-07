@@ -1,4 +1,4 @@
-import { type CanvasEdge, type CanvasNode, type CanvasStatus, type CanvasStore, NODE_ID, parseEdgeInput, parseNodeInput, parseNodePatch, readReferences, referenceRef, type SendResult } from "../lib/canvas"
+import { type CanvasEdge, type CanvasNode, type CanvasStatus, type CanvasStore, NODE_ID, type ReferencedNote, parseEdgeInput, parseNodeInput, parseNodePatch, readReferences, referenceRef, type SendResult } from "../lib/canvas"
 import { noteContextBlocks } from "../lib/note-media"
 import type { QueryFn } from "../lib/tls-sqld"
 export type { SendResult }
@@ -47,6 +47,8 @@ export interface CanvasRouteDeps {
   /** Notify design-state service when a direction/frame card is picked. */
   onPick?: (node: CanvasNode) => void
   query: QueryFn
+  /** Optional override for reading linked notes (e.g. Dashboard HTTP backend when COMPANION_DB_BACKEND=dashboard). */
+  readRefs?: (nodes: CanvasNode[]) => Promise<ReferencedNote[]>
   now?: () => number
 }
 
@@ -190,7 +192,7 @@ export function createCanvasRoute(deps: CanvasRouteDeps) {
         nodes = nodes.filter((n) => one !== "" && (referenceRef(n) === one || n.id === one))
         if (nodes.length === 0) return bad("not_found", 404)
       }
-      const notes = await readReferences(nodes, deps.query)
+      const notes = deps.readRefs ? await deps.readRefs(nodes) : await readReferences(nodes, deps.query)
       if (path === LINKED) return Response.json({ ok: true, notes })
       const note = notes[0]!
       if (url.searchParams.get("content") !== "1") return Response.json({ ok: true, note })

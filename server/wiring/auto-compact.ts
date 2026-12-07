@@ -14,6 +14,8 @@ import { type CompactionStats, compactionStats, ensureCompactionLog, insertCompa
 import { companionDbPath } from "../lib/db-path"
 import { MINE } from "../lib/my-tasks"
 import { prState, realGh } from "../lib/triage-pr"
+import { companionDbBackend } from "../lib/dashboard-client"
+import { dashboardAutoCompactNoteState } from "../lib/dashboard-reads"
 import { type Row, sqldQuery } from "../lib/tls-sqld"
 import { companionLog } from "../lib/log"
 import { getSessionByKey, type Session } from "../lib/sessions"
@@ -159,6 +161,7 @@ async function noteState(snap: SessionSnapshot): Promise<{ notes: KeepNote[]; hu
   const ids = snap.noteIds.slice(0, 4)
   const refs = snap.refCodes.slice(0, 4)
   if (!ids.length && !refs.length) return { notes: [], human: [] }
+  if (companionDbBackend() === "dashboard") return dashboardAutoCompactNoteState(ids, refs)
   const where = [ids.length && `id IN (${marks(ids.length)})`, refs.length && `ref_code IN (${marks(refs.length)})`].filter(Boolean).join(" OR ")
   const rows = await sqldQuery(`SELECT id, ref_code FROM notes WHERE ${where} LIMIT 8`, [...ids, ...refs])
   const rank = (r: Row): number => {

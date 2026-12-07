@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { resolveBrainMemoryRef } from "../lib/dashboard-reads"
 import { companionLog } from "../lib/log"
 import { HOST_INFO, broadcast } from "../state"
 import {
@@ -193,9 +194,8 @@ export function createBrainWiring(deps: BrainDeps) {
     const known = getKv("memory_ref")
     if (known) return known
     try {
-      const rows = await deps.dispatch.query("SELECT ref_code FROM notes WHERE folder = 'resources' AND tags LIKE ? ORDER BY updated_at DESC LIMIT 1", [`%"${MEMORY_TAG}"%`])
-      const ref = rows[0]?.ref_code
-      if (typeof ref === "string" && ref) { setKv("memory_ref", ref); return ref }
+      const ref = await resolveBrainMemoryRef(MEMORY_TAG, deps.dispatch.query)
+      if (ref) { setKv("memory_ref", ref); return ref }
     } catch { /* Notes DB unreachable: the brain looks it up itself */ }
     return null
   }

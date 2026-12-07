@@ -1,4 +1,4 @@
-import { TASKS_TZ, type TaskRow, addDays, listMine, localDay, setDone, setDue } from "./my-tasks"
+import { TASKS_TZ, type TaskRow, type WriteResult, addDays, listMine, localDay, setDone, setDue } from "./my-tasks"
 import type { SourceItem, TriageOption } from "./triage"
 import type { ExecOutcome } from "./triage-engine"
 import type { ExecFn, QueryFn } from "./tls-sqld"
@@ -25,6 +25,9 @@ export type TaskOp = "done" | "next_week" | "undate"
 export interface MyTaskTriageDeps {
   query: QueryFn
   exec: ExecFn
+  list?: () => Promise<TaskRow[]>
+  markDone?: (id: string, done: boolean) => Promise<WriteResult>
+  markDue?: (id: string, due: string | null) => Promise<WriteResult>
   now?: () => number
   log?: (msg: string) => void
   /** Called after a choice wrote the notes DB (the Tasks API pushes tasks_changed). */
@@ -79,7 +82,8 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
 
   async function build(): Promise<SourceItem[]> {
     const t = now()
-    return overdueItems(await listMine(deps.query), localDay(t, TASKS_TZ()), t)
+    const rows = deps.list ? await deps.list() : await listMine(deps.query)
+    return overdueItems(rows, localDay(t, TASKS_TZ()), t)
   }
 
   /** Cached a minute; keeps the last list when notes DB is down. */
@@ -110,8 +114,11 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
     const ids = src.ref.taskIds
     let changed = 0
     for (const id of ids) {
-      const r = a.task === "done" ? await setDone(deps.exec, id, true)
-        : await setDue(deps.exec, id, a.task === "undate" ? null : addDays(today, NEXT_WEEK_DAYS))
+      const r = a.task === "done"
+        ? (deps.markDone ? await deps.markDone(id, true) : await setDone(deps.exec, id, true))
+        : (deps.markDue
+          ? await deps.markDue(id, a.task === "undate" ? null : addDays(today, NEXT_WEEK_DAYS))
+          : await setDue(deps.exec, id, a.task === "undate" ? null : addDays(today, NEXT_WEEK_DAYS)))
       if (r.ok) changed++
     }
     drop()

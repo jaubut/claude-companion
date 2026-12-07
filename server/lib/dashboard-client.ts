@@ -199,3 +199,42 @@ export function fetchNoteImage(id: string): Promise<{ bytes: Uint8Array; mime: s
 export function searchDashboard(query: string, limit: number): Promise<DashReply> {
   return dashboardJson("POST", "/api/search", { query, limit })
 }
+
+// ── Backend switch + Postgres-backed read/write helpers (S6 Path A Step 4b) ──
+
+export type CompanionDbBackend = "sqld" | "dashboard"
+
+/** Explicit backend switch (default "sqld"): flip COMPANION_DB_BACKEND=dashboard to route ported paths off tls-sqld. */
+export function companionDbBackend(env: Record<string, string | undefined> = process.env): CompanionDbBackend {
+  return (env.COMPANION_DB_BACKEND ?? "").trim().toLowerCase() === "dashboard" ? "dashboard" : "sqld"
+}
+
+/** Full-body projection of every note (a JSON array; tls-dashboard-v2 GET /api/notes?full=1). */
+export function listNotesFull(): Promise<{ status: number; value: unknown }> {
+  return dashboardValue("GET", "/api/notes?full=1", undefined, 30_000)
+}
+
+/** All tasks with nested subtasks (a JSON array; tls-dashboard-v2 GET /api/tasks). */
+export function listTasks(): Promise<{ status: number; value: unknown }> {
+  return dashboardValue("GET", "/api/tasks", undefined, 30_000)
+}
+
+/** Nested tasks for one note (a JSON array; tls-dashboard-v2 GET /api/tasks/:noteId). */
+export function listTasksByNote(noteId: string): Promise<{ status: number; value: unknown }> {
+  return dashboardValue("GET", `/api/tasks/${encodeIdPath(noteId)}`, undefined, 30_000)
+}
+
+/** `{ok}` — tls-dashboard-v2 PUT /api/task/:id (updates text/description/done/due_date/assignee). */
+export function updateTask(id: string, fields: Record<string, unknown>): Promise<DashReply> {
+  return dashboardJson("PUT", `/api/task/${encodeURIComponent(id)}`, fields)
+}
+
+/** Accounting/expense list (a JSON array; tls-dashboard-v2 GET /api/accounting). */
+export function listAccounting(): Promise<{ status: number; value: unknown }> {
+  return dashboardValue("GET", "/api/accounting", undefined, 30_000)
+}
+
+/** `{entries:[{code, name, ...}], by_type, summary}` — tls-dashboard-v2 GET /api/chart-of-accounts. */
+export function getChartOfAccounts(): Promise<DashReply> {
+  return dashboardJson("GET", "/api/chart-of-accounts", undefined, 30_000)
+}

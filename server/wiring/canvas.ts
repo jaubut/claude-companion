@@ -6,6 +6,8 @@ import { type CanvasEdge, type CanvasNode, type CanvasStatus, type CanvasStore, 
 import { listActivities, onActivity } from "../lib/activity"
 import { companionLog } from "../lib/log"
 import { listSessions, onSessions } from "../lib/sessions"
+import { companionDbBackend } from "../lib/dashboard-client"
+import { dashboardCanvasContextPrompt } from "../lib/dashboard-reads"
 import { sqldQuery } from "../lib/tls-sqld"
 import { HOST_INFO, broadcast } from "../state"
 import { designStateHookContext } from "./design-state"
@@ -127,7 +129,9 @@ export async function canvasSend(edge: CanvasEdge, canDeliver?: () => boolean): 
   const key = liveKey(to.ref, to.boundSid)
   const refused = boundCheck(key, to.boundSid)
   if (refused) return refused
-  const prompt = await contextPrompt(from, sqldQuery)
+  const prompt = companionDbBackend() === "dashboard"
+    ? await dashboardCanvasContextPrompt(from)
+    : await contextPrompt(from, sqldQuery)
   if (!prompt.ok) return { ok: false, status: prompt.error === "source_not_found" ? 404 : 400, error: prompt.error }
   companionLog(`canvas send ${edge.id}: ${from.kind} ${from.ref || from.id} → ${key}`)
   // A desk send that queued behind a running turn is ok (delivered-pending).

@@ -1,7 +1,8 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { DashboardKeyMissing, DashboardUnreachable, type DashReply, fetchReceiptFile, officeDistance, patchExpense } from "./dashboard-client"
+import { DashboardKeyMissing, DashboardUnreachable, type DashReply, companionDbBackend, fetchReceiptFile, officeDistance, patchExpense } from "./dashboard-client"
+import { dashboardChartRows, dashboardDupExpenses } from "./dashboard-reads"
 import { companionLog } from "./log"
 import { type DupQuery, MEAL_ADDRESS_UNRESOLVED, MEAL_TRAVEL_KM, checkDuplicate, codeChecks, mealCodeForKm } from "./receipt-checks"
 import { localCopyPath, qaDir, removeLocalCopy } from "./receipt-capture"
@@ -50,8 +51,14 @@ export interface WorkerDeps {
 }
 
 const defaultDupQuery: DupQuery = async (date, excludeId) => {
+  if (companionDbBackend() === "dashboard") return dashboardDupExpenses(date, excludeId)
   const rows = await sqldQuery("SELECT id, merchant, total FROM accounting_entries WHERE date = ? AND id != ? LIMIT 200", [date, excludeId])
   return rows.map((r) => ({ id: String(r.id ?? ""), merchant: String(r.merchant ?? ""), total: String(r.total ?? "") }))
+}
+
+const defaultChartQuery: ChartQuery = async (sql, args) => {
+  if (companionDbBackend() === "dashboard") return dashboardChartRows()
+  return sqldQuery(sql, args)
 }
 
 const defaultOfficeDistance = async (address: string): Promise<OfficeDistance> => {
@@ -66,7 +73,7 @@ const defaultOfficeDistance = async (address: string): Promise<OfficeDistance> =
 /** Test seam: swap any dependency. */
 export const workerDeps: WorkerDeps = {
   dupQuery: defaultDupQuery,
-  chartQuery: sqldQuery,
+  chartQuery: defaultChartQuery,
   jev: askJev,
   sonnet: runSonnetCli,
   patch: patchExpense,

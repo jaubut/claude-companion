@@ -15,6 +15,9 @@ import { type ExecOutcome, type TriageEngine, type TriageResolverHook, createTri
 import { type GhFn, type PrReadiness, closePr, holdReason, mergePr, prReadiness, realGh } from "../lib/triage-pr"
 import { type ApprovedPr, type BodyLookup, NEEDS_HUMAN, bodySources, latestProposals, prApprovals, prGone, prSources, proposalSource, queryPrRows, taskSource, taskSources } from "../lib/triage-sources"
 import { type TriageStore, createTriageStore } from "../lib/triage-store"
+import { companionDbBackend } from "../lib/dashboard-client"
+import { dashboardListMine, dashboardSetMineDone, dashboardSetMineDue } from "../lib/dashboard-reads"
+import { listMine, setDone, setDue } from "../lib/my-tasks"
 import { type MyTaskTriage, createMyTaskTriage } from "../lib/mytask-triage"
 import { sqldExec, sqldQuery } from "../lib/tls-sqld"
 import { type RepoEntry, repoEntriesSafe, repoNameFor } from "../lib/live-repo"
@@ -135,7 +138,17 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
   const body = opts.body ?? bodySnapshot
   const now = opts.now ?? Date.now
   const mytasks = opts.mytasks !== undefined ? opts.mytasks
-    : ownsTrips() && process.env.NODE_ENV !== "test" ? createMyTaskTriage({ query: sqldQuery, exec: sqldExec, log: companionLog, onWrite: () => wsBroadcast({ type: "tasks_changed", why: "triage" }) }) : null
+    : ownsTrips() && process.env.NODE_ENV !== "test"
+      ? createMyTaskTriage({
+        query: sqldQuery,
+        exec: sqldExec,
+        list: () => (companionDbBackend() === "dashboard" ? dashboardListMine() : listMine(sqldQuery)),
+        markDone: (id, done) => (companionDbBackend() === "dashboard" ? dashboardSetMineDone(id, done) : setDone(sqldExec, id, done)),
+        markDue: (id, due) => (companionDbBackend() === "dashboard" ? dashboardSetMineDue(id, due) : setDue(sqldExec, id, due)),
+        log: companionLog,
+        onWrite: () => wsBroadcast({ type: "tasks_changed", why: "triage" }),
+      })
+      : null
   const outbound = opts.outbound !== undefined ? opts.outbound
     : { store: opts.db ? createOutboundStore(opts.db) : outboundStore(), sender: gmailSender }
   let prCache: { at: number; items: SourceItem[] } | null = null
