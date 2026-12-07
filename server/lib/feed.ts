@@ -1,7 +1,7 @@
 // The event feed — one line per tool call / prompt / assistant block / turn
 // end, 200-cap (a live session keeps its newest 40 past it), in memory.
-// Producers: activity.ts (hook-fed), transcript.ts (poll-fed), codex-feed.ts
-// (rollout-fed, brings its own stable ids — the id-dedupe in appendFeedEvent
+// Producers: activity.ts (hook-fed), transcript.ts (poll-fed), codex-feed.ts,
+// agy-feed.ts and kimi-feed.ts (journal-fed, with stable ids — the id-dedupe in appendFeedEvent
 // is what makes its re-reads idempotent).
 // Announced by wiring/events.ts as `event` / `feed_pruned`. Removals also fire
 // onFeedEvict (no in-tree listener today; media files are age/byte-capped

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { agyTranscriptPath, eventsFromAgyTranscript } from "./agy-feed"
+import { eventsFromKimiTranscript, kimiWirePathForSession } from "./kimi-feed"
 import { type FeedEvent, getFeed, sessionRetention } from "./feed"
 import { SESSION_ID_RE } from "./recent-sessions"
 import { findTranscript, transcriptPath } from "./session-titles"
@@ -113,9 +114,15 @@ export function historyRows(path: string, s: HistorySession, feed: FeedEvent[] =
 
 // The transcript file for a listed session: the cwd-derived path, else the
 // one under another project dir (a session resumed elsewhere). Also reads
-// Antigravity (`agy` / `gemini`) transcripts from ~/.gemini/antigravity-cli/brain/<id>.
+// Antigravity (`agy` / `gemini`) transcripts from ~/.gemini/antigravity-cli/brain/<id>
+// and Kimi journals from ~/.kimi-code/sessions/<workspace>/<id>/agents/main/wire.jsonl.
 export async function historyFor(s: HistorySession, projectsDir?: string): Promise<FeedEvent[]> {
-  if (!SESSION_ID_RE.test(s.sessionId) || !s.cwd.startsWith("/")) return []
+  if (!s.cwd.startsWith("/")) return []
+  if (s.agent === "kimi") {
+    const path = kimiWirePathForSession(s.sessionId)
+    return path ? filterHistoryRows(eventsFromKimiTranscript(path, s), s) : []
+  }
+  if (!SESSION_ID_RE.test(s.sessionId)) return []
   if (s.agent === "gemini") {
     const agyPath = agyTranscriptPath(s.sessionId)
     if (existsSync(agyPath)) {
