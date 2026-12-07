@@ -18,6 +18,8 @@ import {
   updateHandoff,
 } from "../lib/brain-store"
 import { type TraceRow, rowId, upsertRow } from "../lib/brain-trace"
+import { isDbUnreachable, shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardCreateHandoff } from "../lib/dashboard-dispatch"
 import { DEFAULT_AGENT, fileHandoff, getNote, newDispatchId, resolveAgent } from "../lib/dispatch-tasks"
 import { mintHandoffClaim } from "../lib/handoff-claim"
 import { companionLog } from "../lib/log"
@@ -129,19 +131,39 @@ async function syncHandoffToSqld(
     const minted = payload.origin === "jeremie" && payload.repo && ctx.cols.origin
       ? (payload.claim ?? mintHandoffClaim(payload.taskId, payload.repo, payload.sourceTurnId))
       : null
-    const { inserted } = await fileHandoff(ctx, {
-      id: payload.taskId,
-      noteId: note.noteId,
-      title: payload.title,
-      description,
-      origin: payload.origin,
-      ...(minted && payload.repo ? { claim: { repo: payload.repo, turnId: payload.sourceTurnId, kid: minted.split(".")[1]! } } : {}),
-    })
-    const filed: "jeremie" | "unknown" = !ctx.cols.origin
-      ? "unknown"
-      : inserted
-      ? payload.origin
-      : (String((await dispatch.query("SELECT origin FROM tasks WHERE id = ?", [payload.taskId]))[0]?.origin ?? "unknown") === "jeremie" ? "jeremie" : "unknown")
+    const claimMeta = minted && payload.repo ? { repo: payload.repo, turnId: payload.sourceTurnId, kid: minted.split(".")[1]! } : undefined
+    let inserted: boolean
+    let filed: "jeremie" | "unknown"
+    if (shouldUseDashboard(dispatch.exec)) {
+      const out = await dashboardCreateHandoff({
+        id: payload.taskId,
+        note_id: note.noteId,
+        title: payload.title,
+        description,
+        origin: payload.origin,
+        ...(claimMeta ? { claim: claimMeta } : {}),
+      })
+      if (!out.ok) {
+        markSyncOutboxFailed(outboxId, "no_such_note")
+        return { kind: "no_such_note" }
+      }
+      inserted = out.inserted
+      filed = out.origin
+    } else {
+      inserted = (await fileHandoff(ctx, {
+        id: payload.taskId,
+        noteId: note.noteId,
+        title: payload.title,
+        description,
+        origin: payload.origin,
+        ...(claimMeta ? { claim: claimMeta } : {}),
+      })).inserted
+      filed = !ctx.cols.origin
+        ? "unknown"
+        : inserted
+        ? payload.origin
+        : (String((await dispatch.query("SELECT origin FROM tasks WHERE id = ?", [payload.taskId]))[0]?.origin ?? "unknown") === "jeremie" ? "jeremie" : "unknown")
+    }
     const claim = filed === "jeremie" && payload.repo ? (minted ?? mintHandoffClaim(payload.taskId, payload.repo, payload.sourceTurnId)) : null
     updateHandoff(payload.taskId, { origin: filed, claim, synced: true, noteId: note.noteId })
     markSyncOutboxDone(outboxId)
@@ -154,7 +176,7 @@ async function syncHandoffToSqld(
       noteTitle: note.title ?? note.ref ?? note.noteId,
     }
   } catch (err) {
-    const msg = err instanceof TlsSqldUnreachable ? err.message : ((err as Error)?.message ?? TLS_SQLD_UNREACHABLE)
+    const msg = isDbUnreachable(err) ? (err as Error).message : ((err as Error)?.message ?? TLS_SQLD_UNREACHABLE)
     const item = getSyncOutboxItem(outboxId)
     const attempts = (item?.attempts ?? 0) + 1
     if (attempts >= MAX_SYNC_ATTEMPTS) {

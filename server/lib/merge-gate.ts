@@ -1,5 +1,7 @@
 import { existsSync, statSync } from "node:fs"
 import { join } from "node:path"
+import { shouldUseDashboard } from "./dashboard-client"
+import { dashboardGetDispatchTasksByPr } from "./dashboard-dispatch"
 import { toolsDir } from "./live-repo"
 import { companionLog } from "./log"
 import type { GhFn } from "./triage-pr"
@@ -134,9 +136,12 @@ async function check(deps: GateDeps, pr: GatePr, dir: string): Promise<GateResul
             (err: unknown) => ({ ok: false as const, err }),
           )
       : null
+  const readOrigins = async (url: string): Promise<Row[]> =>
+    shouldUseDashboard(deps.exec)
+      ? (await dashboardGetDispatchTasksByPr(url)).map((t) => ({ origin: t.origin }))
+      : (await deps.exec("SELECT origin FROM tasks WHERE dispatch_pr_url = ?", [url])).rows
   const earlyOriginPromise = speculativeRef
-    ? deps
-        .exec("SELECT origin FROM tasks WHERE dispatch_pr_url = ?", [speculativeUrl])
+    ? readOrigins(speculativeUrl)
         .then(
           (ok) => ({ ok: true as const, value: ok }),
           (err: unknown) => ({ ok: false as const, err }),
@@ -168,9 +173,9 @@ async function check(deps: GateDeps, pr: GatePr, dir: string): Promise<GateResul
   if (earlyOriginPromise && head.url === speculativeUrl) {
     const res = await earlyOriginPromise
     if (!res.ok) throw res.err
-    rows = res.value.rows
+    rows = res.value
   } else {
-    rows = (await deps.exec("SELECT origin FROM tasks WHERE dispatch_pr_url = ?", [head.url])).rows
+    rows = await readOrigins(head.url)
   }
   const origin = tools.leastTrusted(rows.map((r: Row) => (r.origin ?? null) as string | null))
   let taint: GateInput["taint"]

@@ -4,6 +4,10 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { resolveAgentsHome } from "../lib/agents-home"
 import { BODY_CHANNEL, buildComponentDetail } from "../lib/body"
+import { bodyQuery } from "../lib/body-sqlite"
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardGetNote, dashboardListNoteTasks } from "../lib/dashboard-reads"
 import { type InvestigationResult, localBodyHost, routeFor } from "../lib/body-investigate"
 import { knownPaths, runInvestigatorCli } from "../lib/body-investigator"
 import { type DispatchWiring } from "../lib/dispatch-poller"
@@ -24,7 +28,6 @@ import { type WorkSeams, createResolverWork } from "../lib/resolver-work"
 import type { SourceItem, TriageAction, TriageOption } from "../lib/triage"
 import type { ExecOutcome } from "../lib/triage-engine"
 import type { GhFn } from "../lib/triage-pr"
-import { sqldQuery } from "../lib/tls-sqld"
 import type { QueryFn } from "../lib/tls-sqld"
 import { bodyReportApplier, investigationStore } from "./body-investigate"
 import { proposalHandedOff } from "./brain"
@@ -77,6 +80,13 @@ interface PrView { files?: { path: string; additions: number; deletions: number 
 
 async function noteBlock(q: QueryFn, noteId: string | null | undefined): Promise<{ block: EvidenceBlock | null; title: string | null }> {
   if (!noteId) return { block: null, title: null }
+  if (shouldUseDashboard(q)) {
+    const n = await dashboardGetNote(noteId).catch(() => null)
+    if (!n) return { block: null, title: null }
+    const title = n.title || null
+    const body = n.body.trim()
+    return { block: body ? { label: `Project note ${noteId} (${title ?? ""})`, text: body.slice(0, 6000) } : null, title }
+  }
   const [n] = await q("SELECT title, body FROM notes WHERE id = ?", [noteId]).catch(() => [])
   if (!n) return { block: null, title: null }
   const title = String(n.title ?? "") || null
@@ -151,8 +161,15 @@ export function liveSeams(o: LiveResolverOpts): WorkSeams {
         const note = await noteBlock(q, noteId)
         if (note.block) blocks.push(note.block)
         if (noteId) {
-          const rows = await q("SELECT text, dispatch_status, done, updated_at FROM tasks WHERE note_id = ? ORDER BY updated_at DESC LIMIT 25", [noteId]).catch(() => [])
-          if (rows.length) blocks.push({ label: "Recent tasks of this project", text: rows.map((r) => `- ${r.done ? "done" : r.dispatch_status ?? "open"} · ${String(r.updated_at ?? "")} · ${String(r.text ?? "").slice(0, 160)}`).join("\n") })
+          if (shouldUseDashboard(q)) {
+            const list = (await dashboardListNoteTasks(noteId).catch(() => []))
+              .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+              .slice(0, 25)
+            if (list.length) blocks.push({ label: "Recent tasks of this project", text: list.map((r) => `- ${r.done ? "done" : r.dispatchStatus ?? "open"} · ${r.updatedAt ?? ""} · ${r.text.slice(0, 160)}`).join("\n") })
+          } else {
+            const rows = await q("SELECT text, dispatch_status, done, updated_at FROM tasks WHERE note_id = ? ORDER BY updated_at DESC LIMIT 25", [noteId]).catch(() => [])
+            if (rows.length) blocks.push({ label: "Recent tasks of this project", text: rows.map((r) => `- ${r.done ? "done" : r.dispatch_status ?? "open"} · ${String(r.updated_at ?? "")} · ${String(r.text ?? "").slice(0, 160)}`).join("\n") })
+          }
           ctx.repo = repoForNote(noteId, note.title)
         }
         ctx.repo ??= isDir(t.cwd) ? t.cwd : null
@@ -187,7 +204,7 @@ export function liveSeams(o: LiveResolverOpts): WorkSeams {
       runReadonlyClaude(prompt, resolverSpec(model, ctx.readableDirs), { timeoutMs, cwd: ctx.repo ?? readonlyCwd() }),
     async investigate(src, model, timeoutMs) {
       if (src.ref.source !== "body") return { ok: false, error: "not a body item" }
-      const detail = await buildComponentDetail(sqldQuery, src.ref.componentId).catch(() => null)
+      const detail = await buildComponentDetail(bodyQuery, src.ref.componentId).catch(() => null)
       if (!detail) return { ok: false, error: "component record unavailable (notes DB)" }
       const paths = knownPaths(detail.component)
       bodyPaths.set(src.ref.componentId, { state: detail.vitals?.state ?? "unknown", cwd: paths.repo ?? paths.cwd, repo: !!paths.repo })
@@ -218,9 +235,15 @@ export function liveSeams(o: LiveResolverOpts): WorkSeams {
     },
     async unpark(src, reason) {
       if (src.ref.source !== "pr") return
+      const summary = `${src.ref.repo}#${src.ref.number} handed back by Opus: ${reason}`.slice(0, 200)
+      const meta = { url: src.ref.prUrl, by: RESOLVER_SLUG, reason }
+      if (shouldUseDashboard(o.dispatch.exec)) {
+        await dashboardPostActivity({ agent_slug: RESOLVER_SLUG, action: "pr:unpark", target_kind: "task", target_id: src.ref.taskId, summary, meta })
+        return
+      }
       await o.dispatch.exec(
         "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, 'pr:unpark', 'task', ?, ?, ?)",
-        [RESOLVER_SLUG, src.ref.taskId, `${src.ref.repo}#${src.ref.number} handed back by Opus: ${reason}`.slice(0, 200), JSON.stringify({ url: src.ref.prUrl, by: RESOLVER_SLUG, reason })],
+        [RESOLVER_SLUG, src.ref.taskId, summary, JSON.stringify(meta)],
       )
     },
     async route(src, repo) {
@@ -237,6 +260,11 @@ export function liveSeams(o: LiveResolverOpts): WorkSeams {
     },
     async record(src, action, summary, meta) {
       const [kind, id] = target(src)
+      if (shouldUseDashboard(o.dispatch.exec)) {
+        await dashboardPostActivity({ agent_slug: RESOLVER_SLUG, action, target_kind: kind, target_id: id, summary: summary.slice(0, 200), meta: { source: "companion", ...meta } })
+          .catch((err) => companionLog(`[resolver] activity row failed (${(err as Error)?.message ?? "error"})`))
+        return
+      }
       await o.dispatch.exec(
         "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
         [RESOLVER_SLUG, action, kind, id, summary.slice(0, 200), JSON.stringify({ source: "companion", ...meta })],

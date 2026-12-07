@@ -7,7 +7,8 @@ import type { SourceItem, TriageAction, TriageItem } from "../lib/triage"
 import type { ExecOutcome, TriageEngine } from "../lib/triage-engine"
 import { type RepoCard, type RepoMember, type RepoRun, type RepoRunResult, type RepoRunView, yesPlan, runSummary } from "../lib/triage-repos"
 import { type TriageStore, createTriageStore } from "../lib/triage-store"
-import { TLS_SQLD_UNREACHABLE, TlsSqldUnreachable } from "../lib/tls-sqld"
+import { isDbUnreachable } from "../lib/dashboard-client"
+import { TLS_SQLD_UNREACHABLE } from "../lib/tls-sqld"
 import { repoSeams, triageEngine } from "./triage"
 
 // Repo cards, the runner (docs/orchestrator-triage-api.md#repo-cards):
@@ -57,7 +58,7 @@ const viewOf = (r: RepoRun): RepoRunView => ({
 
 const errorCode = (err: unknown): string => {
   const name = (err as Error)?.name
-  return err instanceof TlsSqldUnreachable ? TLS_SQLD_UNREACHABLE : name === "GhUnreachable" ? "gh_unreachable" : "unavailable"
+  return isDbUnreachable(err) ? TLS_SQLD_UNREACHABLE : name === "GhUnreachable" ? "gh_unreachable" : "unavailable"
 }
 
 export function createRepoRunner(deps: RepoRunnerDeps) {

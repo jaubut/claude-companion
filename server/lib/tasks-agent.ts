@@ -1,4 +1,14 @@
 import { randomUUID } from "node:crypto"
+import { dashboardMaxActivityId, dashboardUndoActivity } from "./dashboard-activity"
+import { shouldUseDashboard } from "./dashboard-client"
+import {
+  dashboardBuildDigest,
+  dashboardCreateSubtasksCas,
+  dashboardDueHistory,
+  dashboardHasOpenSubtasks,
+  dashboardListScope,
+  dashboardUpdateTaskCas,
+} from "./dashboard-tasks-agent"
 import { MINE, TASKS_TZ, addDays, localDay, normDate } from "./my-tasks"
 import { type AssignRule, type DueChange, type Proposal, type ProposalKind, type ScopeTask, agentFor, allProposals, duplicateMatch, hiddenBy, slipCounts } from "./tasks-agent-rules"
 import { type LoadResponse, LOAD_DAYS, buildLoad } from "./tasks-agent-load"
@@ -93,6 +103,7 @@ export { readTask, type RawTask }
 // ── reads ────────────────────────────────────────────────────────────────────
 
 export async function listScope(query: QueryFn): Promise<ScopeTask[]> {
+  if (shouldUseDashboard(query)) return dashboardListScope()
   const rows = await query(
     "SELECT t.id, t.note_id, t.parent_id, t.text, t.description, t.due_date, t.done, t.position, t.assignee, n.title AS note_title, n.folder AS note_folder " +
       `FROM tasks t LEFT JOIN notes n ON n.id = t.note_id WHERE t.done = 0 AND (t.assignee IS NULL OR t.assignee = '' OR t.assignee IN (${marks(MINE.length)})) ` +
@@ -124,6 +135,7 @@ export function toDueChange(r: Row): DueChange | null {
 }
 
 export async function dueHistory(query: QueryFn, ids: string[]): Promise<DueChange[]> {
+  if (shouldUseDashboard(query)) return dashboardDueHistory(ids)
   const out: DueChange[] = []
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200)
@@ -174,12 +186,14 @@ async function undoneIds(query: QueryFn, targetIds: string[]): Promise<Set<numbe
 }
 
 export async function maxActivityId(query: QueryFn): Promise<number> {
+  if (shouldUseDashboard(query)) return dashboardMaxActivityId()
   const rows = await query("SELECT MAX(id) AS max_id FROM agent_activity", [])
   return Number(rows[0]?.max_id ?? 0) || 0
 }
 
 /** Agent changes on Jeremie's tasks after `sinceId` (null → the last 24 h). Jeremie's own actions are left out. */
 export async function buildDigest(query: QueryFn, sinceId: number | null, nowMs: number): Promise<Digest> {
+  if (shouldUseDashboard(query)) return dashboardBuildDigest(sinceId, nowMs, (a, m) => undoSpec(a, m) !== null)
   const sinceTs = sinceId === null ? isoToSqlite(nowMs - DIGEST_FIRST_OPEN_HOURS * 3_600_000) : ""
   const rows = await query(
     "SELECT a.id, a.agent_slug, a.action, a.target_id, a.summary, a.meta, a.ts, t.text AS task_text, t.assignee AS task_assignee, n.title AS note_title " +
@@ -243,11 +257,25 @@ async function mutate(
 
 export async function setTaskDue(tx: TxFn, t: RawTask, due: string | null, extra: Record<string, unknown> = {}): Promise<WriteOutcome> {
   if (t.due === due) return { ok: true }
+  if (shouldUseDashboard(tx)) {
+    const r = await dashboardUpdateTaskCas(t.id, {
+      due_date: due ?? "", expected_row_version: versionOf(t), require_assignees: t.assignee ? [t.assignee] : [""],
+      agent_slug: AGENT_SLUG, meta: { source: "companion", by: "jeremie", ...extra },
+    })
+    return r.ok ? { ok: true } : r
+  }
   return mutate(tx, t, "due_date", due ?? "", "due_changed", `due ${t.due ?? "none"} → ${due ?? "none"}: ${t.text}`, { from: t.due, to: due, ...extra })
 }
 
 export async function setTaskDone(tx: TxFn, t: RawTask, done: boolean, extra: Record<string, unknown> = {}, guard?: Guard): Promise<WriteOutcome> {
   if (t.done === done) return { ok: true }
+  if (shouldUseDashboard(tx)) {
+    const r = await dashboardUpdateTaskCas(t.id, {
+      done, expected_row_version: versionOf(t), require_assignees: t.assignee ? [t.assignee] : [""],
+      agent_slug: AGENT_SLUG, meta: { source: "companion", by: "jeremie", ...extra },
+    })
+    return r.ok ? { ok: true } : r
+  }
   const from = t.done ? "done" : "open"
   const to = done ? "done" : "open"
   return mutate(tx, t, "done", done ? 1 : 0, "status_changed", `${done ? "closed" : "reopened"}: ${t.text}`, { from, to, ...extra }, guard)
@@ -255,6 +283,13 @@ export async function setTaskDone(tx: TxFn, t: RawTask, done: boolean, extra: Re
 
 export async function setTaskAssignee(tx: TxFn, t: RawTask, assignee: string | null, extra: Record<string, unknown> = {}): Promise<WriteOutcome> {
   if (t.assignee === assignee) return { ok: true }
+  if (shouldUseDashboard(tx)) {
+    const r = await dashboardUpdateTaskCas(t.id, {
+      assignee: assignee ?? "", expected_row_version: versionOf(t), require_assignees: t.assignee ? [t.assignee] : [""],
+      agent_slug: AGENT_SLUG, meta: { source: "companion", by: "jeremie", ...extra },
+    })
+    return r.ok ? { ok: true } : r
+  }
   return mutate(tx, t, "assignee", assignee, "assignee_changed", `assignee ${t.assignee ?? "none"} → ${assignee ?? "none"}: ${t.text}`, { from: t.assignee, to: assignee, ...extra })
 }
 
@@ -265,6 +300,11 @@ export async function setTaskAssignee(tx: TxFn, t: RawTask, assignee: string | n
  * null = the parent changed (or got subtasks) meanwhile.
  */
 export async function insertSubtasks(tx: TxFn, parent: RawTask, texts: string[], firstPosition: number): Promise<string[] | null> {
+  if (shouldUseDashboard(tx)) {
+    return dashboardCreateSubtasksCas(parent.id, {
+      expected_parent_version: versionOf(parent), subtasks: texts, agent_slug: AGENT_SLUG, meta: { source: "companion", by: "jeremie" },
+    })
+  }
   const ids = texts.map(() => randomUUID().replace(/-/g, ""))
   const assignee = parent.assignee ?? MINE[0] ?? "human:jeremie"
   const stmts: Stmt[] = []
@@ -293,6 +333,10 @@ export async function insertSubtasks(tx: TxFn, parent: RawTask, texts: string[],
 export type UndoResult = { ok: true; taskId: string; field: UndoSpec["field"]; restored: unknown } | { ok: false; status: number; error: string }
 
 export async function undoActivity(exec: ExecFn, tx: TxFn, activityId: number): Promise<UndoResult> {
+  if (shouldUseDashboard(exec) && shouldUseDashboard(tx)) {
+    const r = await dashboardUndoActivity(activityId)
+    return r.ok ? { ok: true, taskId: r.taskId, field: r.field, restored: r.restored } : r
+  }
   const { rows } = await exec("SELECT id, agent_slug, action, target_kind, target_id, meta FROM agent_activity WHERE id = ?", [activityId])
   const a = rows[0]
   if (!a || a.target_kind !== "task" || !str(a.target_id)) return { ok: false, status: 404, error: "no_such_activity" }
@@ -462,6 +506,7 @@ export function createTasksAgent(deps: TasksAgentDeps) {
         // note) and still a duplicate; a parent with open subtasks is never closed. All pinned inside the closing UPDATE.
         return guardedWrite<DecideResult>(deps.exec, keepId, expectFor(keepId), async (keep) => {
           if (keep.done || keep.noteId !== t.noteId || !duplicateMatch(t.text, keep.text)) return { ok: false, status: 409, error: "changed_since" }
+          if (shouldUseDashboard(deps.exec) && (await dashboardHasOpenSubtasks(t.id))) return { ok: false, status: 409, error: "changed_since" }
           const kg = rowGuard(keep.raw, "k.")
           const r = await setTaskDone(deps.tx, t, true, { proposal: p.id, merged_into: keepId }, {
             sql: `EXISTS (SELECT 1 FROM tasks k WHERE k.id = ? AND ${kg.sql}) AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = ? AND c.done = 0)`,
@@ -482,9 +527,10 @@ export function createTasksAgent(deps: TasksAgentDeps) {
       if (typeof body.parentVersion !== "string") return { ok: false, status: 400, error: "parent_version_required" }
       // The draft was made for another version of this task (any tracked field, description included): ask for a new draft.
       if (body.parentVersion !== parentVersion(t)) return { ok: false, status: 409, error: "draft_stale" }
-      // After the note's last task, so no sibling position is shared.
-      const { rows: mx } = await deps.exec("SELECT MAX(position) AS p FROM tasks WHERE note_id = ?", [t.noteId])
-      const pos = Math.max(Number(mx[0]?.p ?? 0) || 0, t.position) + 1
+      // After the note's last task, so no sibling position is shared (server computes position under dashboard backend).
+      const pos = shouldUseDashboard(deps.exec)
+        ? 0
+        : Math.max(Number((await deps.exec("SELECT MAX(position) AS p FROM tasks WHERE note_id = ?", [t.noteId])).rows[0]?.p ?? 0) || 0, t.position) + 1
       // One transaction, the parent pinned as read and "no subtasks yet": a failure or a concurrent accept writes nothing.
       const ids = await insertSubtasks(deps.tx, t, subtasks, pos)
       if (!ids) return { ok: false, status: 409, error: "changed_since" }

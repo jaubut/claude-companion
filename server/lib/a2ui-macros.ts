@@ -37,6 +37,7 @@ import {
   isPrGateSurface,
   prSurfaceId,
 } from "./a2ui-pr-state"
+import { markLiveSqld } from "./dashboard-client"
 import { headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { type GhFn, realGh } from "./triage-pr"
 import type { ExecFn } from "./tls-sqld"
@@ -226,11 +227,13 @@ export function stripAngleTags(s: string): string {
   return s.replace(/</g, "‹").replace(/>/g, "›")
 }
 
+const liveA2uiExec: ExecFn = markLiveSqld((sql, args) => dispatchWiring.exec(sql, args))
+
 /** Hydrate live PR status via read-only `gh pr view`; review state from the pr-flow ledger (fail-closed pending, never throws). */
 export async function hydratePrGateData(
   input: PrMacroInput,
   gh: GhFn = realGh,
-  exec: ExecFn = (sql, args) => dispatchWiring.exec(sql, args),
+  exec: ExecFn = liveA2uiExec,
 ): Promise<{ ok: true; pr: HydratedPrData } | { ok: false; status: number; body: Record<string, unknown> }> {
   const repo = typeof input.repo === "string" && REPO_RE.test(input.repo.trim()) ? input.repo.trim() : ""
   if (!repo) return { ok: false, status: 400, body: { ok: false, error: "repo must be owner/name" } }

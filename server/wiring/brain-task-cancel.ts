@@ -1,4 +1,7 @@
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
+import { dashboardListActivity, dashboardPostActivity } from "../lib/dashboard-activity"
+import { isDbUnreachable, markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardGetDispatchTask, dashboardTransitionDispatchTask } from "../lib/dashboard-dispatch"
 import { companionLog } from "../lib/log"
 import { type Task, appendTurn, getTaskByDispatchId } from "../lib/orchestrator-chat"
 import { redactSecrets } from "../lib/secret-redact"
@@ -42,6 +45,7 @@ const asData = (s: string, max: number): string => redactSecrets(s).replace(/[\p
 
 /** The task by full id or 8-char prefix; null = none or ambiguous (refused alike). */
 async function findTask(exec: ExecFn, ref: string): Promise<Row | null> {
+  if (shouldUseDashboard(exec)) return dashboardGetDispatchTask(ref)
   const { rows } = await exec(
     "SELECT id, text, assignee, done, dispatch_status, dispatch_owner, dispatch_pr_url, dispatch_blocker FROM tasks WHERE id = ? OR (length(?) = 8 AND substr(id, 1, 8) = ?) LIMIT 2",
     [ref, ref, ref],
@@ -75,22 +79,37 @@ export async function cancelAgentTask(p: TaskCancelInput, deps: TaskCancelDeps =
     if (pr === "MERGED") return fail(409, "already_final", { prState: pr })
     if (pr === "unknown") return fail(503, "pr_state_unknown")
     reason = redactSecrets(p.reason).slice(0, REASON_MAX)
-    const [upd, log] = await deps.tx([
-      {
-        sql: "UPDATE tasks SET dispatch_status = 'cancelled', done = 1, dispatch_blocker = ?, dispatch_completed_at = datetime('now'), updated_at = datetime('now') " +
-          "WHERE id = ? AND done = 0 AND dispatch_status = ? AND assignee = ? AND dispatch_owner IS ? AND dispatch_pr_url IS ?",
-        args: [`Cancelled by the brain: ${reason}`, id, from, String(t.assignee), t.dispatch_owner ?? null, t.dispatch_pr_url ?? null],
-      },
-      // Right after the UPDATE: changes() reads the previous statement.
-      {
-        sql: "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) SELECT ?, ?, 'task', ?, ?, ? WHERE changes() > 0 RETURNING id",
-        args: [BRAIN_AGENT, TASK_CANCEL_ACTION, id, `cancelled by the brain: ${reason}`.slice(0, 200),
-          JSON.stringify({ from, reason, priorBlocker: t.dispatch_blocker ?? null, prUrl, prState: pr, source: "companion" })],
-      },
-    ])
-    if (!upd!.affected || !log!.rows.length) return fail(409, "changed")
+    if (shouldUseDashboard(deps.tx) && shouldUseDashboard(deps.exec)) {
+      const out = await dashboardTransitionDispatchTask(id, {
+        op: "brain_cancel",
+        from: [from],
+        reason,
+        expected_owner: t.dispatch_owner ?? null,
+        expected_pr_url: t.dispatch_pr_url ?? null,
+        agent_slug: BRAIN_AGENT,
+        action: TASK_CANCEL_ACTION,
+        summary: `cancelled by the brain: ${reason}`.slice(0, 200),
+        meta: { prState: pr, source: "companion" },
+      })
+      if (!out.ok) return fail(409, "changed")
+    } else {
+      const [upd, log] = await deps.tx([
+        {
+          sql: "UPDATE tasks SET dispatch_status = 'cancelled', done = 1, dispatch_blocker = ?, dispatch_completed_at = datetime('now'), updated_at = datetime('now') " +
+            "WHERE id = ? AND done = 0 AND dispatch_status = ? AND assignee = ? AND dispatch_owner IS ? AND dispatch_pr_url IS ?",
+          args: [`Cancelled by the brain: ${reason}`, id, from, String(t.assignee), t.dispatch_owner ?? null, t.dispatch_pr_url ?? null],
+        },
+        // Right after the UPDATE: changes() reads the previous statement.
+        {
+          sql: "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) SELECT ?, ?, 'task', ?, ?, ? WHERE changes() > 0 RETURNING id",
+          args: [BRAIN_AGENT, TASK_CANCEL_ACTION, id, `cancelled by the brain: ${reason}`.slice(0, 200),
+            JSON.stringify({ from, reason, priorBlocker: t.dispatch_blocker ?? null, prUrl, prState: pr, source: "companion" })],
+        },
+      ])
+      if (!upd!.affected || !log!.rows.length) return fail(409, "changed")
+    }
   } catch (err) {
-    companionLog(`[brain] task-cancel: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+    companionLog(`[brain] task-cancel: tls-sqld ${isDbUnreachable(err) ? (err as Error).message : (err as Error)?.name ?? "error"}`)
     return fail(503, TLS_SQLD_UNREACHABLE)
   }
   // Committed: nothing below may turn the answer into a failure.
@@ -98,18 +117,34 @@ export async function cancelAgentTask(p: TaskCancelInput, deps: TaskCancelDeps =
   // If this cancelled task was an infra-gate holding PRs via pr:hold, unpark those PRs automatically.
   if (deps.humanApproved) {
     try {
-      const held = await deps.exec(
-        "SELECT target_id, meta FROM agent_activity WHERE action = 'pr:hold' AND (summary LIKE ? OR meta LIKE ?) ORDER BY id DESC LIMIT 20",
-        [`%${id.slice(0, 8)}%`, `%${id}%`],
-      )
-      for (const h of held.rows) {
-        let m: Record<string, unknown> = {}
-        try { m = JSON.parse(String(h.meta ?? "{}")) as Record<string, unknown> } catch { continue }
-        if (m.infra_task === id && typeof m.url === "string") {
-          await deps.exec(
-            "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, 'pr:unpark', 'task', ?, ?, ?)",
-            [BRAIN_AGENT, String(h.target_id ?? m.url), `unparked by brain: infra-gate ${id.slice(0, 8)} cancelled`, JSON.stringify({ url: m.url, infra_task: id, reason: `infra-gate ${id.slice(0, 8)} cancelled: ${reason}`, source: "companion" })],
-          )
+      if (shouldUseDashboard(deps.exec)) {
+        const held = await dashboardListActivity({ action: "pr:hold", order: "desc", limit: 50 })
+        for (const h of held) {
+          if (h.meta.infra_task === id && typeof h.meta.url === "string") {
+            await dashboardPostActivity({
+              agent_slug: BRAIN_AGENT,
+              action: "pr:unpark",
+              target_kind: "task",
+              target_id: h.target_id || h.meta.url,
+              summary: `unparked by brain: infra-gate ${id.slice(0, 8)} cancelled`,
+              meta: { url: h.meta.url, infra_task: id, reason: `infra-gate ${id.slice(0, 8)} cancelled: ${reason}`, source: "companion" },
+            })
+          }
+        }
+      } else {
+        const held = await deps.exec(
+          "SELECT target_id, meta FROM agent_activity WHERE action = 'pr:hold' AND (summary LIKE ? OR meta LIKE ?) ORDER BY id DESC LIMIT 20",
+          [`%${id.slice(0, 8)}%`, `%${id}%`],
+        )
+        for (const h of held.rows) {
+          let m: Record<string, unknown> = {}
+          try { m = JSON.parse(String(h.meta ?? "{}")) as Record<string, unknown> } catch { continue }
+          if (m.infra_task === id && typeof m.url === "string") {
+            await deps.exec(
+              "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, 'pr:unpark', 'task', ?, ?, ?)",
+              [BRAIN_AGENT, String(h.target_id ?? m.url), `unparked by brain: infra-gate ${id.slice(0, 8)} cancelled`, JSON.stringify({ url: m.url, infra_task: id, reason: `infra-gate ${id.slice(0, 8)} cancelled: ${reason}`, source: "companion" })],
+            )
+          }
         }
       }
     } catch { /* best-effort unpark */ }
@@ -126,7 +161,7 @@ export async function cancelAgentTask(p: TaskCancelInput, deps: TaskCancelDeps =
 }
 
 const realDeps: TaskCancelDeps = {
-  exec: (sql, args) => dispatchWiring.exec(sql, args),
+  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
   tx: sqldTx,
   proposalOf: getTaskByDispatchId,
   prState: (url) => prState(realGh, url),

@@ -15,7 +15,7 @@ import { appendTurn, createProposal } from "../lib/orchestrator-chat"
 import { ensureChannel } from "../lib/orchestrator-channels"
 import { db } from "../lib/orchestrator-db"
 import { pushToAll } from "../lib/push"
-import { sqldExec, sqldQuery } from "../lib/tls-sqld"
+import { bodyExec, bodyQuery } from "../lib/body-sqlite"
 import { broadcast } from "../state"
 import { bodySnapshot } from "./body"
 
@@ -49,7 +49,7 @@ export function bodyReportApplier(): ReturnType<typeof createReportApplier> {
     broadcast,
     push: (p) => void pushToAll(p).catch(() => {}),
     pushEnabled: () => bodyPushEnabled(apnsConfigured()),
-    writeEvent: (id, at, state, detail) => writeInvestigationEvent(sqldExec, id, at, state, detail),
+    writeEvent: (id, at, state, detail) => writeInvestigationEvent(bodyExec, id, at, state, detail),
     noteId: () => process.env.COMPANION_BODY_NOTE_ID?.trim() || DEFAULT_NOTE_ID,
     home: process.env.HOME || homedir(),
     repoName: (cwd) => {
@@ -69,7 +69,7 @@ function makeLive(): BodyInvestigator {
     localHost: () => local,
     // Never under `bun test`: a test that reaches the live instance must not spawn a real claude.
     enabled: () => process.env.NODE_ENV !== "test" && investigateEnabled(),
-    fetchDetail: (id) => buildComponentDetail(sqldQuery, id),
+    fetchDetail: (id) => buildComponentDetail(bodyQuery, id),
     listProblems,
     paths: (d) => knownPaths(d.component),
     run: (prompt) => runInvestigatorCli(prompt),

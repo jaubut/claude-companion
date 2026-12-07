@@ -3,6 +3,8 @@ import { mkdtempSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { BRAIN_THREAD, LEAD_PREFIX, brainEnabled } from "../lib/brain"
+import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardTransitionDispatchTask } from "../lib/dashboard-dispatch"
 import { DISPATCH_ID } from "../lib/dispatch-tasks"
 import { realSh } from "../lib/live-repo"
 import { companionLog } from "../lib/log"
@@ -45,10 +47,12 @@ const lastSqldSync = new Map<string, string>()
  * written here: `dispatch_pr_url` is what pr-shepherd and merge-gate read origin through, so only the claim-checked
  * link (lib/worker-pr-link.ts) sets it.
  */
+const liveDispatchExec = markLiveSqld((sql: string, args: Parameters<typeof dispatchWiring.exec>[1]) => dispatchWiring.exec(sql, args))
+
 export async function syncWorkerTaskToSqld(
   task: Pick<SupervisedTaskSnapshot, "taskId" | "status" | "prUrl" | "error">,
   linkBound: boolean,
-  exec: typeof dispatchWiring.exec = (sql, args) => dispatchWiring.exec(sql, args),
+  exec: typeof dispatchWiring.exec = liveDispatchExec,
 ): Promise<void> {
   if (!linkBound || !DISPATCH_ID.test(task.taskId)) return
   const key = `${task.status}|${task.error ?? ""}`
@@ -56,6 +60,16 @@ export async function syncWorkerTaskToSqld(
   lastSqldSync.set(task.taskId, key)
   const owner = `companion:worker:${HOST_INFO.name.toLowerCase()}`
   try {
+    if (shouldUseDashboard(exec)) {
+      if (task.status === "running") {
+        await dashboardTransitionDispatchTask(task.taskId, { op: "worker_status", to: "running", dispatch_owner: owner, dispatch_blocker: null })
+      } else if (task.status === "completed") {
+        await dashboardTransitionDispatchTask(task.taskId, { op: "worker_status", to: "completed", dispatch_owner: owner, dispatch_blocker: null })
+      } else if (task.status === "failed") {
+        await dashboardTransitionDispatchTask(task.taskId, { op: "worker_status", to: "failed", dispatch_blocker: (task.error || "worker failed").slice(0, 400) })
+      }
+      return
+    }
     if (task.status === "running") {
       await exec(
         "UPDATE tasks SET dispatch_status = 'running', dispatch_started_at = COALESCE(dispatch_started_at, datetime('now')), dispatch_owner = ?, dispatch_blocker = NULL, updated_at = datetime('now') WHERE id = ? AND done = 0",
@@ -114,7 +128,7 @@ export const workerSupervisor = createWorkerSupervisor({
     void syncWorkerTaskToSqld(task, linkBound)
   },
   // Bind at dispatch on a verified handoff claim, link before the turn reads completed (lib/worker-pr-link.ts); bounded, never fails the turn.
-  bindTask: (taskId, repo, claim) => bindWorkerTask(sqldExec, taskId, repo, claim),
+  bindTask: (taskId, repo, claim) => bindWorkerTask(sqldExec, taskId, repo, claim, `companion:worker:${HOST_INFO.name.toLowerCase()}`),
   linkPr: (task, claim) => linkWorkerPr({ gh: realGh, exec: sqldExec }, { taskId: task.taskId, repo: task.repo, prUrl: task.prUrl ?? "", claim }, { deadlineMs: LINK_DEADLINE_MS })
     .then((outcome) => { companionLog(`[worker] ${task.taskId.slice(0, 8)} pr link ${task.prUrl}: ${outcome}`); return outcome }),
   onTaskProgress: (task) => { if (brainEnabled()) progressTrace.update(task) },

@@ -10,6 +10,9 @@ import { buildPrGateSurface, hydratePrGateData, prSurfaceId, stripAngleTags } fr
 import { type GhCheck, computeCiState } from "../lib/a2ui-pr-state"
 import { BRAIN_THREAD } from "../lib/brain"
 import { getKv, setKv } from "../lib/brain-store"
+import { activityToRow, dashboardListActivity } from "../lib/dashboard-activity"
+import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardListDispatchTasks } from "../lib/dashboard-dispatch"
 import { companionLog } from "../lib/log"
 import { appendTurn, findA2UITurn } from "../lib/orchestrator-chat"
 import { redactSecrets } from "../lib/secret-redact"
@@ -244,7 +247,9 @@ export function createStuckEvents(deps: StuckEventsDeps) {
 
     let taskRows: Array<Record<string, unknown>> = []
     try {
-      taskRows = (await deps.exec(OPEN_DISPATCH_PRS_SQL, [])).rows as Array<Record<string, unknown>>
+      taskRows = shouldUseDashboard(deps.exec)
+        ? (await dashboardListDispatchTasks({ windowDays: 30, limit: 100 })).filter((t) => t.done === 0 && t.dispatch_pr_url && PR_URL.test(t.dispatch_pr_url)).slice(0, 30)
+        : (await deps.exec(OPEN_DISPATCH_PRS_SQL, [])).rows as Array<Record<string, unknown>>
     } catch (err) {
       deps.log(`[stuck-events] green-pr query failed: ${(err as Error)?.message ?? err}`)
       return
@@ -291,7 +296,9 @@ export function createStuckEvents(deps: StuckEventsDeps) {
         let parkReason: string | null = null
         let tainted = false
         try {
-          const parkRows = (await deps.exec(TASK_PR_PARK_SQL, [String(row.id ?? "")])).rows as Array<Record<string, unknown>>
+          const parkRows = shouldUseDashboard(deps.exec)
+            ? (await dashboardListActivity({ target_kind: "task", target_id: String(row.id ?? ""), actions: ["pr:needs-human", "pr:hold", "pr:unpark"], order: "desc", limit: 1 })).map(activityToRow)
+            : (await deps.exec(TASK_PR_PARK_SQL, [String(row.id ?? "")])).rows as Array<Record<string, unknown>>
           const latestPark = parkRows[0]
           if (latestPark && (latestPark.action === "pr:needs-human" || latestPark.action === "pr:hold")) {
             const pm = parse(latestPark.meta)
@@ -351,7 +358,9 @@ export function createStuckEvents(deps: StuckEventsDeps) {
   }
 
   const read = async (after: string): Promise<Array<{ id: string; meta: Record<string, unknown> | null }>> =>
-    (await deps.exec(SQL, [Number(after)])).rows.map((r) => ({ id: String(r.id), meta: parse(r.meta) }))
+    shouldUseDashboard(deps.exec)
+      ? (await dashboardListActivity({ agent: "pr-shepherd", action: "pr:brain-event", after_id: Number(after), order: "asc", limit: PAGE })).map((r) => ({ id: String(r.id), meta: r.meta }))
+      : (await deps.exec(SQL, [Number(after)])).rows.map((r) => ({ id: String(r.id), meta: parse(r.meta) }))
 
   /** First run: one summary of every stuck row so far, and the cursor after the last one. */
   async function backlog(): Promise<void> {
@@ -493,7 +502,7 @@ export async function emitStuckPrGateCard(
 }
 
 const stuckEvents = createStuckEvents({
-  exec: (sql, args) => dispatchWiring.exec(sql, args),
+  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
   getCursor: () => getKv(CURSOR_KEY),
   setCursor: (id) => setKv(CURSOR_KEY, id),

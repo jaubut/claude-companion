@@ -181,7 +181,7 @@
         },
         {
           "path": "lib/a2ui-macros.ts",
-          "lines": 593,
+          "lines": 596,
           "kind": "lib",
           "exports": [
             "REPO_RE",
@@ -209,6 +209,7 @@
             "lib/orchestrator-chat.ts",
             "lib/outbound.ts",
             "lib/a2ui-pr-state.ts",
+            "lib/dashboard-client.ts",
             "lib/pr-review-ledger.ts",
             "lib/triage-pr.ts",
             "lib/tls-sqld.ts",
@@ -1488,6 +1489,35 @@
           "externals": []
         },
         {
+          "path": "lib/body-sqlite.ts",
+          "lines": 130,
+          "kind": "lib",
+          "exports": [
+            "BodyBackend",
+            "bodyBackend",
+            "bodyDbPath",
+            "openBodySqlite",
+            "closeBodySqlite",
+            "createBodySqliteClient",
+            "bodyQuery",
+            "bodyExec"
+          ],
+          "state": [
+            "openDbs: Map"
+          ],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/dashboard-client.ts",
+            "lib/tls-sqld.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/body-tokens.ts",
           "lines": 249,
           "kind": "lib",
@@ -2439,8 +2469,37 @@
           "externals": []
         },
         {
+          "path": "lib/dashboard-activity.ts",
+          "lines": 188,
+          "kind": "lib",
+          "exports": [
+            "DashboardActivityRow",
+            "ActivityQuery",
+            "PostActivityInput",
+            "activityToRow",
+            "dashboardListActivity",
+            "dashboardListActivityByTargets",
+            "dashboardPostActivity",
+            "dashboardMaxActivityId",
+            "DashboardUndoResult",
+            "dashboardUndoActivity"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/dashboard-client.ts",
+            "lib/tls-sqld.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/dashboard-client.ts",
-          "lines": 241,
+          "lines": 269,
           "kind": "lib",
           "exports": [
             "DASHBOARD_KEY_NAME",
@@ -2479,6 +2538,10 @@
             "searchDashboard",
             "CompanionDbBackend",
             "companionDbBackend",
+            "markLiveSqld",
+            "isLiveSqld",
+            "shouldUseDashboard",
+            "isDbUnreachable",
             "listNotesFull",
             "listTasks",
             "listTasksByNote",
@@ -2499,8 +2562,51 @@
           "externals": []
         },
         {
+          "path": "lib/dashboard-dispatch.ts",
+          "lines": 349,
+          "kind": "lib",
+          "exports": [
+            "DashboardDispatchRow",
+            "TaskStampRow",
+            "toDispatchRow",
+            "isOwnableDispatchRow",
+            "dashboardListDispatchTasks",
+            "dashboardGetDispatchTask",
+            "dashboardGetDispatchTasksByPr",
+            "CreateDispatchTaskPayload",
+            "dashboardCreateDispatchTask",
+            "CreateHandoffPayload",
+            "CreateHandoffOutcome",
+            "dashboardCreateHandoff",
+            "ClaimDispatchPayload",
+            "ClaimDispatchOutcome",
+            "dashboardClaimDispatchTask",
+            "TransitionDispatchOutcome",
+            "dashboardTransitionDispatchTask",
+            "dashboardListTaskStamps",
+            "dashboardListProjects",
+            "dashboardGetTaskResult",
+            "dashboardQueryPrRows",
+            "dashboardTransitionTask"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
+            "lib/tls-sqld.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/dashboard-reads.ts",
-          "lines": 444,
+          "lines": 448,
           "kind": "lib",
           "exports": [
             "DashboardNote",
@@ -2532,6 +2638,40 @@
             "lib/dashboard-client.ts",
             "lib/canvas.ts",
             "lib/my-tasks.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/dashboard-tasks-agent.ts",
+          "lines": 226,
+          "kind": "lib",
+          "exports": [
+            "dashboardHasOpenSubtasks",
+            "dashboardListScope",
+            "dashboardDueHistory",
+            "DashboardDigestItem",
+            "dashboardBuildDigest",
+            "dashboardUpdateTaskCas",
+            "dashboardCreateSubtasksCas"
+          ],
+          "state": [
+            "SELF_SLUGS: Set",
+            "DIGEST_ACTIONS: Set",
+            "PM_SLUGS: Set"
+          ],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
+            "lib/my-tasks.ts",
+            "lib/tasks-agent-row.ts",
+            "lib/tasks-agent-rules.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -2811,7 +2951,7 @@
         },
         {
           "path": "lib/dispatch-stage.ts",
-          "lines": 182,
+          "lines": 201,
           "kind": "lib",
           "exports": [
             "TaskStage",
@@ -2829,6 +2969,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/dispatch-tasks.ts",
             "lib/pr-review-ledger.ts",
             "lib/triage-sources.ts",
@@ -2840,7 +2982,7 @@
         },
         {
           "path": "lib/dispatch-tasks.ts",
-          "lines": 555,
+          "lines": 596,
           "kind": "lib",
           "exports": [
             "DispatchStatus",
@@ -2906,7 +3048,10 @@
           "apiCalls": [],
           "imports": [
             "lib/agents-home.ts",
+            "lib/dashboard-activity.ts",
             "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
+            "lib/dashboard-reads.ts",
             "lib/orchestrator-chat.ts",
             "lib/tls-sqld.ts"
           ],
@@ -3977,7 +4122,7 @@
         },
         {
           "path": "lib/merge-gate.ts",
-          "lines": 208,
+          "lines": 213,
           "kind": "lib",
           "exports": [
             "GATE_BUDGET_MS",
@@ -3995,6 +4140,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/live-repo.ts",
             "lib/log.ts",
             "lib/triage-pr.ts",
@@ -4058,7 +4205,7 @@
         },
         {
           "path": "lib/my-tasks.ts",
-          "lines": 275,
+          "lines": 303,
           "kind": "lib",
           "exports": [
             "MINE",
@@ -4094,6 +4241,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -4167,7 +4316,7 @@
         },
         {
           "path": "lib/note-media.ts",
-          "lines": 120,
+          "lines": 131,
           "kind": "lib",
           "exports": [
             "ContentBlock",
@@ -4584,7 +4733,7 @@
         },
         {
           "path": "lib/pr-review-ledger.ts",
-          "lines": 129,
+          "lines": 135,
           "kind": "lib",
           "exports": [
             "HeadReview",
@@ -4598,6 +4747,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -6318,7 +6469,7 @@
         },
         {
           "path": "lib/tasks-agent-chat.ts",
-          "lines": 272,
+          "lines": 274,
           "kind": "lib",
           "exports": [
             "CONFIRM_OVER",
@@ -6342,6 +6493,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/my-tasks.ts",
             "lib/tasks-agent.ts",
             "lib/tasks-agent-row.ts",
@@ -6387,7 +6540,7 @@
         },
         {
           "path": "lib/tasks-agent-row.ts",
-          "lines": 114,
+          "lines": 152,
           "kind": "lib",
           "exports": [
             "RawValue",
@@ -6400,6 +6553,7 @@
             "TASK_COLUMNS",
             "toRawTask",
             "versionOf",
+            "dashboardTaskToRaw",
             "readTask",
             "readTasks",
             "StaleOutcome",
@@ -6412,6 +6566,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/my-tasks.ts",
             "lib/tls-sqld.ts"
           ],
@@ -6513,7 +6669,7 @@
         },
         {
           "path": "lib/tasks-agent.ts",
-          "lines": 546,
+          "lines": 592,
           "kind": "lib",
           "exports": [
             "AGENT_SLUG",
@@ -6562,6 +6718,9 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-tasks-agent.ts",
             "lib/my-tasks.ts",
             "lib/tasks-agent-rules.ts",
             "lib/tasks-agent-load.ts",
@@ -6673,7 +6832,7 @@
         },
         {
           "path": "lib/tls-sqld.ts",
-          "lines": 202,
+          "lines": 203,
           "kind": "lib",
           "exports": [
             "SqlArg",
@@ -6698,7 +6857,9 @@
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
-          "imports": [],
+          "imports": [
+            "lib/dashboard-client.ts"
+          ],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -6981,7 +7142,7 @@
         },
         {
           "path": "lib/triage-pr.ts",
-          "lines": 296,
+          "lines": 331,
           "kind": "lib",
           "exports": [
             "GhResult",
@@ -7012,6 +7173,9 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/merge-gate.ts",
             "lib/triage-engine.ts",
             "lib/tls-sqld.ts"
@@ -7059,7 +7223,7 @@
         },
         {
           "path": "lib/triage-sources.ts",
-          "lines": 304,
+          "lines": 307,
           "kind": "lib",
           "exports": [
             "PR_SAFETY_NET_MS",
@@ -7097,6 +7261,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/dispatch-tasks.ts",
             "lib/body-investigate.ts",
             "lib/orchestrator-chat.ts",
@@ -7287,7 +7453,7 @@
         },
         {
           "path": "lib/trip-dashboard.ts",
-          "lines": 199,
+          "lines": 269,
           "kind": "lib",
           "exports": [
             "IngestOutcome",
@@ -7822,7 +7988,7 @@
         },
         {
           "path": "lib/worker-pr-link.ts",
-          "lines": 161,
+          "lines": 178,
           "kind": "lib",
           "exports": [
             "OWNABLE",
@@ -7840,6 +8006,8 @@
           "apiCalls": [],
           "imports": [
             "lib/brain-store.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/handoff-claim.ts",
             "lib/log.ts",
             "lib/triage-pr.ts",
@@ -8435,7 +8603,7 @@
         },
         {
           "path": "routes/body.ts",
-          "lines": 149,
+          "lines": 150,
           "kind": "route-host",
           "exports": [
             "BodyRouteDeps",
@@ -8478,6 +8646,7 @@
             "lib/body-alert.ts",
             "lib/body-tokens.ts",
             "lib/body-investigate.ts",
+            "lib/body-sqlite.ts",
             "lib/log.ts",
             "lib/tls-sqld.ts",
             "wiring/body.ts",
@@ -9187,7 +9356,7 @@
         },
         {
           "path": "routes/orchestrator.ts",
-          "lines": 417,
+          "lines": 418,
           "kind": "route-host",
           "exports": [
             "OrchestratorRouteOpts",
@@ -9268,6 +9437,7 @@
             "wiring/front-door.ts",
             "lib/idempotency.ts",
             "wiring/body.ts",
+            "lib/dashboard-client.ts",
             "lib/tls-sqld.ts",
             "wiring/dispatch.ts",
             "lib/secret-store.ts",
@@ -9309,7 +9479,7 @@
         },
         {
           "path": "routes/tasks-agent.ts",
-          "lines": 100,
+          "lines": 101,
           "kind": "lib",
           "exports": [
             "TasksAgentRouteDeps",
@@ -9322,6 +9492,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
             "lib/log.ts",
             "lib/tasks-agent.ts",
             "lib/tasks-agent-chat.ts",
@@ -9576,7 +9747,7 @@
         },
         {
           "path": "wiring/auto-deploy.ts",
-          "lines": 267,
+          "lines": 273,
           "kind": "lib",
           "exports": [
             "DEPLOY_REPOS",
@@ -9604,6 +9775,8 @@
           "imports": [
             "lib/agents-home.ts",
             "lib/brain.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/live-repo.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
@@ -9646,7 +9819,7 @@
         },
         {
           "path": "wiring/body-agent.ts",
-          "lines": 172,
+          "lines": 183,
           "kind": "lib",
           "exports": [
             "BodyAgentDeps",
@@ -9671,6 +9844,10 @@
             "lib/body-investigate.ts",
             "lib/body-investigate-engine.ts",
             "lib/body-investigator.ts",
+            "lib/body-sqlite.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/dispatch-tasks.ts",
             "lib/tls-sqld.ts",
             "lib/log.ts",
@@ -9721,7 +9898,7 @@
             "lib/orchestrator-channels.ts",
             "lib/orchestrator-db.ts",
             "lib/push.ts",
-            "lib/tls-sqld.ts",
+            "lib/body-sqlite.ts",
             "state.ts",
             "wiring/body.ts"
           ],
@@ -9761,7 +9938,7 @@
             "lib/orchestrator-chat.ts",
             "lib/orchestrator-channels.ts",
             "lib/push.ts",
-            "lib/tls-sqld.ts",
+            "lib/body-sqlite.ts",
             "state.ts"
           ],
           "listeners": [],
@@ -9791,7 +9968,7 @@
         },
         {
           "path": "wiring/brain-handoff.ts",
-          "lines": 498,
+          "lines": 520,
           "kind": "lib",
           "exports": [
             "DEFAULT_LOCAL_SYNC_BUDGET_MS",
@@ -9816,6 +9993,8 @@
             "lib/brain.ts",
             "lib/brain-store.ts",
             "lib/brain-trace.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/dispatch-tasks.ts",
             "lib/handoff-claim.ts",
             "lib/log.ts",
@@ -9914,7 +10093,7 @@
         },
         {
           "path": "wiring/brain-pr-close.ts",
-          "lines": 191,
+          "lines": 222,
           "kind": "lib",
           "exports": [
             "PR_CLOSE_ACTION",
@@ -9931,6 +10110,9 @@
           "apiCalls": [],
           "imports": [
             "lib/brain.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
@@ -9945,7 +10127,7 @@
         },
         {
           "path": "wiring/brain-pr-merge.ts",
-          "lines": 313,
+          "lines": 320,
           "kind": "lib",
           "exports": [
             "PR_MERGE_ACTION",
@@ -9960,6 +10142,8 @@
           "apiCalls": [],
           "imports": [
             "lib/brain.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/log.ts",
             "lib/merge-gate.ts",
             "lib/orchestrator-chat.ts",
@@ -9977,7 +10161,7 @@
         },
         {
           "path": "wiring/brain-pr-park.ts",
-          "lines": 48,
+          "lines": 67,
           "kind": "lib",
           "exports": [
             "hardStopPark",
@@ -9990,6 +10174,9 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -9998,7 +10185,7 @@
         },
         {
           "path": "wiring/brain-pr-resolve-conflicts.ts",
-          "lines": 133,
+          "lines": 140,
           "kind": "lib",
           "exports": [
             "PR_RESOLVE_ACTION",
@@ -10012,6 +10199,8 @@
           "imports": [
             "lib/brain.ts",
             "lib/conflict-resolver.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/pr-review-ledger.ts",
@@ -10031,7 +10220,7 @@
         },
         {
           "path": "wiring/brain-pr-update-branch.ts",
-          "lines": 121,
+          "lines": 128,
           "kind": "lib",
           "exports": [
             "PR_UPDATE_ACTION",
@@ -10044,6 +10233,8 @@
           "apiCalls": [],
           "imports": [
             "lib/brain.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/pr-review-ledger.ts",
@@ -10094,7 +10285,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 511,
+          "lines": 520,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -10120,6 +10311,9 @@
             "lib/a2ui-pr-state.ts",
             "lib/brain.ts",
             "lib/brain-store.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
@@ -10134,7 +10328,7 @@
         },
         {
           "path": "wiring/brain-task-cancel.ts",
-          "lines": 137,
+          "lines": 172,
           "kind": "lib",
           "exports": [
             "TASK_CANCEL_ACTION",
@@ -10150,6 +10344,9 @@
           "apiCalls": [],
           "imports": [
             "lib/brain.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
             "lib/secret-redact.ts",
@@ -10166,7 +10363,7 @@
         },
         {
           "path": "wiring/brain-todo.ts",
-          "lines": 40,
+          "lines": 47,
           "kind": "lib",
           "exports": [
             "TodoInput",
@@ -10178,6 +10375,8 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/log.ts",
             "lib/brain-trace.ts",
             "lib/dispatch-tasks.ts",
@@ -10653,7 +10852,7 @@
         },
         {
           "path": "wiring/orchestrator.ts",
-          "lines": 256,
+          "lines": 257,
           "kind": "lib",
           "exports": [
             "orchEmit",
@@ -10699,6 +10898,7 @@
             "wiring/body.ts",
             "wiring/body-investigate.ts",
             "lib/dispatch-tasks.ts",
+            "lib/dashboard-client.ts",
             "lib/tls-sqld.ts",
             "wiring/dispatch.ts"
           ],
@@ -10820,7 +11020,7 @@
         },
         {
           "path": "wiring/repo-view.ts",
-          "lines": 204,
+          "lines": 225,
           "kind": "lib",
           "exports": [
             "RepoAgent",
@@ -10839,6 +11039,10 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
+            "lib/dashboard-reads.ts",
             "lib/dispatch-tasks.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
@@ -10895,7 +11099,7 @@
         },
         {
           "path": "wiring/resolver.ts",
-          "lines": 342,
+          "lines": 370,
           "kind": "lib",
           "exports": [
             "RESOLVER_ALLOWED",
@@ -10920,6 +11124,10 @@
           "imports": [
             "lib/agents-home.ts",
             "lib/body.ts",
+            "lib/body-sqlite.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-reads.ts",
             "lib/body-investigate.ts",
             "lib/body-investigator.ts",
             "lib/dispatch-poller.ts",
@@ -11017,7 +11225,7 @@
         },
         {
           "path": "wiring/triage-repos.ts",
-          "lines": 248,
+          "lines": 249,
           "kind": "lib",
           "exports": [
             "RepoRunnerDeps",
@@ -11042,6 +11250,7 @@
             "lib/triage-engine.ts",
             "lib/triage-repos.ts",
             "lib/triage-store.ts",
+            "lib/dashboard-client.ts",
             "lib/tls-sqld.ts",
             "wiring/triage.ts"
           ],
@@ -11051,7 +11260,7 @@
         },
         {
           "path": "wiring/triage.ts",
-          "lines": 480,
+          "lines": 496,
           "kind": "lib",
           "exports": [
             "PR_ROWS_TTL_MS",
@@ -11092,6 +11301,7 @@
             "lib/triage-pr.ts",
             "lib/triage-sources.ts",
             "lib/triage-store.ts",
+            "lib/dashboard-activity.ts",
             "lib/dashboard-client.ts",
             "lib/dashboard-reads.ts",
             "lib/my-tasks.ts",
@@ -11205,7 +11415,7 @@
         },
         {
           "path": "wiring/worker-mcp.ts",
-          "lines": 214,
+          "lines": 228,
           "kind": "lib",
           "exports": [
             "syncWorkerTaskToSqld",
@@ -11231,6 +11441,8 @@
           "apiCalls": [],
           "imports": [
             "lib/brain.ts",
+            "lib/dashboard-client.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/dispatch-tasks.ts",
             "lib/live-repo.ts",
             "lib/log.ts",
@@ -11456,19 +11668,16 @@
           "module": "lib/tls-sqld.ts",
           "callers": [
             "companion-server.ts",
+            "lib/body-sqlite.ts",
             "lib/receipt-qa-worker.ts",
             "lib/tls-sqld-test-db.test-util.ts",
             "lib/worker-db-mcp.ts",
-            "routes/body.ts",
             "routes/goals.ts",
             "routes/my-tasks.ts",
             "wiring/auto-compact.ts",
-            "wiring/body-investigate.ts",
-            "wiring/body.ts",
             "wiring/canvas.ts",
             "wiring/dispatch.ts",
             "wiring/resolver-dry-run.ts",
-            "wiring/resolver.ts",
             "wiring/tasks-agent.ts",
             "wiring/triage.ts",
             "wiring/trips.ts"
@@ -11485,6 +11694,7 @@
           "module": "lib/dashboard-client.ts",
           "callers": [
             "companion-server.ts",
+            "lib/body-sqlite.ts",
             "lib/dashboard-reads.ts",
             "lib/receipt-qa-worker.ts",
             "lib/worker-db-mcp.ts",
@@ -12486,8 +12696,11 @@
           "module": "lib/tls-sqld.ts",
           "callers": [
             "lib/a2ui-macros.ts",
+            "lib/body-sqlite.ts",
             "lib/body-tokens.ts",
             "lib/body.ts",
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/dispatch-poller.ts",
             "lib/dispatch-stage.ts",
             "lib/dispatch-tasks.ts",
@@ -12503,25 +12716,23 @@
             "lib/worker-db-mcp.ts",
             "routes/goals.ts",
             "wiring/auto-compact.ts",
+            "wiring/brain-pr-park.ts",
             "wiring/brain-task-cancel.ts"
           ]
         },
-        "GhFn": {
-          "module": "lib/triage-pr.ts",
+        "markLiveSqld": {
+          "module": "lib/dashboard-client.ts",
           "callers": [
             "lib/a2ui-macros.ts",
-            "lib/merge-gate.ts",
-            "lib/worker-pr-link.ts",
-            "routes/brain.ts",
+            "lib/tls-sqld.ts",
+            "wiring/auto-deploy.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
             "wiring/brain-pr-resolve-conflicts.ts",
             "wiring/brain-pr-update-branch.ts",
             "wiring/brain-stuck-events.ts",
-            "wiring/github-webhook.ts",
-            "wiring/repo-view.ts",
-            "wiring/resolver.ts",
-            "wiring/triage.ts"
+            "wiring/brain-task-cancel.ts",
+            "wiring/worker-mcp.ts"
           ]
         },
         "ExecFn": {
@@ -12529,6 +12740,7 @@
           "callers": [
             "lib/a2ui-macros.ts",
             "lib/body-investigate-engine.ts",
+            "lib/body-sqlite.ts",
             "lib/dispatch-poller.ts",
             "lib/dispatch-tasks.ts",
             "lib/merge-gate.ts",
@@ -12577,6 +12789,24 @@
             "wiring/repo-view.ts",
             "wiring/triage.ts",
             "wiring/worker-mcp.ts"
+          ]
+        },
+        "GhFn": {
+          "module": "lib/triage-pr.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "lib/merge-gate.ts",
+            "lib/worker-pr-link.ts",
+            "routes/brain.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/github-webhook.ts",
+            "wiring/repo-view.ts",
+            "wiring/resolver.ts",
+            "wiring/triage.ts"
           ]
         },
         "headReview": {
@@ -13981,31 +14211,10 @@
             "lib/body-investigator.ts"
           ]
         },
-        "addDays": {
-          "module": "lib/my-tasks.ts",
-          "callers": [
-            "lib/body-tokens.ts",
-            "lib/mytask-triage.ts",
-            "lib/tasks-agent-load.ts",
-            "lib/tasks-agent-rules.ts",
-            "lib/tasks-agent.ts"
-          ]
-        },
-        "usdRowSql": {
-          "module": "lib/model-prices.ts",
-          "callers": [
-            "lib/body-tokens.ts"
-          ]
-        },
-        "unpricedRowSql": {
-          "module": "lib/model-prices.ts",
-          "callers": [
-            "lib/body-tokens.ts"
-          ]
-        },
         "QueryFn": {
           "module": "lib/tls-sqld.ts",
           "callers": [
+            "lib/body-sqlite.ts",
             "lib/body-tokens.ts",
             "lib/body.ts",
             "lib/canvas.ts",
@@ -14030,15 +14239,10 @@
             "wiring/resolver.ts"
           ]
         },
-        "PRICING_AS_OF": {
-          "module": "lib/model-prices.ts",
-          "callers": [
-            "lib/body-tokens.ts"
-          ]
-        },
         "SqlArg": {
           "module": "lib/tls-sqld.ts",
           "callers": [
+            "lib/body-sqlite.ts",
             "lib/body-tokens.ts",
             "lib/dispatch-stage.ts",
             "lib/dispatch-tasks.ts",
@@ -14047,6 +14251,45 @@
             "lib/tasks-agent.ts",
             "lib/triage-sources.ts",
             "lib/worker-db-mcp.ts"
+          ]
+        },
+        "sqldExec": {
+          "module": "lib/tls-sqld.ts",
+          "callers": [
+            "lib/body-sqlite.ts",
+            "routes/my-tasks.ts",
+            "wiring/dispatch.ts",
+            "wiring/tasks-agent.ts",
+            "wiring/triage.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
+        "addDays": {
+          "module": "lib/my-tasks.ts",
+          "callers": [
+            "lib/body-tokens.ts",
+            "lib/mytask-triage.ts",
+            "lib/tasks-agent-load.ts",
+            "lib/tasks-agent-rules.ts",
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "usdRowSql": {
+          "module": "lib/model-prices.ts",
+          "callers": [
+            "lib/body-tokens.ts"
+          ]
+        },
+        "unpricedRowSql": {
+          "module": "lib/model-prices.ts",
+          "callers": [
+            "lib/body-tokens.ts"
+          ]
+        },
+        "PRICING_AS_OF": {
+          "module": "lib/model-prices.ts",
+          "callers": [
+            "lib/body-tokens.ts"
           ]
         },
         "BODY_CACHE_TTL_MS": {
@@ -14540,17 +14783,23 @@
             "wiring/orchestrator.ts"
           ]
         },
-        "readSecretValue": {
-          "module": "lib/secret-store.ts",
+        "dashboardValue": {
+          "module": "lib/dashboard-client.ts",
           "callers": [
-            "lib/dashboard-client.ts",
-            "lib/receipt-jev.ts"
+            "lib/dashboard-activity.ts",
+            "lib/trip-dashboard.ts"
           ]
         },
         "DashboardUnreachable": {
           "module": "lib/dashboard-client.ts",
           "callers": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-dispatch.ts",
             "lib/dashboard-reads.ts",
+            "lib/dashboard-tasks-agent.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/my-tasks.ts",
+            "lib/note-media.ts",
             "lib/receipt-capture.ts",
             "lib/receipt-qa-worker.ts",
             "lib/trip-dashboard.ts",
@@ -14562,6 +14811,93 @@
             "routes/notes.ts",
             "routes/taste.ts",
             "routes/trips.ts"
+          ]
+        },
+        "dashboardJson": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dashboard-activity.ts",
+            "lib/dashboard-dispatch.ts",
+            "lib/dashboard-tasks-agent.ts",
+            "lib/my-tasks.ts",
+            "lib/note-media.ts",
+            "lib/trip-dashboard.ts",
+            "routes/taste.ts"
+          ]
+        },
+        "readSecretValue": {
+          "module": "lib/secret-store.ts",
+          "callers": [
+            "lib/dashboard-client.ts",
+            "lib/receipt-jev.ts"
+          ]
+        },
+        "activityToRow": {
+          "module": "lib/dashboard-activity.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "lib/dispatch-stage.ts",
+            "lib/pr-review-ledger.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-park.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/triage.ts"
+          ]
+        },
+        "dashboardListActivity": {
+          "module": "lib/dashboard-activity.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "lib/dashboard-tasks-agent.ts",
+            "lib/dispatch-stage.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/pr-review-ledger.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/triage.ts"
+          ]
+        },
+        "dashboardListActivityByTargets": {
+          "module": "lib/dashboard-activity.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "lib/dashboard-tasks-agent.ts",
+            "lib/dispatch-stage.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-park.ts"
+          ]
+        },
+        "dashboardListNotes": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts"
+          ]
+        },
+        "dashboardListAllTasks": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "lib/dashboard-tasks-agent.ts",
+            "lib/tasks-agent-row.ts",
+            "routes/goals.ts"
+          ]
+        },
+        "dashboardGetNote": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/worker-db-mcp.ts",
+            "wiring/brain-todo.ts",
+            "wiring/repo-view.ts",
+            "wiring/resolver.ts"
+          ]
+        },
+        "dashboardListNotesFull": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "routes/goals.ts"
           ]
         },
         "getChartOfAccounts": {
@@ -14662,6 +14998,7 @@
           "module": "lib/my-tasks.ts",
           "callers": [
             "lib/dashboard-reads.ts",
+            "lib/dashboard-tasks-agent.ts",
             "lib/tasks-agent-chat.ts",
             "lib/tasks-agent-row.ts",
             "lib/tasks-agent.ts",
@@ -14680,6 +15017,7 @@
           "module": "lib/my-tasks.ts",
           "callers": [
             "lib/dashboard-reads.ts",
+            "lib/dashboard-tasks-agent.ts",
             "lib/tasks-agent-chat.ts",
             "lib/tasks-agent.ts",
             "wiring/auto-compact.ts"
@@ -14696,6 +15034,40 @@
           "callers": [
             "lib/dashboard-reads.ts",
             "lib/mytask-triage.ts"
+          ]
+        },
+        "ScopeTask": {
+          "module": "lib/tasks-agent-rules.ts",
+          "callers": [
+            "lib/dashboard-tasks-agent.ts",
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardTaskToRaw": {
+          "module": "lib/tasks-agent-row.ts",
+          "callers": [
+            "lib/dashboard-tasks-agent.ts"
+          ]
+        },
+        "rowVersion": {
+          "module": "lib/tasks-agent-row.ts",
+          "callers": [
+            "lib/dashboard-tasks-agent.ts",
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "DueChange": {
+          "module": "lib/tasks-agent-rules.ts",
+          "callers": [
+            "lib/dashboard-tasks-agent.ts",
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "DashboardTask": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/dashboard-tasks-agent.ts",
+            "lib/tasks-agent-row.ts"
           ]
         },
         "CONTROL_CHARS_RE": {
@@ -15065,16 +15437,7 @@
             "lib/worker-db-mcp.ts",
             "routes/body.ts",
             "routes/goals.ts#GET /api/goals",
-            "routes/my-tasks.ts",
-            "routes/orchestrator.ts",
-            "routes/tasks-agent.ts",
-            "wiring/brain-handoff.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/brain-todo.ts",
-            "wiring/orchestrator.ts",
-            "wiring/triage-repos.ts"
+            "routes/my-tasks.ts"
           ]
         },
         "ledger": {
@@ -15140,6 +15503,39 @@
           "callers": [
             "lib/dispatch-stage.ts",
             "lib/triage-sources.ts"
+          ]
+        },
+        "shouldUseDashboard": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/dispatch-stage.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/merge-gate.ts",
+            "lib/my-tasks.ts",
+            "lib/note-media.ts",
+            "lib/pr-review-ledger.ts",
+            "lib/tasks-agent-chat.ts",
+            "lib/tasks-agent-row.ts",
+            "lib/tasks-agent.ts",
+            "lib/triage-pr.ts",
+            "lib/triage-sources.ts",
+            "lib/trip-dashboard.ts",
+            "lib/worker-pr-link.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-handoff.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-park.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/brain-todo.ts",
+            "wiring/repo-view.ts",
+            "wiring/resolver.ts",
+            "wiring/triage.ts",
+            "wiring/worker-mcp.ts"
           ]
         },
         "TaskStatus": {
@@ -15708,10 +16104,35 @@
             "wiring/triage.ts"
           ]
         },
+        "dashboardGetDispatchTasksByPr": {
+          "module": "lib/dashboard-dispatch.ts",
+          "callers": [
+            "lib/merge-gate.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-park.ts"
+          ]
+        },
         "DialogItem": {
           "module": "lib/dialogs.ts",
           "callers": [
             "lib/model-control.ts"
+          ]
+        },
+        "dashboardPostActivity": {
+          "module": "lib/dashboard-activity.ts",
+          "callers": [
+            "lib/my-tasks.ts",
+            "lib/triage-pr.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/repo-view.ts",
+            "wiring/resolver.ts",
+            "wiring/triage.ts"
           ]
         },
         "SourceItem": {
@@ -17416,6 +17837,14 @@
             "lib/tasks-agent-chat.ts"
           ]
         },
+        "dashboardListMine": {
+          "module": "lib/dashboard-reads.ts",
+          "callers": [
+            "lib/tasks-agent-chat.ts",
+            "routes/my-tasks.ts",
+            "wiring/triage.ts"
+          ]
+        },
         "readTasks": {
           "module": "lib/tasks-agent-row.ts",
           "callers": [
@@ -17439,6 +17868,42 @@
           "module": "lib/tasks-agent-row.ts",
           "callers": [
             "lib/tasks-agent-chat.ts",
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardBuildDigest": {
+          "module": "lib/dashboard-tasks-agent.ts",
+          "callers": [
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardCreateSubtasksCas": {
+          "module": "lib/dashboard-tasks-agent.ts",
+          "callers": [
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardDueHistory": {
+          "module": "lib/dashboard-tasks-agent.ts",
+          "callers": [
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardHasOpenSubtasks": {
+          "module": "lib/dashboard-tasks-agent.ts",
+          "callers": [
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardListScope": {
+          "module": "lib/dashboard-tasks-agent.ts",
+          "callers": [
+            "lib/tasks-agent.ts"
+          ]
+        },
+        "dashboardUpdateTaskCas": {
+          "module": "lib/dashboard-tasks-agent.ts",
+          "callers": [
             "lib/tasks-agent.ts"
           ]
         },
@@ -17466,22 +17931,17 @@
             "lib/tasks-agent.ts"
           ]
         },
-        "ScopeTask": {
-          "module": "lib/tasks-agent-rules.ts",
-          "callers": [
-            "lib/tasks-agent.ts"
-          ]
-        },
         "toRawTask": {
           "module": "lib/tasks-agent-row.ts",
           "callers": [
             "lib/tasks-agent.ts"
           ]
         },
-        "DueChange": {
-          "module": "lib/tasks-agent-rules.ts",
+        "dashboardMaxActivityId": {
+          "module": "lib/dashboard-activity.ts",
           "callers": [
-            "lib/tasks-agent.ts"
+            "lib/tasks-agent.ts",
+            "wiring/triage.ts"
           ]
         },
         "Stmt": {
@@ -17496,8 +17956,8 @@
             "lib/tasks-agent.ts"
           ]
         },
-        "rowVersion": {
-          "module": "lib/tasks-agent-row.ts",
+        "dashboardUndoActivity": {
+          "module": "lib/dashboard-activity.ts",
           "callers": [
             "lib/tasks-agent.ts"
           ]
@@ -17824,10 +18284,36 @@
             "routes/orchestrator.ts"
           ]
         },
+        "dashboardGetDispatchTask": {
+          "module": "lib/dashboard-dispatch.ts",
+          "callers": [
+            "lib/triage-pr.ts",
+            "lib/worker-pr-link.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-task-cancel.ts"
+          ]
+        },
         "GatePass": {
           "module": "lib/merge-gate.ts",
           "callers": [
             "lib/triage-pr.ts"
+          ]
+        },
+        "dashboardTransitionDispatchTask": {
+          "module": "lib/dashboard-dispatch.ts",
+          "callers": [
+            "lib/triage-pr.ts",
+            "lib/worker-pr-link.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
+        "dashboardQueryPrRows": {
+          "module": "lib/dashboard-dispatch.ts",
+          "callers": [
+            "lib/triage-sources.ts"
           ]
         },
         "MergeHold": {
@@ -17970,13 +18456,6 @@
             "wiring/trips.ts"
           ]
         },
-        "dashboardJson": {
-          "module": "lib/dashboard-client.ts",
-          "callers": [
-            "lib/trip-dashboard.ts",
-            "routes/taste.ts"
-          ]
-        },
         "Trip": {
           "module": "lib/trip-model.ts",
           "callers": [
@@ -17991,12 +18470,6 @@
           ]
         },
         "encodeIdPath": {
-          "module": "lib/dashboard-client.ts",
-          "callers": [
-            "lib/trip-dashboard.ts"
-          ]
-        },
-        "dashboardValue": {
           "module": "lib/dashboard-client.ts",
           "callers": [
             "lib/trip-dashboard.ts"
@@ -18138,12 +18611,6 @@
             "routes/my-tasks.ts"
           ]
         },
-        "dashboardGetNote": {
-          "module": "lib/dashboard-reads.ts",
-          "callers": [
-            "lib/worker-db-mcp.ts"
-          ]
-        },
         "dashboardSearchNotes": {
           "module": "lib/dashboard-reads.ts",
           "callers": [
@@ -18262,6 +18729,12 @@
         },
         "verifyHandoffClaim": {
           "module": "lib/handoff-claim.ts",
+          "callers": [
+            "lib/worker-pr-link.ts"
+          ]
+        },
+        "isOwnableDispatchRow": {
+          "module": "lib/dashboard-dispatch.ts",
           "callers": [
             "lib/worker-pr-link.ts"
           ]
@@ -19148,6 +19621,15 @@
             "wiring/repo-view.ts"
           ]
         },
+        "bodyQuery": {
+          "module": "lib/body-sqlite.ts",
+          "callers": [
+            "routes/body.ts",
+            "wiring/body-investigate.ts",
+            "wiring/body.ts",
+            "wiring/resolver.ts"
+          ]
+        },
         "bodySnapshot": {
           "module": "wiring/body.ts",
           "callers": [
@@ -19825,18 +20307,6 @@
             "routes/github-webhook.ts"
           ]
         },
-        "dashboardListNotesFull": {
-          "module": "lib/dashboard-reads.ts",
-          "callers": [
-            "routes/goals.ts"
-          ]
-        },
-        "dashboardListAllTasks": {
-          "module": "lib/dashboard-reads.ts",
-          "callers": [
-            "routes/goals.ts"
-          ]
-        },
         "setSessionTitle": {
           "module": "lib/sessions.ts",
           "callers": [
@@ -20167,28 +20637,10 @@
             "routes/model.ts#POST /api/model/set"
           ]
         },
-        "sqldExec": {
-          "module": "lib/tls-sqld.ts",
-          "callers": [
-            "routes/my-tasks.ts",
-            "wiring/body-investigate.ts",
-            "wiring/dispatch.ts",
-            "wiring/tasks-agent.ts",
-            "wiring/triage.ts",
-            "wiring/worker-mcp.ts"
-          ]
-        },
         "MyTasksResponse": {
           "module": "lib/my-tasks.ts",
           "callers": [
             "routes/my-tasks.ts"
-          ]
-        },
-        "dashboardListMine": {
-          "module": "lib/dashboard-reads.ts",
-          "callers": [
-            "routes/my-tasks.ts",
-            "wiring/triage.ts"
           ]
         },
         "buildCascade": {
@@ -20411,6 +20863,20 @@
           "callers": [
             "routes/orchestrator.ts",
             "wiring/triage.ts"
+          ]
+        },
+        "isDbUnreachable": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "routes/orchestrator.ts",
+            "routes/tasks-agent.ts",
+            "wiring/brain-handoff.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/brain-todo.ts",
+            "wiring/orchestrator.ts",
+            "wiring/triage-repos.ts"
           ]
         },
         "rejectProposal": {
@@ -21007,6 +21473,12 @@
             "wiring/body-agent.ts"
           ]
         },
+        "isLiveSqld": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "wiring/body-agent.ts"
+          ]
+        },
         "investigationStore": {
           "module": "wiring/body-investigate.ts",
           "callers": [
@@ -21153,6 +21625,12 @@
           "callers": [
             "wiring/body-investigate.ts",
             "wiring/body.ts"
+          ]
+        },
+        "bodyExec": {
+          "module": "lib/body-sqlite.ts",
+          "callers": [
+            "wiring/body-investigate.ts"
           ]
         },
         "investigateEnabled": {
@@ -21316,6 +21794,12 @@
         },
         "mintHandoffClaim": {
           "module": "lib/handoff-claim.ts",
+          "callers": [
+            "wiring/brain-handoff.ts"
+          ]
+        },
+        "dashboardCreateHandoff": {
+          "module": "lib/dashboard-dispatch.ts",
           "callers": [
             "wiring/brain-handoff.ts"
           ]
@@ -21603,6 +22087,13 @@
           "module": "lib/native-tool-executor.ts",
           "callers": [
             "wiring/brain-propose.ts"
+          ]
+        },
+        "dashboardListDispatchTasks": {
+          "module": "lib/dashboard-dispatch.ts",
+          "callers": [
+            "wiring/brain-stuck-events.ts",
+            "wiring/repo-view.ts"
           ]
         },
         "buildPrGateSurface": {
@@ -22785,6 +23276,12 @@
         },
         "isSensitivePr": {
           "module": "lib/resolver.ts",
+          "callers": [
+            "wiring/resolver.ts"
+          ]
+        },
+        "dashboardListNoteTasks": {
+          "module": "lib/dashboard-reads.ts",
           "callers": [
             "wiring/resolver.ts"
           ]

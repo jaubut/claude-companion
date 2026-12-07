@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { readdirSync } from "node:fs"
 import { agentProfilesDir } from "./agents-home"
-import { dashboardBase } from "./dashboard-client"
+import { dashboardListActivity } from "./dashboard-activity"
+import { DashboardUnreachable, dashboardBase, shouldUseDashboard } from "./dashboard-client"
+import * as dashDispatch from "./dashboard-dispatch"
+import { dashboardGetNote } from "./dashboard-reads"
 import type { Task, TaskStatus } from "./orchestrator-chat"
 import type { ExecFn, QueryFn, Row, SqlArg } from "./tls-sqld"
 
@@ -204,6 +207,7 @@ export function toTaskDto(t: Task): TaskDto {
 
 /** Which optional columns exist. Throws TlsSqldUnreachable like any query. */
 export async function detectColumns(query: QueryFn): Promise<DispatchColumns> {
+  if (shouldUseDashboard(query)) return { prUrl: true, resultRef: true, origin: true, requiresHost: true }
   const rows = await query("SELECT name FROM pragma_table_info('tasks')", [])
   const names = new Set(rows.map((r) => String(r.name)))
   return {
@@ -228,6 +232,7 @@ export const POLL_LIMIT = 300
 
 /** Agent and handoff tasks touched in the last 7 days, plus every still-open one. Newest first. */
 export async function listDispatchTasks(query: QueryFn, cols: DispatchColumns): Promise<DispatchTask[]> {
+  if (shouldUseDashboard(query)) return (await dashDispatch.dashboardListDispatchTasks({ windowDays: POLL_WINDOW_DAYS, limit: POLL_LIMIT })).map(fromRow)
   const rows = await query(
     `SELECT ${selectCols(cols)} FROM tasks t LEFT JOIN notes n ON n.id = t.note_id ` +
       "WHERE (t.assignee LIKE 'agent:%' OR t.assignee = 'handoff') AND t.dispatch_status IS NOT NULL " +
@@ -241,6 +246,10 @@ export async function listDispatchTasks(query: QueryFn, cols: DispatchColumns): 
 export async function getDispatchTask(
   query: QueryFn, cols: DispatchColumns, id: string,
 ): Promise<{ task: DispatchTask; description: string } | null> {
+  if (shouldUseDashboard(query)) {
+    const r = await dashDispatch.dashboardGetDispatchTask(id)
+    return r ? { task: fromRow(r), description: r.description } : null
+  }
   const rows = await query(
     `SELECT ${selectCols(cols)}, t.description FROM tasks t LEFT JOIN notes n ON n.id = t.note_id WHERE t.id = ?`,
     [id],
@@ -252,6 +261,10 @@ export async function getDispatchTask(
 export interface ActivityItem { action: string; summary: string | null; ts: string }
 
 export async function getTaskActivity(query: QueryFn, id: string): Promise<ActivityItem[]> {
+  if (shouldUseDashboard(query)) {
+    const rows = await dashboardListActivity({ target_kind: "task", target_id: id, order: "desc", limit: 20 })
+    return rows.map((r) => ({ action: r.action, summary: r.summary || null, ts: r.ts }))
+  }
   const rows = await query(
     "SELECT action, summary, ts FROM agent_activity WHERE target_kind = 'task' AND target_id = ? ORDER BY ts DESC, id DESC LIMIT 20",
     [id],
@@ -268,6 +281,7 @@ export interface TaskResult { ref: string; title: string; excerpt: string }
  * the newest dispatch-result note whose banner names this task.
  */
 export async function getTaskResult(query: QueryFn, t: DispatchTask): Promise<TaskResult | null> {
+  if (shouldUseDashboard(query)) return dashDispatch.dashboardGetTaskResult(t, RESULT_EXCERPT_MAX)
   const rows = t.resultRef
     ? await query("SELECT ref_code, title, body FROM notes WHERE ref_code = ? LIMIT 1", [t.resultRef])
     : await query(
@@ -283,6 +297,7 @@ export interface ProjectRef { noteId: string; ref: string | null; title: string;
 
 /** Active projects/ notes with their open agent-task count, most recently touched first. */
 export async function listProjects(query: QueryFn): Promise<ProjectRef[]> {
+  if (shouldUseDashboard(query)) return (await dashDispatch.dashboardListProjects(false)).map(({ status: _s, ...p }) => p)
   const rows = await query(
     "SELECT n.id, n.ref_code, n.title, " +
       "(SELECT COUNT(*) FROM tasks t WHERE t.note_id = n.id AND t.done = 0 AND t.assignee LIKE 'agent:%') AS open_tasks " +
@@ -298,6 +313,7 @@ export type AnyProjectRef = ProjectRef & { status: string | null }
 
 /** EVERY projects/ note (any status), active first then most recently touched — the brain and the front door resolve against these. */
 export async function listAllProjects(query: QueryFn): Promise<AnyProjectRef[]> {
+  if (shouldUseDashboard(query)) return dashDispatch.dashboardListProjects(true)
   const rows = await query(
     "SELECT n.id, n.ref_code, n.title, n.status, " +
       "(SELECT COUNT(*) FROM tasks t WHERE t.note_id = n.id AND t.done = 0 AND t.assignee LIKE 'agent:%') AS open_tasks " +
@@ -310,6 +326,10 @@ export async function listAllProjects(query: QueryFn): Promise<AnyProjectRef[]> 
 }
 
 export async function getNote(query: QueryFn, id: string): Promise<{ noteId: string; title: string | null; ref: string | null } | null> {
+  if (shouldUseDashboard(query)) {
+    const n = await dashboardGetNote(id)
+    return n ? { noteId: n.id, title: n.title || null, ref: n.ref_code } : null
+  }
   const rows = await query("SELECT id, title, ref_code FROM notes WHERE id = ?", [id])
   const r = rows[0]
   return r ? { noteId: String(r.id), title: str(r.title), ref: str(r.ref_code) } : null
@@ -413,6 +433,13 @@ export function approveUrl(id: string): string {
  */
 export async function fileTask(ctx: WriteCtx, input: FileInput): Promise<{ id: string; inserted: boolean; status: "queued" | "pending" }> {
   const title = input.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX)
+  if (shouldUseDashboard(ctx.exec)) {
+    const out = await dashDispatch.dashboardCreateDispatchTask({
+      id: input.id, note_id: input.noteId, agent: input.agent, title, description: input.description,
+      origin: input.origin ?? "unknown", requires_host: input.requiresHost ?? null, status: input.origin ? "queued" : "pending",
+    })
+    return { id: input.id, inserted: out.inserted, status: out.status }
+  }
   const origin = input.origin && ctx.cols.origin ? input.origin : null
   const host = input.requiresHost && ctx.cols.requiresHost ? input.requiresHost : null
   const status = origin ? "queued" : "pending"
@@ -434,6 +461,13 @@ export async function fileTask(ctx: WriteCtx, input: FileInput): Promise<{ id: s
  */
 export async function fileHandoff(ctx: WriteCtx, input: Pick<FileInput, "id" | "noteId" | "title" | "description"> & { origin: "jeremie" | "unknown"; claim?: { repo: string; turnId: string; kid: string } }): Promise<{ id: string; inserted: boolean }> {
   const title = input.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX)
+  if (shouldUseDashboard(ctx.exec)) {
+    const out = await dashDispatch.dashboardCreateHandoff({
+      id: input.id, note_id: input.noteId, title, description: input.description, origin: input.origin, claim: input.claim,
+    })
+    if (!out.ok) throw new DashboardUnreachable(404, out.error)
+    return { id: input.id, inserted: out.inserted }
+  }
   const { affected } = await ctx.exec(
     `INSERT OR IGNORE INTO tasks (id, note_id, text, description, done, position, assignee, ${ctx.cols.origin ? "origin, " : ""}created_at, updated_at) ` +
       `VALUES (?, ?, ?, ?, 0, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE note_id = ?), 'handoff', ${ctx.cols.origin ? "?, " : ""}datetime('now'), datetime('now'))`,
@@ -489,8 +523,12 @@ async function transition(ctx: WriteCtx, id: string, tr: Transition): Promise<Wr
 const CANCELLABLE: readonly string[] = ["pending", "queued", "blocked", "failed"]
 const REQUEUEABLE: readonly string[] = ["blocked", "failed", "cancelled"]
 
+const dashTransition = (ctx: WriteCtx, id: string, body: Record<string, unknown>): Promise<WriteOutcome> =>
+  dashDispatch.dashboardTransitionTask(id, body, ctx, fromRow)
+
 /** queued | blocked | failed → cancelled (done=1). Running → `running` (its runner owns it). */
 export function cancelDispatchTask(ctx: WriteCtx, id: string): Promise<WriteOutcome> {
+  if (shouldUseDashboard(ctx.exec)) return dashTransition(ctx, id, { op: "cancel" })
   return transition(ctx, id, {
     to: "cancelled",
     allowed: (t) => !!t.status && CANCELLABLE.includes(t.status),
@@ -510,6 +548,7 @@ const REQUEUE_GUARD = "dispatch_status IN ('blocked', 'failed', 'cancelled') OR 
  * It replaces the guard: REQUEUE_GUARD has a top-level OR, an appended AND would bind to its last arm only.
  */
 export function requeueTask(ctx: WriteCtx, id: string, from?: "blocked" | "failed"): Promise<WriteOutcome> {
+  if (shouldUseDashboard(ctx.exec)) return dashTransition(ctx, id, { op: "requeue", ...(from ? { from } : {}) })
   return transition(ctx, id, {
     to: "queued", allowed: (t) => requeueAllowed(t) && (!from || t.status === from),
     guard: from ? "dispatch_status = ?" : REQUEUE_GUARD, guardArgs: from ? [from] : [],
@@ -525,6 +564,7 @@ export function unblockMarker(answer: string, nowMs: number): string {
 
 /** blocked → queued, with the answer appended to description in one guarded UPDATE. */
 export function unblockTask(ctx: WriteCtx, id: string, answer: string): Promise<WriteOutcome> {
+  if (shouldUseDashboard(ctx.exec)) return dashTransition(ctx, id, { op: "unblock", answer: answer.trim() })
   const marker = unblockMarker(answer, (ctx.now ?? Date.now)())
   return transition(ctx, id, {
     to: "queued",
@@ -543,6 +583,7 @@ export const repoMarker = (repo: string): string => `[repo:${repo}] `
 
 /** blocked on "No local repo mapped" → queued with `[repo:<name>]` prefixed (dispatch-run routes on it); never re-routes a marked task. */
 export function routeTask(ctx: WriteCtx, id: string, repo: string): Promise<WriteOutcome> {
+  if (shouldUseDashboard(ctx.exec)) return dashTransition(ctx, id, { op: "route", repo })
   return transition(ctx, id, {
     to: "queued",
     allowed: (t) => t.status === "blocked" && NO_REPO_BLOCKER.test(t.blocker ?? "") && !t.title.startsWith("[repo:"),

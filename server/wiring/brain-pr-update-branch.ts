@@ -1,4 +1,6 @@
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
 import { hasLedgerApproval } from "../lib/pr-review-ledger"
@@ -98,11 +100,16 @@ export async function updateAgentPr(p: PrUpdateInput, deps: PrUpdateDeps = realD
   if (!head) return fail(502, "update_unverified", { head: v.headRefOid, detail: said.slice(0, 200) })
   const reason = redactSecrets(p.reason).slice(0, REASON_MAX)
   try {
-    await deps.exec(
-      "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-      [BRAIN_AGENT, PR_UPDATE_ACTION, "pr", v.url, `${p.repo}#${p.pr} updated by the brain: ${reason}`.slice(0, 200),
-        JSON.stringify({ repo: p.repo, pr: p.pr, url: v.url, branch: v.headRefName, from: v.headRefOid, head, reason, source: "companion" })],
-    )
+    const summary = `${p.repo}#${p.pr} updated by the brain: ${reason}`.slice(0, 200)
+    const meta = { repo: p.repo, pr: p.pr, url: v.url, branch: v.headRefName, from: v.headRefOid, head, reason, source: "companion" }
+    if (shouldUseDashboard(deps.exec)) {
+      await dashboardPostActivity({ agent_slug: BRAIN_AGENT, action: PR_UPDATE_ACTION, target_kind: "pr", target_id: v.url, summary, meta })
+    } else {
+      await deps.exec(
+        "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+        [BRAIN_AGENT, PR_UPDATE_ACTION, "pr", v.url, summary, JSON.stringify(meta)],
+      )
+    }
   } catch (err) {
     companionLog(`[brain] pr-update-branch: activity row failed (${(err as Error)?.name ?? "error"})`)
   }
@@ -113,7 +120,7 @@ export async function updateAgentPr(p: PrUpdateInput, deps: PrUpdateDeps = realD
 
 const realDeps: PrUpdateDeps = {
   gh: realGh,
-  exec: (sql, args) => dispatchWiring.exec(sql, args),
+  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
   sleep: (ms) => Bun.sleep(ms),
   humanApproved: (pr) => hasRecentUserMergeApproval(pr),

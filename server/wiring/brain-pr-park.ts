@@ -1,4 +1,7 @@
-import type { ExecFn } from "../lib/tls-sqld"
+import { activityToRow, dashboardListActivityByTargets } from "../lib/dashboard-activity"
+import { shouldUseDashboard } from "../lib/dashboard-client"
+import { dashboardGetDispatchTasksByPr } from "../lib/dashboard-dispatch"
+import type { ExecFn, Row } from "../lib/tls-sqld"
 
 // The shepherd's client-origin / sensitive-path human-review parks are retired, except tainted or human-merge parks.
 // Every other park (conflict unresolved, fix budget spent, infra hold, no CI…) means the work is broken: refuse.
@@ -17,17 +20,33 @@ export async function parked(
   const reasons: string[] = []
   // Tasks linked by the PR url (a branch-name match is guessable) and the newest shepherd park / hold / unpark
   // rows for this PR or its linked tasks, queried in parallel so cold-start GCP tls-sqld latency doesn't double up.
-  const [{ rows }, last] = await Promise.all([
-    exec("SELECT id, origin FROM tasks WHERE dispatch_pr_url = ?", [v.url]),
-    exec(
-      "SELECT action, meta FROM agent_activity WHERE action IN ('pr:needs-human', 'pr:hold', 'pr:unpark') AND (target_id = ? OR target_id IN (SELECT CAST(id AS TEXT) FROM tasks WHERE dispatch_pr_url = ?)) ORDER BY id DESC LIMIT 20",
-      [v.url, v.url],
-    ),
-  ])
+  let rows: Row[]
+  let lastRows: Row[]
+  if (shouldUseDashboard(exec)) {
+    const tasks = await dashboardGetDispatchTasksByPr(v.url)
+    rows = tasks
+    const targets = [v.url, ...tasks.map((t) => t.id)]
+    const acts = await dashboardListActivityByTargets(targets, {
+      actions: ["pr:needs-human", "pr:hold", "pr:unpark"],
+      order: "desc",
+      limit: 20,
+    })
+    lastRows = acts.slice(0, 20).map(activityToRow)
+  } else {
+    const [taskRes, last] = await Promise.all([
+      exec("SELECT id, origin FROM tasks WHERE dispatch_pr_url = ?", [v.url]),
+      exec(
+        "SELECT action, meta FROM agent_activity WHERE action IN ('pr:needs-human', 'pr:hold', 'pr:unpark') AND (target_id = ? OR target_id IN (SELECT CAST(id AS TEXT) FROM tasks WHERE dispatch_pr_url = ?)) ORDER BY id DESC LIMIT 20",
+        [v.url, v.url],
+      ),
+    ])
+    rows = taskRes.rows
+    lastRows = last.rows
+  }
   const taskIds = rows.map((r) => String(r.id))
   // The PR read doesn't carry origin: tasks.origin is the authority, the label is advisory (forgeable, so it can only tighten).
   const clientOrigin = rows.some((r) => r.origin === "client") || v.labels.some((l) => l.name === "client-origin")
-  for (const row of last.rows) {
+  for (const row of lastRows) {
     let meta: Record<string, unknown> = {}
     try { meta = JSON.parse(String(row.meta ?? "{}")) as Record<string, unknown> } catch { /* unreadable → counts */ }
     if (meta.url !== undefined && meta.url !== v.url) continue

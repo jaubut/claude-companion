@@ -1,4 +1,7 @@
 import { existsSync } from "node:fs"
+import { dashboardPostActivity } from "./dashboard-activity"
+import { shouldUseDashboard } from "./dashboard-client"
+import { dashboardGetDispatchTask, dashboardTransitionDispatchTask } from "./dashboard-dispatch"
 import type { GatePass, MergeGateFn } from "./merge-gate"
 import type { ExecOutcome } from "./triage-engine"
 import type { ExecFn } from "./tls-sqld"
@@ -148,23 +151,45 @@ async function recordApproval(deps: MergeDeps, t: PrTarget, ready: PrReadiness, 
   const agent = await agentOf(deps.exec, t.taskId)
   if (deps.signal?.aborted) return { kind: "error", status: 409, error: "client_gone" }
   const row = approvalRow({ taskId: t.taskId, url: t.prUrl, repo, number: t.number, headSha: ready.headSha, reason, agent, via: "triage", host: deps.host })
-  await deps.exec(
-    "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-    [row.agentSlug, APPROVED_MERGE, row.targetKind, row.targetId, row.summary, row.meta],
-  )
+  if (shouldUseDashboard(deps.exec)) {
+    let metaObj: Record<string, unknown> = {}
+    try { metaObj = JSON.parse(row.meta) as Record<string, unknown> } catch { /* row.meta is serialized above */ }
+    await dashboardPostActivity({
+      agent_slug: row.agentSlug,
+      action: APPROVED_MERGE,
+      target_kind: row.targetKind,
+      target_id: row.targetId,
+      summary: row.summary,
+      meta: metaObj,
+    })
+  } else {
+    await deps.exec(
+      "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+      [row.agentSlug, APPROVED_MERGE, row.targetKind, row.targetId, row.summary, row.meta],
+    )
+  }
   return { kind: "queued", detail: { state: "approved_pending", reason, approvedHeadSha: ready.headSha } }
 }
 
 async function agentOf(exec: ExecFn, taskId: string): Promise<string> {
+  if (shouldUseDashboard(exec)) {
+    const t = await dashboardGetDispatchTask(taskId)
+    return (t?.assignee ?? "").replace(/^(agent:)+/, "") || "unknown"
+  }
   const { rows } = await exec("SELECT assignee FROM tasks WHERE id = ?", [taskId])
   return String(rows[0]?.assignee ?? "").replace(/^(agent:)+/, "") || "unknown"
 }
 
 async function ledger(deps: PrActionDeps, t: PrTarget, action: string, summary: string): Promise<void> {
-  const meta = JSON.stringify({ source: "companion", via: "triage", host: deps.host, pr_url: t.prUrl })
+  const metaObj = { source: "companion", via: "triage", host: deps.host, pr_url: t.prUrl }
+  const slug = await agentOf(deps.exec, t.taskId)
+  if (shouldUseDashboard(deps.exec)) {
+    await dashboardPostActivity({ agent_slug: slug, action, target_kind: "task", target_id: t.taskId, summary, meta: metaObj })
+    return
+  }
   await deps.exec(
     "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, 'task', ?, ?, ?)",
-    [await agentOf(deps.exec, t.taskId), action, t.taskId, summary, meta],
+    [slug, action, t.taskId, summary, JSON.stringify(metaObj)],
   )
 }
 
@@ -255,6 +280,16 @@ async function closeIt(deps: PrActionDeps, t: PrTarget): Promise<ExecOutcome> {
 export async function mergePr(deps: MergeDeps, t: PrTarget): Promise<ExecOutcome> {
   const out = await approveOrMerge(deps, t)
   if (out.kind !== "done") return out
+  if (shouldUseDashboard(deps.exec)) {
+    await dashboardTransitionDispatchTask(t.taskId, {
+      op: "merge_done",
+      pr_url: t.prUrl,
+      action: "outcome:merged",
+      summary: `PR #${t.number} merged`,
+      meta: { source: "companion", via: "triage", host: deps.host, pr_url: t.prUrl },
+    })
+    return out
+  }
   await deps.exec(
     "UPDATE tasks SET done = 1, updated_at = datetime('now') WHERE id = ? AND done = 0 AND dispatch_status IN ('completed', 'pr')",
     [t.taskId],

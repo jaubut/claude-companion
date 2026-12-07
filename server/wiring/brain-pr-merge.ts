@@ -1,4 +1,6 @@
 import { BRAIN_AGENT, BRAIN_THREAD } from "../lib/brain"
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { isDbUnreachable, markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { companionLog } from "../lib/log"
 import { type MergeGateFn, mergeGate } from "../lib/merge-gate"
 import { type Turn, appendTurn, getThread } from "../lib/orchestrator-chat"
@@ -252,7 +254,7 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   if (!/^dispatch\/[\w.-]+$/.test(v.headRefName) || !parkRes) return fail(403, "not_agent_branch", { branch: v.headRefName })
   if (!parkRes.ok) {
     const err = parkRes.err
-    companionLog(`[brain] pr-merge: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+    companionLog(`[brain] pr-merge: tls-sqld ${isDbUnreachable(err) ? (err as Error).message : (err as Error)?.name ?? "error"}`)
     return fail(503, TLS_SQLD_UNREACHABLE)
   }
   const park = parkRes.value
@@ -262,7 +264,7 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   if (!humanApproved) {
     if (!reviewRes || !reviewRes.ok || !approvalRes || !approvalRes.ok) {
       const err = reviewRes && !reviewRes.ok ? reviewRes.err : approvalRes && !approvalRes.ok ? approvalRes.err : null
-      companionLog(`[brain] pr-merge: tls-sqld ${err instanceof TlsSqldUnreachable ? err.message : (err as Error)?.name ?? "error"}`)
+      companionLog(`[brain] pr-merge: tls-sqld ${isDbUnreachable(err) ? (err as Error).message : (err as Error)?.name ?? "error"}`)
       return fail(503, TLS_SQLD_UNREACHABLE)
     }
     const review = reviewRes.value
@@ -290,11 +292,16 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
   if (after !== "MERGED") return fail(502, "merge_unverified", { state: after, detail: (run.stderr || run.stdout).trim().slice(0, 200) })
   const taskId = park.taskIds[0] ?? null
   try {
-    await fullDeps.exec(
-      "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-      [BRAIN_AGENT, PR_MERGE_ACTION, taskId ? "task" : "pr", taskId ?? v.url, `${p.repo}#${p.pr} merged by the brain: ${reason}`.slice(0, 200),
-        JSON.stringify({ repo: p.repo, pr: p.pr, url: v.url, branch: v.headRefName, head: v.headRefOid, title: v.title.slice(0, 200), reason, tasks: park.taskIds, source: "companion" })],
-    )
+    const summary = `${p.repo}#${p.pr} merged by the brain: ${reason}`.slice(0, 200)
+    const meta = { repo: p.repo, pr: p.pr, url: v.url, branch: v.headRefName, head: v.headRefOid, title: v.title.slice(0, 200), reason, tasks: park.taskIds, source: "companion" }
+    if (shouldUseDashboard(fullDeps.exec)) {
+      await dashboardPostActivity({ agent_slug: BRAIN_AGENT, action: PR_MERGE_ACTION, target_kind: taskId ? "task" : "pr", target_id: taskId ?? v.url, summary, meta })
+    } else {
+      await fullDeps.exec(
+        "INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+        [BRAIN_AGENT, PR_MERGE_ACTION, taskId ? "task" : "pr", taskId ?? v.url, summary, JSON.stringify(meta)],
+      )
+    }
   } catch (err) {
     companionLog(`[brain] pr-merge: activity row failed (${(err as Error)?.name ?? "error"})`)
   }
@@ -305,7 +312,7 @@ export async function mergeAgentPr(p: PrMergeInput, deps: Partial<PrMergeDeps> =
 
 const realDeps: PrMergeDeps = {
   gh: realGh,
-  exec: (sql, args) => dispatchWiring.exec(sql, args),
+  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
   gate: mergeGate,
   humanApproved: (pr) => hasRecentUserMergeApproval(pr),

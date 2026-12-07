@@ -3,6 +3,8 @@ import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { type AgentsEnv, configRepoCheckoutDir, envForHome, formatHomePath, resolveStatePath } from "../lib/agents-home"
 import { BRAIN_THREAD } from "../lib/brain"
+import { dashboardPostActivity } from "../lib/dashboard-activity"
+import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { type ShFn, realSh } from "../lib/live-repo"
 import { companionLog } from "../lib/log"
 import { appendTurn } from "../lib/orchestrator-chat"
@@ -75,8 +77,12 @@ async function git(deps: DeployDeps, dir: string, args: string[], timeoutMs = 60
 
 async function record(deps: DeployDeps, repo: DeployRepo, summary: string, meta: Record<string, unknown>): Promise<void> {
   try {
-    await deps.exec("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
-      ["auto-deploy", DEPLOY_ACTION, "repo", repo, summary.slice(0, 200), JSON.stringify({ repo, ...meta })])
+    if (shouldUseDashboard(deps.exec)) {
+      await dashboardPostActivity({ agent_slug: "auto-deploy", action: DEPLOY_ACTION, target_kind: "repo", target_id: repo, summary: summary.slice(0, 200), meta: { repo, ...meta } })
+    } else {
+      await deps.exec("INSERT INTO agent_activity (agent_slug, action, target_kind, target_id, summary, meta) VALUES (?, ?, ?, ?, ?, ?)",
+        ["auto-deploy", DEPLOY_ACTION, "repo", repo, summary.slice(0, 200), JSON.stringify({ repo, ...meta })])
+    }
   } catch (err) {
     companionLog(`[deploy] activity row failed (${(err as Error)?.name ?? "error"})`)
   }
@@ -244,7 +250,7 @@ export function createAutoDeploy(deps: DeployDeps) {
 function realDeps(): DeployDeps {
   return {
     sh: realSh,
-    exec: (sql, args) => dispatchWiring.exec(sql, args),
+    exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
     event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
     now: Date.now,
     home: homedir(),

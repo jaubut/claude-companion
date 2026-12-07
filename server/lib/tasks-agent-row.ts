@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto"
+import { shouldUseDashboard } from "./dashboard-client"
+import { type DashboardTask, dashboardListAllTasks } from "./dashboard-reads"
 import { normDate } from "./my-tasks"
 import type { ExecFn, Row, SqlArg } from "./tls-sqld"
 
@@ -35,6 +37,8 @@ export interface RawTask {
   position: number
   /** The raw values of ROW_COLUMNS: the ONE source of the version and of the SQL guard. */
   raw: RowRaw
+  /** Optional server-computed rowVersion (GET /api/tasks under COMPANION_DB_BACKEND=dashboard). */
+  serverVersion?: string
 }
 
 const rawValue = (v: unknown): RawValue => (typeof v === "string" || typeof v === "number" ? v : null)
@@ -66,15 +70,49 @@ export function toRawTask(r: Row): RawTask {
   }
 }
 
-export const versionOf = (t: RawTask): string => rowVersion(t.raw)
+export const versionOf = (t: RawTask): string => t.serverVersion ?? rowVersion(t.raw)
+
+const normTaskId = (id: string): string => id.replace(/-/g, "").toLowerCase()
+
+/** Map a GET /api/tasks item into RawTask, preserving the server's rowVersion. */
+export function dashboardTaskToRaw(t: DashboardTask): RawTask {
+  const raw: RowRaw = {
+    text: t.text, description: t.description ?? "", note_id: t.noteId, parent_id: t.parentId ?? "",
+    due_date: t.dueDate ?? "", done: t.done ? 1 : 0, assignee: t.assignee || null,
+  }
+  return {
+    id: t.id, noteId: t.noteId, parentId: t.parentId, text: t.text, description: t.description ?? "",
+    done: t.done, dueRaw: t.dueDate ?? "", due: normDate(t.dueDate),
+    assigneeRaw: t.assignee ?? "", assignee: t.assignee, position: t.position, raw,
+    ...(t.rowVersion ? { serverVersion: t.rowVersion } : {}),
+  }
+}
 
 export async function readTask(exec: ExecFn, id: string): Promise<RawTask | null> {
+  if (shouldUseDashboard(exec)) {
+    const tasks = await dashboardListAllTasks()
+    const needle = normTaskId(id)
+    const hit = tasks.find((t) => t.id === id || normTaskId(t.id) === needle)
+    return hit ? dashboardTaskToRaw(hit) : null
+  }
   const { rows } = await exec(`SELECT ${TASK_COLUMNS} FROM tasks WHERE id = ?`, [id])
   return rows[0] ? toRawTask(rows[0]) : null
 }
 
 export async function readTasks(exec: ExecFn, ids: string[]): Promise<Map<string, RawTask>> {
   const out = new Map<string, RawTask>()
+  if (shouldUseDashboard(exec)) {
+    if (!ids.length) return out
+    const tasks = await dashboardListAllTasks()
+    const byExact = new Map<string, DashboardTask>()
+    const byNorm = new Map<string, DashboardTask>()
+    for (const t of tasks) { byExact.set(t.id, t); byNorm.set(normTaskId(t.id), t) }
+    for (const id of ids) {
+      const hit = byExact.get(id) ?? byNorm.get(normTaskId(id))
+      if (hit) out.set(id, dashboardTaskToRaw(hit))
+    }
+    return out
+  }
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200)
     const { rows } = await exec(`SELECT ${TASK_COLUMNS} FROM tasks WHERE id IN (${chunk.map(() => "?").join(", ")})`, chunk)
