@@ -4,11 +4,11 @@ import { readSecretValue } from "./secret-store"
 // admin header `X-API-Key: <TLS_DASHBOARD_API_KEY>`, the key read per call from
 // the vault store (~/.config/tls-agent/secrets.env) — never from process.env,
 // never logged, never put in an error. Base URL: COMPANION_DASHBOARD_URL
-// (default https://jeremie.apies.dev). Redirects are refused: the key header
+// (default https://techlab.apies.dev). Redirects are refused: the key header
 // must never follow a 30x to another origin.
 
 export const DASHBOARD_KEY_NAME = "TLS_DASHBOARD_API_KEY"
-const DEFAULT_URL = "https://jeremie.apies.dev"
+const DEFAULT_URL = "https://techlab.apies.dev"
 const DEFAULT_USER_AGENT = "claude-companion/1.0"
 const DEFAULT_TIMEOUT_MS = 15_000
 // extract = image → B&W PDF (puppeteer) + a vision call: slow by design.
