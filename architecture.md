@@ -30,11 +30,11 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/keyboard-inject.ts` | 552 | lib | 4 | state: let injectQueue |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
 | `routes/brain.ts` | 544 | lib | 3 |  |
+| `wiring/brain-stuck-events.ts` | 542 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `lib/resolver.ts` | 534 | lib | 46 | state: CLOSABLE: Set, REJECTABLE: Set, HELD_WHY: Set |
 | `lib/gemini4-orchestrator-client.ts` | 531 | lib | 10 |  |
 | `lib/link-media.ts` | 526 | lib | 22 | state: inflight: Map |
 | `wiring/brain-handoff.ts` | 520 | lib | 9 | state: let retryTimer, activeFlushes: Map |
-| `wiring/brain-stuck-events.ts` | 520 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `lib/triage.ts` | 514 | lib | 47 | state: DESTRUCTIVE: Set |
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |
 | `lib/brain-stream.ts` | 501 | lib | 19 |  |
@@ -708,6 +708,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `createSurfaceTurn()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `routes/triage.ts`, `wiring/brain-stuck-events.ts` |
 | `updateSurfaceComponents()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `wiring/brain-stuck-events.ts` |
 | `outboundStore()` | `wiring/outbound.ts` | `lib/a2ui-macros.ts`, `routes/triage.ts`, `wiring/triage.ts` |
+| `headReview()` | `lib/pr-review-ledger.ts` | `lib/a2ui-macros.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-stuck-events.ts` |
 | `extractToolResult()` | `lib/tool-format.ts` | `lib/activity.ts`, `lib/agy-feed.ts`, `lib/kimi-feed.ts` |
 | `normalizeAgyCliModelFlag()` | `lib/worker-invocation.ts` | `lib/adaptive-routing.ts`, `lib/agy-feed.ts`, `lib/worker-supervisor.ts` |
 | `sanitizeThinkingLevel()` | `lib/orchestrator-telemetry.ts` | `lib/adaptive-routing.ts`, `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts` |
@@ -835,7 +836,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `A2UIMessage()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `lib/orchestrator-chat.ts` |
 | `GhCheck()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
 | `computeCiState()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
-| `headReview()` | `lib/pr-review-ledger.ts` | `lib/a2ui-macros.ts`, `wiring/brain-pr-merge.ts` |
 | `DeployResult()` | `wiring/auto-deploy.ts` | `lib/a2ui-macros.ts`, `routes/brain.ts` |
 | `findAllA2UITurns()` | `lib/orchestrator-chat.ts` | `lib/a2ui-macros.ts`, `lib/a2ui.ts` |
 | `verbFor()` | `lib/tool-format.ts` | `lib/activity.ts`, `lib/agy-feed.ts` |

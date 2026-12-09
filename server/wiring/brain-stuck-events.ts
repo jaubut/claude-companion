@@ -15,6 +15,7 @@ import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardListDispatchTasks } from "../lib/dashboard-dispatch"
 import { companionLog } from "../lib/log"
 import { appendTurn, findA2UITurn } from "../lib/orchestrator-chat"
+import { headReview } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
 import type { ExecFn } from "../lib/tls-sqld"
@@ -435,8 +436,9 @@ function readSeenKv(key = SEEN_KEY): Record<string, number> {
 
 const PR_GATE_CARD_KINDS = new Set(["stuck-parked", "loop-budget", "loop-stop"])
 const PARSED_PR_URL_RE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/
+const liveStuckEventsExec: ExecFn = markLiveSqld((sql, args) => dispatchWiring.exec(sql, args))
 
-/** Auto-emit or update an A2UI PrGateCard for green stuck/parked PRs (skipping red or tainted PRs). */
+/** Auto-emit or update an A2UI PrGateCard for green, approved stuck/parked PRs (skipping red, tainted, pending, or changes-requested PRs). */
 export async function emitStuckPrGateCard(
   m: Record<string, unknown>,
   opts: { gh?: GhFn; exec?: ExecFn; engine?: A2UIEngineDeps; log?: (line: string) => void } = {},
@@ -462,12 +464,32 @@ export async function emitStuckPrGateCard(
         .slice(0, REASON_MAX),
     )
     const deployRepo = repo === "claude-companion" || repo === "claude-config" ? repo : null
+    const exec = opts.exec ?? liveStuckEventsExec
     const hydrated = await hydratePrGateData(
       { repo: fullRepo, pr: prNum, deployRepo, reason: sanitizedReason },
       opts.gh ?? realGh,
-      opts.exec,
+      exec,
     )
     if (!hydrated.ok || hydrated.pr.state !== "open" || hydrated.pr.ciState !== "green") return
+    if (hydrated.pr.reviewState === "changes_requested") {
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review changes_requested`)
+      return
+    }
+    let review
+    try {
+      review = await headReview(exec, hydrated.pr.url, hydrated.pr.headSha)
+    } catch {
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review ledger unavailable`)
+      return
+    }
+    if (review?.verdict === "CHANGES") {
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review CHANGES on current head`)
+      return
+    }
+    if (hydrated.pr.reviewState !== "approved") {
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review pending`)
+      return
+    }
 
     const surfaceId = prSurfaceId(fullRepo, prNum)
     const find = opts.engine?.findTurn ?? findA2UITurn
@@ -502,7 +524,7 @@ export async function emitStuckPrGateCard(
 }
 
 const stuckEvents = createStuckEvents({
-  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
+  exec: liveStuckEventsExec,
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
   getCursor: () => getKv(CURSOR_KEY),
   setCursor: (id) => setKv(CURSOR_KEY, id),

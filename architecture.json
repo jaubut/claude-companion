@@ -10323,7 +10323,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 520,
+          "lines": 542,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -10354,6 +10354,7 @@
             "lib/dashboard-dispatch.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
+            "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
             "lib/tls-sqld.ts",
@@ -12852,7 +12853,8 @@
           "module": "lib/pr-review-ledger.ts",
           "callers": [
             "lib/a2ui-macros.ts",
-            "wiring/brain-pr-merge.ts"
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-stuck-events.ts"
           ]
         },
         "hasLedgerApproval": {

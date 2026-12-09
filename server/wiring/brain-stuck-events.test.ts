@@ -31,6 +31,59 @@ function harness(rows: Array<{ id: number; action?: string; agent_slug?: string;
   return { reader, events, logs, cursor: () => saved }
 }
 
+function gateCardHarness(prNum: number, execOverride?: ExecFn) {
+  const prUrl = url(prNum)
+  const db = new Database(":memory:")
+  db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, action TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')))")
+  const exec: ExecFn = execOverride ?? (async (sql, args) => ({ rows: db.query(sql).all(...(args as never[])) as never[], affected: 0 }))
+  const state = { headSha: "a".repeat(40) }
+  const gh: GhFn = async () => ({
+    code: 0,
+    stderr: "",
+    stdout: JSON.stringify({
+      state: "OPEN",
+      isDraft: false,
+      headRefName: "dispatch/review-gate",
+      headRefOid: state.headSha,
+      baseRefName: "main",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      reviewDecision: "",
+      url: prUrl,
+      title: `PR #${prNum}`,
+      author: { login: "jaubut" },
+      labels: [],
+      statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "test" }],
+      comments: [],
+      files: [],
+    }),
+  })
+  const turns: Turn[] = []
+  const broadcasts: Record<string, unknown>[] = []
+  const logs: string[] = []
+  const insert = (action: string, over: Record<string, unknown> = {}) => {
+    db.query("INSERT INTO agent_activity (agent_slug, action, meta) VALUES (?, ?, ?)").run(
+      action === "pr:flow-round" ? "weft" : "pr-shepherd",
+      action,
+      JSON.stringify({ url: prUrl, ...over }),
+    )
+  }
+  return {
+    state,
+    turns,
+    broadcasts,
+    logs,
+    flow: (verdict: "APPROVE" | "CHANGES", head = state.headSha) => insert("pr:flow-round", { repo: "jaubut/r", pr: prNum, head, round: 1, verdict, findings: [] }),
+    approve: () => insert("pr:approved-merge", { approvedHeadSha: state.headSha, approvedAt: new Date().toISOString(), by: "jeremie" }),
+    emit: () => emitStuckPrGateCard(meta(prNum, { url: prUrl }), {
+      gh,
+      exec,
+      log: (line) => { logs.push(line) },
+      engine: { emitTurn: (turn) => { turns.push(turn) }, broadcast: (frame) => { broadcasts.push(frame) } },
+    }),
+  }
+}
+
 describe("stuckLine", () => {
   test("names the PR, the kind and what the brain can do", () => {
     const l = stuckLine(meta(7))!
@@ -200,7 +253,14 @@ describe("the reader", () => {
     const emittedTurns: Turn[] = []
     const broadcasts: Record<string, unknown>[] = []
     const db = new Database(":memory:")
-    db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY, agent_slug TEXT, action TEXT, meta TEXT)")
+    db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY, agent_slug TEXT, action TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')))")
+    const approveHead = (id: number, pr: number, head: string) => {
+      const prUrl = `https://github.com/jaubut/claude-companion/pull/${pr}`
+      db.query("INSERT INTO agent_activity (id, agent_slug, action, meta) VALUES (?, 'weft', 'pr:flow-round', ?)").run(
+        id,
+        JSON.stringify({ url: prUrl, repo: "jaubut/claude-companion", pr, head, round: 1, verdict: "APPROVE", findings: [] }),
+      )
+    }
     const rows = [
       // 1. Tainted PR -> must be skipped without calling gh
       row(10, {
@@ -224,6 +284,7 @@ describe("the reader", () => {
     for (const r of rows) {
       db.query("INSERT INTO agent_activity (id, agent_slug, action, meta) VALUES (?, 'pr-shepherd', ?, ?)").run(r.id, r.action, r.meta)
     }
+    approveHead(1, 88, headSha)
     let saved: string | null = "9"
     const reader = createStuckEvents({
       exec: async (sql, args) => ({ rows: db.query(sql).all(...(args as never[])) as never[], affected: 0 }),
@@ -234,7 +295,7 @@ describe("the reader", () => {
       onStuckRow: (m) =>
         emitStuckPrGateCard(m, {
           gh,
-          exec: async () => ({ rows: [], affected: 0 }),
+          exec: async (sql, args) => ({ rows: db.query(sql).all(...(args as never[])) as never[], affected: 0 }),
           engine: {
             emitTurn: (t) => emittedTurns.push(t),
             broadcast: (f) => broadcasts.push(f),
@@ -267,6 +328,7 @@ describe("the reader", () => {
         reason: "review verdict CHANGES after 2 fix runs",
       }),
     )
+    approveHead(2, 88, headSha)
     await reader.tick()
     expect(emittedTurns).toHaveLength(1) // updated in-place, no duplicate turn
     expect(broadcasts).toHaveLength(1)
@@ -321,12 +383,83 @@ describe("the reader", () => {
         reason: "touches hooks/guard.py — human merge only",
       }),
     )
+    approveHead(3, 90, headSha)
     await reader.tick()
     const after90Turn = findA2UITurn("pr-jaubut-claude-companion-90")!
     const after90Cs = (after90Turn.card!.messages![0] as A2UICreateSurfaceMessage).createSurface
     expect(after90Cs.components.some((c) => c.id === "reason_text")).toBe(true)
     expect(after90Cs.components.find((c) => c.id === "col")?.children).toContain("reason_text")
     expect(getJsonPointer(getSurfaceDataModel(after90Turn.card!), "/pr/reason")).toBe("touches hooks/guard.py — human merge only")
+  })
+
+  describe("emitStuckPrGateCard approval gate", () => {
+    test("skips changes_requested even after an earlier flow-round APPROVE", async () => {
+      const h = gateCardHarness(710)
+      h.flow("APPROVE")
+      h.flow("CHANGES")
+      await h.emit()
+      expect(h.turns).toEqual([])
+      expect(h.logs.join("\n")).toContain("changes_requested")
+    })
+
+    test("skips pending review with no flow round and with a stale-sha APPROVE", async () => {
+      for (const [prNum, stale] of [[711, false], [712, true]] as const) {
+        const h = gateCardHarness(prNum)
+        if (stale) h.flow("APPROVE", "0".repeat(40))
+        await h.emit()
+        expect(h.turns).toEqual([])
+        expect(h.logs.join("\n")).toContain("review pending")
+      }
+    })
+
+    test("a current-head CHANGES verdict blocks even an otherwise approved card", async () => {
+      const h = gateCardHarness(713)
+      h.approve()
+      h.flow("CHANGES")
+      await h.emit()
+      expect(h.turns).toEqual([])
+      expect(h.logs.join("\n")).toContain("CHANGES on current head")
+    })
+
+    test("emits on the same head after pending becomes flow-round APPROVE", async () => {
+      const h = gateCardHarness(714)
+      await h.emit()
+      expect(h.turns).toEqual([])
+      h.flow("APPROVE")
+      await h.emit()
+      expect(h.turns).toHaveLength(1)
+      const model = getSurfaceDataModel(findA2UITurn("pr-jaubut-r-714")!.card!)
+      expect(getJsonPointer(model, "/pr/headSha")).toBe(h.state.headSha)
+      expect(getJsonPointer(model, "/pr/reviewState")).toBe("approved")
+    })
+
+    test("emits with explicit approval and no flow round when no current-head CHANGES exists", async () => {
+      const h = gateCardHarness(715)
+      h.approve()
+      await h.emit()
+      expect(h.turns).toHaveLength(1)
+    })
+
+    test("fails closed when the review ledger read throws", async () => {
+      const h = gateCardHarness(716, async () => { throw new Error("ledger unavailable") })
+      await h.emit()
+      expect(h.turns).toEqual([])
+      expect(h.logs.join("\n")).toContain("review ledger unavailable")
+    })
+
+    test("does not update an existing card to an unapproved new head", async () => {
+      const h = gateCardHarness(717)
+      const approvedHead = h.state.headSha
+      h.flow("APPROVE")
+      await h.emit()
+      expect(h.turns).toHaveLength(1)
+      h.state.headSha = "b".repeat(40)
+      await h.emit()
+      expect(h.turns).toHaveLength(1)
+      expect(h.broadcasts).toEqual([])
+      const model = getSurfaceDataModel(findA2UITurn("pr-jaubut-r-717")!.card!)
+      expect(getJsonPointer(model, "/pr/headSha")).toBe(approvedHead)
+    })
   })
 
   test("watchGreenPrs batches gh pr list per repo, throttles checks, skips tainted PRs, strips shell metacharacters, and wakes once per (prUrl, headSha)", async () => {
