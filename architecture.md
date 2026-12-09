@@ -27,13 +27,13 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/a2ui.ts` | 571 | lib | 35 | state: ALLOWED_COMPONENTS: Set, DANGEROUS_KEYS: Set |
 | `lib/a2ui-actions.ts` | 566 | lib | 1 | state: inFlightActions: Map |
 | `routes/hooks.ts` | 565 | route-host | 1 | emits: user_prompt · routes: 8 |
+| `wiring/brain-handoff.ts` | 564 | lib | 10 | state: let retryTimer, let retryDueAt, activeFlushes: Map |
 | `lib/keyboard-inject.ts` | 552 | lib | 4 | state: let injectQueue |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
 | `routes/brain.ts` | 544 | lib | 3 |  |
 | `lib/resolver.ts` | 534 | lib | 46 | state: CLOSABLE: Set, REJECTABLE: Set, HELD_WHY: Set |
 | `lib/gemini4-orchestrator-client.ts` | 531 | lib | 10 |  |
 | `lib/link-media.ts` | 526 | lib | 22 | state: inflight: Map |
-| `wiring/brain-handoff.ts` | 520 | lib | 9 | state: let retryTimer, activeFlushes: Map |
 | `wiring/brain-stuck-events.ts` | 520 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `lib/triage.ts` | 514 | lib | 47 | state: DESTRUCTIVE: Set |
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |
@@ -68,12 +68,12 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/orchestrator-chat.ts` | 375 | lib | 29 | state: appendedListeners: Set |
 | `lib/worker-stream.hot.ts` | 370 | lib | 10 | state: SUBCOMMAND_TOOLS: Set, NOISE_COMMANDS: Set |
 | `wiring/resolver.ts` | 370 | lib | 13 |  |
+| `lib/brain-store.ts` | 369 | lib | 33 |  |
 | `lib/gauge.ts` | 362 | lib | 19 |  |
 | `lib/codex-feed.ts` | 355 | lib | 1 | state: offsets: Map, lineCounts: Map, callsByThread: Map, let timer |
+| `lib/dashboard-dispatch.ts` | 352 | lib | 22 |  |
 | `lib/board-url-resolve.ts` | 351 | lib | 14 |  |
 | `lib/brain-turn-harness.ts` | 351 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
-| `lib/brain-store.ts` | 350 | lib | 31 |  |
-| `lib/dashboard-dispatch.ts` | 350 | lib | 22 |  |
 | `lib/outbound.ts` | 348 | lib | 27 |  |
 | `routes/model.ts` | 347 | route-host | 1 | state: inFlight: Set · routes: 3 |
 | `lib/approval-history.ts` | 339 | lib | 32 | state: let db, listeners: Set |
@@ -87,6 +87,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/orchestrator-brain.ts` | 308 | lib | 8 |  |
 | `lib/triage-sources.ts` | 307 | lib | 26 | state: HOLDS: Set |
 | `lib/copy-jobs.ts` | 306 | lib | 15 |  |
+| `lib/dashboard-client.ts` | 306 | lib | 47 |  |
 | `lib/my-tasks.ts` | 303 | lib | 26 |  |
 | `lib/trip-classify.ts` | 303 | lib | 30 |  |
 | `lib/orchestrator-telemetry.ts` | 297 | lib | 12 | state: VALID_GEMINI4_THINKING_LEVELS: Set, let pgClientUrl, let pgClient |
@@ -104,7 +105,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/command-menu.ts` | 272 | lib | 12 |  |
 | `lib/question-hook.ts` | 272 | lib | 7 |  |
 | `lib/resolver-engine.ts` | 270 | lib | 9 |  |
-| `lib/dashboard-client.ts` | 269 | lib | 46 |  |
 | `lib/trip-dashboard.ts` | 269 | lib | 17 |  |
 | `lib/brain-lane-isolation.ts` | 267 | lib | 6 |  |
 | `lib/canvas-mcp.ts` | 266 | lib | 4 |  |
@@ -118,7 +118,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `routes/goals.ts` | 256 | route-host | 13 | route: GET /api/goals |
 | `lib/media.ts` | 255 | lib | 10 | state: let mediaBytes, let seededFor, let active, inflight: Map |
 | `lib/orphan-question.ts` | 254 | lib | 13 | state: raised: Map |
-| `companion-server.ts` | 249 | route-host | 1 | routes: 12 |
+| `companion-server.ts` | 250 | route-host | 1 | routes: 12 |
 | `lib/body-tokens.ts` | 249 | lib | 17 |  |
 | `lib/dialog-watch.ts` | 249 | lib | 6 |  |
 | `wiring/triage-repos.ts` | 249 | lib | 5 | state: let live |
@@ -178,7 +178,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/secret-requests.ts` | 186 | lib | 12 | state: entries: Map · emits: secret_request, secret_request_resolved |
 | `lib/worker-blocked.ts` | 186 | lib | 10 | emits: orchestrator |
 | `wiring/body-agent.ts` | 183 | lib | 3 | state: let deps, starting: Set · emits: orchestrator_channel |
-| `lib/worker-pr-link.ts` | 178 | lib | 7 |  |
+| `lib/worker-pr-link.ts` | 181 | lib | 7 |  |
 | `lib/builder-jobs.ts` | 174 | lib | 11 | state: EVENTS: Set |
 | `lib/body-alert.ts` | 173 | lib | 13 |  |
 | `lib/receipt-capture.ts` | 173 | lib | 13 |  |
@@ -293,8 +293,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/worker-session.ts` | 60 | lib | 3 |  |
 | `wiring/shell-sessions.ts` | 60 | lib | 5 | state: bridges: WeakMap, attaches: Map · emits: sessions · listens: onShellSessions |
 | `lib/session-identity.ts` | 59 | lib | 6 |  |
+| `lib/tls-sqld-test-preload.test-util.ts` | 59 | lib | 0 |  |
 | `lib/handoff-claim.ts` | 57 | lib | 4 |  |
-| `lib/tls-sqld-test-preload.test-util.ts` | 57 | lib | 0 |  |
 | `routes/worker-blocked.ts` | 57 | lib | 2 |  |
 | `wiring/brain-activity.ts` | 56 | lib | 2 |  |
 | `lib/auto-compact-stats.ts` | 55 | lib | 6 |  |
@@ -517,8 +517,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `QueryFn()` | `lib/tls-sqld.ts` | `lib/body-sqlite.ts`, `lib/body-tokens.ts`, `lib/body.ts`, `lib/canvas.ts`, `lib/dispatch-poller.ts`, `lib/dispatch-stage.ts`, `lib/dispatch-tasks.ts`, `lib/my-tasks.ts`, `lib/mytask-triage.ts`, `lib/note-media.ts`, `lib/pipeline.ts`, `lib/tasks-agent-chat.ts`, `lib/tasks-agent-testdb.test-util.ts`, `lib/tasks-agent.ts`, `lib/triage-sources.ts`, `lib/trip-autofile.ts`, `lib/trip-dashboard.ts`, `lib/worker-db-mcp.ts`, `routes/body.ts`, `routes/canvas.ts`, `routes/goals.ts`, `routes/my-tasks.ts`, `wiring/resolver.ts` |
 | `checked()` | `lib/json-body.ts` | `routes/api.ts#POST /api/register-token`, `routes/api.ts#DELETE /api/register-token`, `routes/api.ts#POST /api/push/broadcast`, `routes/api.ts#DELETE /api/learned`, `routes/api.ts#POST /api/super-auto`, `routes/api.ts#POST /api/spawn-session`, `routes/api.ts#POST /api/session/interrupt`, `routes/api.ts#* /api/feed`, `routes/command.ts#POST /api/command/suggest`, `routes/command.ts#POST /api/command/list`, `routes/dialogs.ts#POST /api/dialog/key`, `routes/dialogs.ts#POST /api/dialog/pick`, `routes/hooks.ts#POST /hooks/pre-tool-use`, `routes/hooks.ts#POST /hooks/post-tool-use`, `routes/hooks.ts#POST /hooks/user-prompt-submit`, `routes/hooks.ts#POST /hooks/permission-request`, `routes/hooks.ts#POST /hooks/stop`, `routes/hooks.ts#POST /hooks/session-start`, `routes/hooks.ts#POST /hooks/session-end`, `routes/model.ts#POST /api/model/open`, `routes/model.ts#POST /api/model/set`, `routes/model.ts#POST /api/model/cancel`, `routes/orchestrator.ts#POST /api/orchestrator/send` |
 | `dispatchWiring()` | `wiring/dispatch.ts` | `lib/a2ui-macros.ts`, `routes/hooks.ts#POST /hooks/dispatch-event`, `routes/orchestrator.ts`, `wiring/auto-deploy.ts`, `wiring/body-agent.ts`, `wiring/brain-handoff.ts`, `wiring/brain-pr-close.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-stuck-events.ts`, `wiring/brain-task-cancel.ts`, `wiring/brain-todo.ts`, `wiring/brain.ts`, `wiring/front-door.ts`, `wiring/orchestrator.ts`, `wiring/proposals.ts`, `wiring/repo-view.ts`, `wiring/triage.ts`, `wiring/worker-mcp.ts` |
+| `DashboardUnreachable()` | `lib/dashboard-client.ts` | `lib/dashboard-activity.ts`, `lib/dashboard-dispatch.ts`, `lib/dashboard-reads.ts`, `lib/dashboard-tasks-agent.ts`, `lib/dispatch-tasks.ts`, `lib/my-tasks.ts`, `lib/note-media.ts`, `lib/receipt-capture.ts`, `lib/receipt-qa-worker.ts`, `lib/trip-dashboard.ts`, `lib/voice-memo.ts`, `lib/worker-db-mcp.ts`, `routes/capture.ts`, `routes/goals.ts#GET /api/goals`, `routes/my-tasks.ts`, `routes/notes.ts`, `routes/taste.ts`, `routes/trips.ts`, `wiring/brain-handoff.ts` |
 | `orchEmit()` | `wiring/orchestrator.ts` | `lib/a2ui-actions.ts`, `lib/a2ui.ts`, `routes/orchestrator.ts`, `routes/orchestrator.ts#POST /api/orchestrator/send`, `wiring/auto-deploy.ts`, `wiring/brain-pr-close.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-stuck-events.ts`, `wiring/brain-task-cancel.ts`, `wiring/brain.ts`, `wiring/front-door.ts`, `wiring/proposals.ts`, `wiring/resolver.ts`, `wiring/tasks-agent.ts`, `wiring/triage.ts`, `wiring/worker-mcp.ts` |
-| `DashboardUnreachable()` | `lib/dashboard-client.ts` | `lib/dashboard-activity.ts`, `lib/dashboard-dispatch.ts`, `lib/dashboard-reads.ts`, `lib/dashboard-tasks-agent.ts`, `lib/dispatch-tasks.ts`, `lib/my-tasks.ts`, `lib/note-media.ts`, `lib/receipt-capture.ts`, `lib/receipt-qa-worker.ts`, `lib/trip-dashboard.ts`, `lib/voice-memo.ts`, `lib/worker-db-mcp.ts`, `routes/capture.ts`, `routes/goals.ts#GET /api/goals`, `routes/my-tasks.ts`, `routes/notes.ts`, `routes/taste.ts`, `routes/trips.ts` |
 | `recordSession()` | `lib/sessions.ts` | `lib/agy-feed.ts`, `lib/desk-runner.ts`, `lib/discover.ts`, `lib/kimi-feed.ts`, `lib/rehydrate.ts`, `lib/worker-session.ts`, `routes/hooks.ts`, `routes/hooks.ts#POST /hooks/pre-tool-use`, `routes/hooks.ts#POST /hooks/post-tool-use`, `routes/hooks.ts#POST /hooks/user-prompt-submit`, `routes/hooks.ts#POST /hooks/permission-request`, `routes/hooks.ts#POST /hooks/stop`, `routes/hooks.ts#POST /hooks/session-start`, `routes/hooks.ts#POST /hooks/session-end`, `routes/model.ts#POST /api/model/set`, `wiring/brain-headless.ts`, `wiring/brain.ts` |
 | `TLS_SQLD_UNREACHABLE()` | `lib/tls-sqld.ts` | `routes/body.ts`, `routes/goals.ts#GET /api/goals`, `routes/my-tasks.ts`, `routes/orchestrator.ts`, `routes/tasks-agent.ts`, `wiring/body-agent.ts`, `wiring/brain-handoff.ts`, `wiring/brain-pr-close.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-task-cancel.ts`, `wiring/brain-todo.ts`, `wiring/orchestrator.ts`, `wiring/repo-view.ts` |
 | `sqldQuery()` | `lib/tls-sqld.ts` | `companion-server.ts`, `lib/body-sqlite.ts`, `lib/receipt-qa-worker.ts`, `lib/tls-sqld-test-db.test-util.ts`, `lib/worker-db-mcp.ts`, `routes/goals.ts`, `routes/my-tasks.ts`, `wiring/auto-compact.ts`, `wiring/canvas.ts`, `wiring/dispatch.ts`, `wiring/resolver-dry-run.ts`, `wiring/tasks-agent.ts`, `wiring/triage.ts`, `wiring/trips.ts` |

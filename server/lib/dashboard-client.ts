@@ -8,6 +8,8 @@ import { readSecretValue } from "./secret-store"
 // must never follow a 30x to another origin.
 
 export const DASHBOARD_KEY_NAME = "TLS_DASHBOARD_API_KEY"
+const DASHBOARD_JEREMIE_KEY_NAMES = ["TRIPS_API_KEY_JEREMIE", "TLS_DASHBOARD_JEREMIE_API_KEY"] as const
+const DASHBOARD_SYSTEM_KEY_NAMES = ["TLS_DASHBOARD_SYSTEM_API_KEY", "TRIPS_API_KEY_SYSTEM"] as const
 const DEFAULT_URL = "https://techlab.apies.dev"
 const DEFAULT_USER_AGENT = "claude-companion/1.0"
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -33,7 +35,24 @@ export function dashboardBase(): string {
   return raw.replace(/\/+$/, "")
 }
 
-export function dashboardKey(): string | null {
+/**
+ * Read the dashboard API key per call from the vault store (never cached in process.env, never logged).
+ * Privileged-origin writes (`origin: "jeremie"` | `"system"` | `"client"`) prefer the matching scoped key
+ * (matching tls-dashboard-v2 `API_KEYS` and ~/.agents/tools/dashboard-api.ts) and fall back to TLS_DASHBOARD_API_KEY.
+ */
+export function dashboardKey(origin?: string): string | null {
+  const o = origin?.trim().toLowerCase()
+  if (o === "jeremie") {
+    for (const name of DASHBOARD_JEREMIE_KEY_NAMES) {
+      const k = readSecretValue(name)
+      if (k) return k
+    }
+  } else if (o === "system" || o === "client") {
+    for (const name of DASHBOARD_SYSTEM_KEY_NAMES) {
+      const k = readSecretValue(name)
+      if (k) return k
+    }
+  }
   return readSecretValue(DASHBOARD_KEY_NAME)
 }
 
@@ -42,8 +61,19 @@ export function encodeIdPath(id: string): string {
   return id.split("/").map(encodeURIComponent).join("/")
 }
 
-async function send(method: string, path: string, body: unknown, timeoutMs: number): Promise<Response> {
-  const key = dashboardKey()
+export interface DashboardCallOpts {
+  timeoutMs?: number
+  /** Desired task origin for privileged write routes (`jeremie` | `system` | `client`). */
+  origin?: string
+}
+
+function resolveCallOpts(opts?: number | DashboardCallOpts): { timeoutMs: number; origin?: string } {
+  if (typeof opts === "number") return { timeoutMs: opts }
+  return { timeoutMs: opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, origin: opts?.origin }
+}
+
+async function send(method: string, path: string, body: unknown, timeoutMs: number, origin?: string): Promise<Response> {
+  const key = dashboardKey(origin)
   if (!key) throw new DashboardKeyMissing()
   const headers: Record<string, string> = {
     "X-API-Key": key,
@@ -73,8 +103,9 @@ async function send(method: string, path: string, body: unknown, timeoutMs: numb
 }
 
 /** Any JSON body (arrays included); `value` is undefined for a non-JSON body. Same error rules as dashboardJson. */
-export async function dashboardValue(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<{ status: number; value: unknown }> {
-  const res = await send(method, path, body, timeoutMs)
+export async function dashboardValue(method: string, path: string, body?: unknown, opts?: number | DashboardCallOpts): Promise<{ status: number; value: unknown }> {
+  const { timeoutMs, origin } = resolveCallOpts(opts)
+  const res = await send(method, path, body, timeoutMs, origin)
   const text = await res.text().catch(() => "")
   try {
     return { status: res.status, value: JSON.parse(text) as unknown }
@@ -84,8 +115,8 @@ export async function dashboardValue(method: string, path: string, body?: unknow
 }
 
 /** JSON call. 4xx come back as a reply (caller decides); 5xx/network throw. */
-export async function dashboardJson(method: string, path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<DashReply> {
-  const { status, value } = await dashboardValue(method, path, body, timeoutMs)
+export async function dashboardJson(method: string, path: string, body?: unknown, opts?: number | DashboardCallOpts): Promise<DashReply> {
+  const { status, value } = await dashboardValue(method, path, body, opts)
   const json = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
   return { status, json }
 }
@@ -209,9 +240,15 @@ export function searchDashboard(query: string, limit: number): Promise<DashReply
 
 export type CompanionDbBackend = "sqld" | "dashboard"
 
-/** Explicit backend switch (default "sqld"): flip COMPANION_DB_BACKEND=dashboard to route ported paths off tls-sqld. */
+/**
+ * Backend switch (default "sqld"): explicit COMPANION_DB_BACKEND wins (so COMPANION_DB_BACKEND=sqld forces
+ * rollback even when TLS_DB_BACKEND=api); otherwise falls back to TLS_DB_BACKEND so Companion stays aligned
+ * with pr-shepherd/pr-flow/dispatch-run. Accepts "dashboard", "api", or "http".
+ */
 export function companionDbBackend(env: Record<string, string | undefined> = process.env): CompanionDbBackend {
-  return (env.COMPANION_DB_BACKEND ?? "").trim().toLowerCase() === "dashboard" ? "dashboard" : "sqld"
+  const explicit = (env.COMPANION_DB_BACKEND ?? "").trim().toLowerCase()
+  const raw = explicit || (env.TLS_DB_BACKEND ?? "").trim().toLowerCase()
+  return raw === "dashboard" || raw === "api" || raw === "http" ? "dashboard" : "sqld"
 }
 
 const LIVE_SQLD_FNS = new WeakSet<Function>()

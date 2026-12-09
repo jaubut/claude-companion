@@ -163,6 +163,42 @@ describe("linkWorkerPr", () => {
     expect(await prOf(ID)).toBe(URL())
   })
 
+  test("retries when local handoff sync is still pending and links once the remote row arrives", async () => {
+    const { rememberHandoff, removeHandoff, updateHandoff } = await import("./brain-store")
+    rememberHandoff({
+      taskId: ID,
+      sourceTurnId: "turn-1",
+      requestHash: ID,
+      noteId: NOTE,
+      title: "Pending handoff",
+      prompt: "Prompt",
+      reasoning: "",
+      repo: "tls-dashboard-v2",
+      origin: "jeremie",
+      claim: CLAIM(ID),
+      synced: false,
+      at: Date.now(),
+    })
+    try {
+      let attempts = 0
+      const exec: typeof sqldExec = async (s, a) => {
+        if (s.startsWith("UPDATE")) {
+          attempts++
+          if (attempts === 2) {
+            await seed(ID)
+            updateHandoff(ID, { synced: true })
+          }
+        }
+        return sqldExec(s, a)
+      }
+      expect(await linkWorkerPr({ gh: fakeGh(() => `dispatch/${ID}`).gh, exec, sleep: noSleep }, { taskId: ID, repo: "tls-dashboard-v2", claim: CLAIM(ID), prUrl: URL() })).toBe("linked")
+      expect(attempts).toBe(2)
+      expect(await prOf(ID)).toBe(URL())
+    } finally {
+      removeHandoff(ID)
+    }
+  })
+
   test("deadline: answers timeout instead of hanging the turn; the link still lands", async () => {
     await seed(ID)
     let release!: () => void

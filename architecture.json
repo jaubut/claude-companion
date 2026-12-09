@@ -11,7 +11,7 @@
       "modules": [
         {
           "path": "companion-server.ts",
-          "lines": 249,
+          "lines": 250,
           "kind": "route-host",
           "exports": [
             "createCompanionServer"
@@ -141,6 +141,7 @@
             "wiring/brain.ts",
             "lib/brain.ts",
             "wiring/auto-deploy.ts",
+            "wiring/brain-handoff.ts",
             "wiring/worker-mcp.ts"
           ],
           "listeners": [],
@@ -1701,7 +1702,7 @@
         },
         {
           "path": "lib/brain-store.ts",
-          "lines": 350,
+          "lines": 369,
           "kind": "lib",
           "exports": [
             "OutboxState",
@@ -1731,6 +1732,8 @@
             "enqueueSyncOutbox",
             "getSyncOutboxItem",
             "listPendingSyncOutbox",
+            "nextPendingSyncRetryAt",
+            "requeueFailedSyncOutbox",
             "markSyncOutboxDone",
             "markSyncOutboxRetry",
             "markSyncOutboxFailed",
@@ -2499,7 +2502,7 @@
         },
         {
           "path": "lib/dashboard-client.ts",
-          "lines": 269,
+          "lines": 306,
           "kind": "lib",
           "exports": [
             "DASHBOARD_KEY_NAME",
@@ -2510,6 +2513,7 @@
             "dashboardBase",
             "dashboardKey",
             "encodeIdPath",
+            "DashboardCallOpts",
             "dashboardValue",
             "dashboardJson",
             "dashboardBytes",
@@ -2563,7 +2567,7 @@
         },
         {
           "path": "lib/dashboard-dispatch.ts",
-          "lines": 350,
+          "lines": 352,
           "kind": "lib",
           "exports": [
             "DashboardDispatchRow",
@@ -6852,7 +6856,7 @@
         },
         {
           "path": "lib/tls-sqld-test-preload.test-util.ts",
-          "lines": 57,
+          "lines": 59,
           "kind": "lib",
           "exports": [],
           "state": [],
@@ -8026,7 +8030,7 @@
         },
         {
           "path": "lib/worker-pr-link.ts",
-          "lines": 178,
+          "lines": 181,
           "kind": "lib",
           "exports": [
             "OWNABLE",
@@ -10006,7 +10010,7 @@
         },
         {
           "path": "wiring/brain-handoff.ts",
-          "lines": 520,
+          "lines": 564,
           "kind": "lib",
           "exports": [
             "DEFAULT_LOCAL_SYNC_BUDGET_MS",
@@ -10016,11 +10020,13 @@
             "deterministicHandoffId",
             "deterministicProposeHash",
             "flushBrainSyncOutbox",
+            "startBrainSyncOutbox",
             "addBrainHandoff",
             "proposeBrainTask"
           ],
           "state": [
             "let retryTimer",
+            "let retryDueAt",
             "activeFlushes: Map"
           ],
           "emits": [],
@@ -11752,6 +11758,12 @@
         },
         "disableAutoSelectFamily": {
           "module": "lib/apns.ts",
+          "callers": [
+            "companion-server.ts"
+          ]
+        },
+        "startBrainSyncOutbox": {
+          "module": "wiring/brain-handoff.ts",
           "callers": [
             "companion-server.ts"
           ]
@@ -14849,7 +14861,8 @@
             "routes/my-tasks.ts",
             "routes/notes.ts",
             "routes/taste.ts",
-            "routes/trips.ts"
+            "routes/trips.ts",
+            "wiring/brain-handoff.ts"
           ]
         },
         "dashboardJson": {
@@ -21797,6 +21810,12 @@
             "wiring/brain-handoff.ts"
           ]
         },
+        "nextPendingSyncRetryAt": {
+          "module": "lib/brain-store.ts",
+          "callers": [
+            "wiring/brain-handoff.ts"
+          ]
+        },
         "openDeliveries": {
           "module": "lib/brain-store.ts",
           "callers": [
@@ -21835,6 +21854,12 @@
           ]
         },
         "removeSyncOutbox": {
+          "module": "lib/brain-store.ts",
+          "callers": [
+            "wiring/brain-handoff.ts"
+          ]
+        },
+        "requeueFailedSyncOutbox": {
           "module": "lib/brain-store.ts",
           "callers": [
             "wiring/brain-handoff.ts"
