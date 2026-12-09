@@ -81,6 +81,8 @@ test("deliveryText / bootSeed / rolloverDue", () => {
   expect(bootSeed({ memoryRef: "RES-AAAA", open: turns })).toContain("Read your memory note RES-AAAA first.")
   expect(bootSeed({ memoryRef: "RES-AAAA", open: turns })).toContain("./bin/ui email --to <addr>")
   expect(bootSeed({ memoryRef: "RES-AAAA", open: turns })).toContain("./bin/ui pr --repo <owner/name> --pr <n>")
+  expect(bootSeed({ memoryRef: "RES-AAAA", open: turns })).toContain("never justifies posting `./bin/ui pr`")
+  expect(bootSeed({ memoryRef: "RES-AAAA", open: turns })).toContain("every reviewer verdict on head is `APPROVE`")
   expect(bootSeed({ memoryRef: null, open: [] })).toContain("No open turns.")
   const four = new Date(2026, 9, 28, 4, 5)
   expect(rolloverDue(four, null)).toBe(true)
