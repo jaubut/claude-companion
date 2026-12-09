@@ -15,6 +15,7 @@ import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardListDispatchTasks } from "../lib/dashboard-dispatch"
 import { companionLog } from "../lib/log"
 import { appendTurn, findA2UITurn } from "../lib/orchestrator-chat"
+import { createPrGateRetry } from "../lib/pr-gate-retry"
 import { headReview } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
@@ -169,6 +170,25 @@ export function createStuckEvents(deps: StuckEventsDeps) {
   const memGreenSeen: Record<string, number> = {}
   /** Cached `(canonUrl#headSha)` pairs already inspected while green (including routine and tainted PRs). */
   const inspectedGreenHeads = new Set<string>()
+  /** Bounded, expiring card candidates revalidated serially by the existing sweep. */
+  const gateRetries = createPrGateRetry()
+
+  async function callGateRow(m: Record<string, unknown>): Promise<void> {
+    if (!deps.onStuckRow) return
+    try {
+      await deps.onStuckRow(m)
+    } catch (err) {
+      deps.log(`[stuck-events] onStuckRow failed: ${(err as Error)?.message ?? err}`)
+    }
+  }
+
+  async function runGateRow(m: Record<string, unknown>, now: number): Promise<void> {
+    const url = typeof m.url === "string" ? m.url : ""
+    if (deps.onStuckRow && PR_GATE_CARD_KINDS.has(String(m.kind ?? "")) && PR_URL.test(url)) {
+      gateRetries.track(url, m, now, GREEN_SEEN_TTL_MS)
+    }
+    await callGateRow(m)
+  }
 
   const loadSeen = (): Record<string, number> => (deps.getSeen ? deps.getSeen() : memSeen)
   const saveSeen = (seen: Record<string, number>): void => {
@@ -396,13 +416,7 @@ export function createStuckEvents(deps: StuckEventsDeps) {
         if (line) {
           if (!isDuplicate(r.meta!, now)) {
             deps.event(line)
-            if (deps.onStuckRow) {
-              try {
-                await deps.onStuckRow(r.meta!)
-              } catch (err) {
-                deps.log(`[stuck-events] onStuckRow failed: ${(err as Error)?.message ?? err}`)
-              }
-            }
+            await runGateRow(r.meta!, now)
           }
         } else if (r.meta?.stuck_key || !r.meta) {
           if (r.meta?.kind !== "loop-round-3") deps.log(`[stuck-events] row ${r.id} skipped`)
@@ -410,6 +424,7 @@ export function createStuckEvents(deps: StuckEventsDeps) {
         deps.setCursor(r.id)
       }
       await checkGreenPrWakes(now)
+      await gateRetries.retry(now, greenPollMs, callGateRow)
     } catch (err) {
       // An unhandled rejection exits the server, so nothing here may escape.
       deps.log(`[stuck-events] tick failed: ${(err as Error)?.message ?? err}`)
@@ -471,7 +486,38 @@ export async function emitStuckPrGateCard(
       exec,
     )
     if (!hydrated.ok || hydrated.pr.state !== "open" || hydrated.pr.ciState !== "green") return
+
+    const surfaceId = prSurfaceId(fullRepo, prNum)
+    const find = opts.engine?.findTurn ?? findA2UITurn
+    const existing = find(surfaceId)
+    let existingPr: Record<string, unknown> | null = null
+    let canUpdate = false
+    let mergeDisabled = false
+    if (existing?.card?.kind === "a2ui") {
+      const model = getSurfaceDataModel(existing.card)
+      existingPr = (model.pr && typeof model.pr === "object" ? model.pr : null) as Record<string, unknown> | null
+      const existingState = existingPr?.state
+      canUpdate = existingPr?.repo === fullRepo && existingPr?.number === prNum && (!existingState || existingState === "open")
+      const createMsg = existing.card.messages?.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)
+      mergeDisabled = createMsg?.createSurface.components.some((c) => c.id === "merge_btn" && c.disabled === true) ?? false
+    }
+    const setMergeDisabled = (disabled: boolean): void => {
+      updateSurfaceComponents(
+        surfaceId,
+        [{ id: "merge_btn", component: "Button", label: disabled ? "Review required" : "Merge PR", variant: "primary", action: { name: "pr.merge", context: { repo: fullRepo, pr: prNum } }, disabled }],
+        opts.engine,
+      )
+    }
+    const revoke = (pr: typeof hydrated.pr): void => {
+      if (!canUpdate || existingPr?.headSha !== pr.headSha) return
+      if (existingPr?.reviewState === pr.reviewState && mergeDisabled) return
+      updateSurfaceData(surfaceId, "/pr", pr, opts.engine)
+      setMergeDisabled(true)
+      mergeDisabled = true
+    }
+
     if (hydrated.pr.reviewState === "changes_requested") {
+      revoke(hydrated.pr)
       log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review changes_requested`)
       return
     }
@@ -479,40 +525,38 @@ export async function emitStuckPrGateCard(
     try {
       review = await headReview(exec, hydrated.pr.url, hydrated.pr.headSha)
     } catch {
+      revoke({ ...hydrated.pr, reviewState: "pending" })
       log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review ledger unavailable`)
       return
     }
     if (review?.verdict === "CHANGES") {
+      revoke({ ...hydrated.pr, reviewState: "changes_requested" })
       log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review CHANGES on current head`)
       return
     }
     if (hydrated.pr.reviewState !== "approved") {
+      revoke(hydrated.pr)
       log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review pending`)
       return
     }
 
-    const surfaceId = prSurfaceId(fullRepo, prNum)
-    const find = opts.engine?.findTurn ?? findA2UITurn
-    const existing = find(surfaceId)
-    if (existing?.card?.kind === "a2ui") {
-      const model = getSurfaceDataModel(existing.card)
-      const existingPr = (model.pr && typeof model.pr === "object" ? model.pr : null) as Record<string, unknown> | null
-      const existingState = existingPr?.state
-      if (existingPr?.repo === fullRepo && existingPr?.number === prNum && (!existingState || existingState === "open")) {
-        const createMsg = existing.card.messages?.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)
-        const hasReasonComp = Boolean(createMsg?.createSurface.components.some((c) => c.id === "reason_text"))
-        if (!hasReasonComp && hydrated.pr.reason) {
-          updateSurfaceComponents(
-            surfaceId,
-            [
-              { id: "col", component: "Column", children: ["header_row", "meta_row", "url_text", "reason_text", "divider", "actions_row"] },
-              { id: "reason_text", component: "Text", text: { "@path": "/pr/reason" }, variant: "body" },
-            ],
-            opts.engine,
-          )
-        }
-        const updated = updateSurfaceData(surfaceId, "/pr", hydrated.pr, opts.engine)
-        if (updated.ok) return
+    if (existing?.card?.kind === "a2ui" && canUpdate) {
+      const createMsg = existing.card.messages?.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)
+      const hasReasonComp = Boolean(createMsg?.createSurface.components.some((c) => c.id === "reason_text"))
+      if (!hasReasonComp && hydrated.pr.reason) {
+        updateSurfaceComponents(
+          surfaceId,
+          [
+            { id: "col", component: "Column", children: ["header_row", "meta_row", "url_text", "reason_text", "divider", "actions_row"] },
+            { id: "reason_text", component: "Text", text: { "@path": "/pr/reason" }, variant: "body" },
+          ],
+          opts.engine,
+        )
+      }
+      const dataChanged = JSON.stringify(existingPr) !== JSON.stringify(hydrated.pr)
+      if (!dataChanged || updateSurfaceData(surfaceId, "/pr", hydrated.pr, opts.engine).ok) {
+        if (mergeDisabled) setMergeDisabled(false)
+        return
       }
     }
     const built = buildPrGateSurface(hydrated.pr, surfaceId)

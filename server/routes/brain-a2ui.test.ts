@@ -494,6 +494,68 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     expect(enqueuedTurns).toHaveLength(0)
   })
 
+  test("pr.merge revalidates reviewer approval on the card head before calling the merge gate", async () => {
+    const headSha = "aaaa5555bbbb6666"
+    const prUrl = "https://github.com/jaubut/claude-companion/pull/502"
+    let verdict = "APPROVE"
+    let mergeCalls = 0
+    const gh: GhFn = async () => ({
+      code: 0,
+      stderr: "",
+      stdout: JSON.stringify({
+        state: "OPEN",
+        isDraft: false,
+        headRefName: "dispatch/review-revalidation",
+        headRefOid: headSha,
+        baseRefName: "main",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN",
+        url: prUrl,
+        title: "feat(a2ui): review revalidation",
+        labels: [],
+        statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
+      }),
+    })
+    const exec: ExecFn = async (sql) => ({
+      rows: sql.includes("pr:approved-merge") || !verdict ? [] : [{
+        id: 1,
+        action: "pr:flow-round",
+        meta: JSON.stringify({ url: prUrl, repo: "claude-companion", pr: 502, head: headSha, round: 1, verdict, findings: [] }),
+        ts: "2026-12-09 10:00:00",
+      } as never],
+      affected: 0,
+    })
+    const { call } = makeHarness({
+      gh,
+      exec,
+      prMerge: async () => {
+        mergeCalls++
+        return { status: 200, body: { ok: true, merged: true, url: prUrl, head: headSha } }
+      },
+    })
+    const created = await call("POST", "/hooks/brain/ui", { macro: "pr", repo: "jaubut/claude-companion", pr: 502 }, { headers: AUTH })
+    expect(created.status).toBe(200)
+    verdict = "CHANGES"
+    const refreshed = await call(
+      "POST",
+      "/api/brain/a2ui/action",
+      { surfaceId: "pr-jaubut-claude-companion-502", turnId: String(created.json.turnId), action: { name: "pr.refresh" }, actionKey: "review-revalidation-refresh" },
+      { headers: bearer },
+    )
+    expect(refreshed.status).toBe(200)
+    const components = (chat.getTurn(String(created.json.turnId))!.card!.messages![0] as A2UICreateSurfaceMessage).createSurface.components
+    expect(components.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Review required", disabled: true })
+    const refused = await call(
+      "POST",
+      "/api/brain/a2ui/action",
+      { surfaceId: "pr-jaubut-claude-companion-502", turnId: String(created.json.turnId), action: { name: "pr.merge" }, actionKey: "review-revalidation-1" },
+      { headers: bearer },
+    )
+    expect(refused.status).toBe(409)
+    expect(refused.json.error).toBe("not_approved")
+    expect(mergeCalls).toBe(0)
+  })
+
   test("email.confirm enforces Cc allowlist (including empty cc: []), posts Brain user turn, and guards terminal state", async () => {
     const { call, broadcasts, enqueuedTurns } = makeHarness()
 
@@ -1375,13 +1437,22 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     expect(patchIntoPr.status).toBe(403)
     expect(patchIntoPr.json.error).toBe("pr_surface_readonly")
 
-    // 3) pr.merge when stored title/url mismatches live GitHub PR -> 409 pr_metadata_stale (checked in a single gh pr view via mergeAgentPr)
+    // 3) pr.merge when stored title/url mismatches live GitHub PR -> 409 pr_metadata_stale (after the action's live review revalidation)
     let ghViewCount = 0
     const countingGh: GhFn = async (args) => {
       if (args[0] === "pr" && args[1] === "view") ghViewCount++
       return gh(args)
     }
-    const { call: callWithCountingGh } = makeHarness({ gh: countingGh })
+    const exec: ExecFn = async (sql) => ({
+      rows: sql.includes("pr:approved-merge") ? [] : [{
+        id: 1,
+        action: "pr:flow-round",
+        meta: JSON.stringify({ url: "https://github.com/jaubut/claude-companion/pull/510", repo: "claude-companion", pr: 510, head: headSha, round: 1, verdict: "APPROVE", findings: [] }),
+        ts: "2026-12-09 10:00:00",
+      } as never],
+      affected: 0,
+    })
+    const { call: callWithCountingGh } = makeHarness({ gh: countingGh, exec })
     const prRow = chat.getTurn(turnId)!
     const tamperedPrCard = structuredClone(prRow.card!)
     const prCreate = (tamperedPrCard.messages![0] as A2UICreateSurfaceMessage).createSurface
@@ -1396,7 +1467,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     )
     expect(staleMetaMerge.status).toBe(409)
     expect(staleMetaMerge.json.error).toBe("pr_metadata_stale")
-    expect(ghViewCount).toBe(1)
+    expect(ghViewCount).toBe(2)
 
     // 4) macro: "pr" with a mismatched pr-* customSurfaceId (attempting to shadow another PR card) -> 403 pr_surface_readonly
     const shadowAnotherPr = await call(
@@ -1822,7 +1893,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       expect(comps.find((c) => c.id === "close_btn")).toMatchObject({ label: "Closed", disabled: true })
     }
 
-    // 4. PR is reopened on GitHub and pr.refresh is tapped -> re-enables merge_btn & close_btn on BOTH turns
+    // 4. PR is reopened on GitHub and pr.refresh re-enables Close on BOTH turns; Merge stays disabled without reviewer approval
     ghState = "OPEN"
     ciConclusion = "SUCCESS"
     const refreshed = await call(
@@ -1841,7 +1912,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       const t = chat.getTurn(id)!
       expect(getJsonPointer(getSurfaceDataModel(t.card!), "/pr/state")).toBe("open")
       const comps = (t.card!.messages![0] as A2UICreateSurfaceMessage).createSurface.components
-      expect(comps.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Merge PR", disabled: false })
+      expect(comps.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Review required", disabled: true })
       expect(comps.find((c) => c.id === "close_btn")).toMatchObject({ label: "Close PR", disabled: false })
     }
 

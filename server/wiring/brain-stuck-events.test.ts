@@ -6,7 +6,7 @@ import { BRAIN_THREAD, deliveryText } from "../lib/brain"
 import { appendTurn, findA2UITurn, getThread, type Turn } from "../lib/orchestrator-chat"
 import type { GhFn } from "../lib/triage-pr"
 import type { ExecFn } from "../lib/tls-sqld"
-import { createStuckEvents, emitStuckPrGateCard, greenPrWakeLine, needsPrMergeCard, sanitizePrWakeReason, stuckLine } from "./brain-stuck-events"
+import { GREEN_POLL_MS, createStuckEvents, emitStuckPrGateCard, greenPrWakeLine, needsPrMergeCard, sanitizePrWakeReason, stuckLine } from "./brain-stuck-events"
 
 const url = (n: number) => `https://github.com/jaubut/r/pull/${n}`
 const meta = (n: number, over: Record<string, unknown> = {}) => ({ url: url(n), repo: "r", pr: n, kind: "stuck-parked", stuck_key: `park:${n}`, reason: "parked 5 h: merge conflict", ...over })
@@ -73,9 +73,11 @@ function gateCardHarness(prNum: number, execOverride?: ExecFn) {
     turns,
     broadcasts,
     logs,
+    exec,
     flow: (verdict: "APPROVE" | "CHANGES", head = state.headSha) => insert("pr:flow-round", { repo: "jaubut/r", pr: prNum, head, round: 1, verdict, findings: [] }),
     approve: () => insert("pr:approved-merge", { approvedHeadSha: state.headSha, approvedAt: new Date().toISOString(), by: "jeremie" }),
-    emit: () => emitStuckPrGateCard(meta(prNum, { url: prUrl }), {
+    stuck: () => insert("pr:brain-event", { repo: "r", pr: prNum, kind: "stuck-parked", stuck_key: `park:${prNum}`, reason: "human merge" }),
+    emit: (m: Record<string, unknown> = meta(prNum, { url: prUrl })) => emitStuckPrGateCard(m, {
       gh,
       exec,
       log: (line) => { logs.push(line) },
@@ -431,6 +433,58 @@ describe("the reader", () => {
       const model = getSurfaceDataModel(findA2UITurn("pr-jaubut-r-714")!.card!)
       expect(getJsonPointer(model, "/pr/headSha")).toBe(h.state.headSha)
       expect(getJsonPointer(model, "/pr/reviewState")).toBe("approved")
+    })
+
+    test("revokes an existing card when a later same-head CHANGES arrives during the production sweep", async () => {
+      const h = gateCardHarness(718)
+      h.flow("APPROVE")
+      h.stuck()
+      let cursor: string | null = "0"
+      let now = 1_000_000
+      const reader = createStuckEvents({
+        exec: h.exec,
+        event: () => {},
+        getCursor: () => cursor,
+        setCursor: (id) => { cursor = id },
+        now: () => now,
+        log: (line) => { h.logs.push(line) },
+        onStuckRow: h.emit,
+      })
+      await reader.tick()
+      expect(h.turns).toHaveLength(1)
+      h.flow("CHANGES")
+      now += GREEN_POLL_MS
+      await reader.tick()
+      const turn = findA2UITurn("pr-jaubut-r-718")!
+      const model = getSurfaceDataModel(turn.card!)
+      expect(getJsonPointer(model, "/pr/reviewState")).toBe("changes_requested")
+      const create = turn.card!.messages!.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)!
+      expect(create.createSurface.components.find((c) => c.id === "merge_btn")).toMatchObject({ disabled: true, label: "Review required" })
+      expect(h.turns).toHaveLength(1)
+    })
+
+    test("a pending stuck row emits through the production sweep after approval on the same head", async () => {
+      const h = gateCardHarness(719)
+      h.stuck()
+      let cursor: string | null = "0"
+      let now = 1_000_000
+      const reader = createStuckEvents({
+        exec: h.exec,
+        event: () => {},
+        getCursor: () => cursor,
+        setCursor: (id) => { cursor = id },
+        now: () => now,
+        log: (line) => { h.logs.push(line) },
+        onStuckRow: h.emit,
+      })
+      await reader.tick()
+      expect(cursor).toBe("1")
+      expect(h.turns).toEqual([])
+      h.flow("APPROVE")
+      now += GREEN_POLL_MS
+      await reader.tick()
+      expect(h.turns).toHaveLength(1)
+      expect(getJsonPointer(getSurfaceDataModel(findA2UITurn("pr-jaubut-r-719")!.card!), "/pr/headSha")).toBe(h.state.headSha)
     })
 
     test("emits with explicit approval and no flow round when no current-head CHANGES exists", async () => {

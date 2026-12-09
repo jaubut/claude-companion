@@ -3,6 +3,7 @@ import {
   type A2UIEngineDeps,
   getSurfaceDataModel,
   resolveA2UIContext,
+  updateSurfaceComponents,
   updateSurfaceData,
   validateA2UIActionRequest,
 } from "./a2ui"
@@ -19,12 +20,16 @@ import {
 } from "./a2ui-macros"
 import { isReservedAction } from "./a2ui-pr-state"
 import { BRAIN_THREAD } from "./brain"
+import { markLiveSqld } from "./dashboard-client"
 import { type Turn, appendTurn, findA2UITurn, getTurn, setTurnCard } from "./orchestrator-chat"
+import { headReview } from "./pr-review-ledger"
+import type { ExecFn } from "./tls-sqld"
 import { type OutboundPayload, type OutboundRecord, payloadHash, policyRefusal, sendable } from "./outbound"
 import { realGh } from "./triage-pr"
 import { autoDeploy, isDeployRepo } from "../wiring/auto-deploy"
 import { closeDeadPr } from "../wiring/brain-pr-close"
 import { mergeAgentPr } from "../wiring/brain-pr-merge"
+import { dispatchWiring } from "../wiring/dispatch"
 import { orchEmit } from "../wiring/orchestrator"
 import { gmailSender } from "../wiring/outbound"
 
@@ -38,6 +43,7 @@ const fail = (status: number, error: string, extra: Record<string, unknown> = {}
 })
 
 const inFlightActions = new Map<string, Promise<MacroOutcome>>()
+const liveActionExec: ExecFn = markLiveSqld((sql, args) => dispatchWiring.exec(sql, args))
 
 /**
  * What the card displays (with the record's current Cc, a subset of the card's Cc options) hashes to
@@ -104,6 +110,13 @@ async function runActionForTurn(
     const patched = updateSurfaceData(req.surfaceId, "/pr", nextPr, scopedEngine)
     if (!patched.ok) return fail(patched.status, patched.error)
     syncPrGateButtons(req.surfaceId, nextPr.state, deployRepo, scopedEngine)
+    if (nextPr.state === "open" && nextPr.reviewState !== "approved") {
+      updateSurfaceComponents(
+        req.surfaceId,
+        [{ id: "merge_btn", component: "Button", label: "Review required", variant: "primary", action: { name: "pr.merge", context: { repo, pr: prNum } }, disabled: true }],
+        scopedEngine,
+      )
+    }
     const outBody: Record<string, unknown> = {
       ok: true,
       surfaceId: req.surfaceId,
@@ -145,6 +158,26 @@ async function runActionForTurn(
 
     const expectedTitle = typeof prModel.title === "string" ? prModel.title : null
     const expectedUrl = typeof prModel.url === "string" ? prModel.url : null
+    const exec = deps.exec ?? liveActionExec
+    const live = await hydratePrGateData({ repo, pr: prNum, deployRepo }, deps.gh ?? realGh, exec)
+    if (!live.ok) return { status: live.status, body: live.body }
+    if (live.pr.state === "open") {
+      if (live.pr.headSha !== expectedSha) {
+        return fail(409, "head_moved", { expected: expectedSha, actual: live.pr.headSha })
+      }
+      let review
+      try {
+        review = await headReview(exec, live.pr.url, live.pr.headSha)
+      } catch {
+        return fail(503, "tls_sqld_unreachable")
+      }
+      if (review?.verdict !== "APPROVE") {
+        const reasons = review?.verdict === "CHANGES"
+          ? [`ledger review CHANGES on this head (${review.action})`]
+          : ["no ledger APPROVE on this head (pr:review / pr:flow-round)"]
+        return fail(409, "not_approved", { reasons, head: live.pr.headSha })
+      }
+    }
     const mergeFn = deps.prMerge ?? mergeAgentPr
     const mergeOut = await mergeFn(
       {
