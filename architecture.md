@@ -37,8 +37,8 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/brain-stuck-events.ts` | 520 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `lib/triage.ts` | 514 | lib | 47 | state: DESTRUCTIVE: Set |
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |
+| `wiring/triage.ts` | 502 | lib | 11 | state: let liveResolver, let live, prCacheDrop: WeakMap |
 | `lib/brain-stream.ts` | 501 | lib | 19 |  |
-| `wiring/triage.ts` | 501 | lib | 11 | state: let liveResolver, let live, prCacheDrop: WeakMap |
 | `lib/canvas.ts` | 485 | lib | 31 | state: BLOCKING: Set |
 | `lib/auto-judge.ts` | 480 | lib | 15 | state: ALWAYS_SAFE_TOOLS: Set |
 | `lib/voice-memo.ts` | 477 | lib | 27 | state: let tdb |
@@ -197,12 +197,12 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/board-mcp.ts` | 152 | lib | 4 |  |
 | `lib/tasks-agent-row.ts` | 152 | lib | 16 |  |
 | `lib/artifacts.ts` | 151 | lib | 5 | state: BARE_STOP: Set |
+| `lib/mytask-triage.ts` | 150 | lib | 11 |  |
 | `lib/resolver-prompt.ts` | 150 | lib | 7 |  |
 | `routes/body.ts` | 150 | route-host | 3 | routes: 5 |
 | `routes/records.ts` | 150 | lib | 5 |  |
 | `wiring/brain-propose.ts` | 150 | lib | 4 |  |
 | `lib/jev-router.ts` | 149 | lib | 17 |  |
-| `lib/mytask-triage.ts` | 148 | lib | 11 |  |
 | `lib/brain-preempt.ts` | 147 | lib | 4 | state: READ_ONLY_TOOLS: Set, MUTATING_FILE_TOOLS: Set |
 | `lib/board-render.ts` | 146 | lib | 2 |  |
 | `lib/body-agent.ts` | 145 | lib | 14 |  |
@@ -339,12 +339,12 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/worker-blocked.ts` | 25 | lib | 2 |  |
 | `lib/session-removal-log.ts` | 24 | lib | 2 | state: let removedSinceDrain |
 | `wiring/copy-jobs.ts` | 20 | lib | 1 | emits: copy_jobs |
+| `lib/map-limit.ts` | 19 | lib | 1 |  |
 | `wiring/builder-jobs.ts` | 16 | lib | 1 | emits: builder_jobs |
 | `lib/session-resolve.ts` | 15 | lib | 1 |  |
 | `lib/db-path.ts` | 14 | lib | 1 |  |
 | `routes/design-state.ts` | 14 | lib | 1 | state: RETIRED: Set |
 | `lib/board-stroke.test-util.ts` | 13 | lib | 1 |  |
-| `lib/map-limit.ts` | 13 | lib | 1 |  |
 | `lib/dispatch-live.ts` | 10 | lib | 1 |  |
 
 ## External packages
