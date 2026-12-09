@@ -74,6 +74,45 @@ describe("phrasing + policy", () => {
   })
 })
 
+describe("backoff invalidation", () => {
+  const make = (list: () => Promise<TaskRow[]>) => createMyTaskTriage({
+    query: async () => [], exec: async () => ({ rows: [], affected: 0 }), list, now: () => NOW,
+  })
+
+  test("invalidate during active backoff lets the immediate refresh rebuild cards", async () => {
+    let down = true
+    let reads = 0
+    const tri = make(async () => {
+      reads++
+      if (down) throw new Error("notes down")
+      return [row("a", "2026-10-01")]
+    })
+    expect(await tri.collect()).toEqual([])
+    down = false
+    expect(await tri.collect()).toEqual([])
+    expect(reads).toBe(1)
+    tri.invalidate()
+    expect((await tri.collect()).map((i) => i.refId)).toEqual(["a"])
+    expect(reads).toBe(2)
+  })
+
+  test("a successful current read resets backoff for the next collect", async () => {
+    let down = true
+    let reads = 0
+    const tri = make(async () => {
+      reads++
+      if (down) throw new Error("notes down")
+      return [row("a", "2026-10-01")]
+    })
+    expect(await tri.collect()).toEqual([])
+    down = false
+    const src = overdueItems([row("a", "2026-10-01")], TODAY, NOW)[0]!
+    expect(await tri.current(src)).toMatchObject({ refId: "a" })
+    expect((await tri.collect()).map((i) => i.refId)).toEqual(["a"])
+    expect(reads).toBe(3)
+  })
+})
+
 describe("execute", () => {
   function db(tasks: { id: string; due_date: string; done: number }[]) {
     const writes: string[] = []

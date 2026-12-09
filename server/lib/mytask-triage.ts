@@ -80,7 +80,7 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
   let cache: { at: number; items: SourceItem[] } | null = null
   let generation = 0
   const backoff = new PollBackoff()
-  const drop = () => { cache = null; generation++ }
+  const drop = () => { cache = null; generation++; backoff.succeeded() }
 
   async function build(): Promise<SourceItem[]> {
     const t = now()
@@ -108,7 +108,9 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
   /** Fresh re-read of one card: null once nothing in it is overdue any more. Throws TlsSqldUnreachable. */
   async function current(src: SourceItem): Promise<SourceItem | null> {
     if (src.ref.source !== "mytask") return null
-    return (await build()).find((i) => i.refId === src.refId) ?? null
+    const items = await build()
+    backoff.succeeded()
+    return items.find((i) => i.refId === src.refId) ?? null
   }
 
   async function execute(src: SourceItem, option: TriageOption): Promise<ExecOutcome> {

@@ -57,7 +57,15 @@ const exec: ExecFn = async (sql: string, args: SqlArg[]) => {
   const res = db.query(sql).run(...args)
   return { rows: [], affected: res.changes }
 }
-const query: QueryFn = async (sql, args) => (await exec(sql, args)).rows
+let prRowsDown = false
+let prRowReads = 0
+const query: QueryFn = async (sql, args) => {
+  if (sql.includes("FROM tasks t LEFT JOIN notes n")) {
+    prRowReads++
+    if (prRowsDown) throw new Error("notes down")
+  }
+  return (await exec(sql, args)).rows
+}
 
 let seq = 0
 const hex = () => (++seq).toString(16).padStart(32, "e")
@@ -72,6 +80,7 @@ function turTask(status: string, blocker: string | null, over: Record<string, un
 // ── fakes ────────────────────────────────────────────────────────────────────
 
 const ghCalls: string[][] = []
+let clock = Date.now()
 const gh: GhFn = async (args) => {
   ghCalls.push(args)
   if (args[1] === "view" && String(args[4]).startsWith("mergeable")) return { code: 0, stdout: "{}", stderr: "" }
@@ -98,6 +107,7 @@ function makeHarness() {
     body: { get: async () => ({ components: [] }) } as never,
     mytasks: null,
     broadcast: (f) => frames.push(f),
+    now: () => clock,
   })
   const runner = repoWiring.createRepoRunner({ engine, store: triageStoreLib.createTriageStore(sqlite), ...triageWiring.repoSeams({ dispatch: w }) })
   return { w, engine, runner, handler: triageRoute.createTriageHandler(() => engine, () => runner) }
@@ -145,6 +155,9 @@ beforeEach(() => {
   sqlite.query("UPDATE orchestrator_tasks SET status = 'rejected' WHERE thread_id = ? AND status = 'proposed'").run(channelId)
   ghCalls.length = 0
   frames.length = 0
+  prRowsDown = false
+  prRowReads = 0
+  clock = Date.now()
   harness = makeHarness()
 })
 
@@ -217,6 +230,24 @@ describe("repo cards: Yes / No (needs-you-repo-yes-no, 2026-10-15)", () => {
     if (process.env.UPDATE_FIXTURES === "1") writeFileSync(fixturePath, `${JSON.stringify(frame, null, 2)}\n`)
     const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as Record<string, unknown>
     expect(shapeOf(fixture)).toEqual(shapeOf(frame))
+  })
+
+  test("unpark invalidation during PR read backoff refreshes the remaining open cards immediately", async () => {
+    await scene()
+    const src = harness.engine.source("pr:jaubut/yes-dash#21")!
+    const readsBeforeFailure = prRowReads
+    prRowsDown = true
+    clock += 61_000
+    await harness.engine.refresh()
+    expect(harness.engine.source("pr:jaubut/yes-dash#22")).not.toBeNull()
+    expect(prRowReads).toBe(readsBeforeFailure + 1)
+
+    prRowsDown = false
+    expect(await triageWiring.repoSeams({ dispatch: harness.w }).unparkPr(src)).toBe("done")
+    await harness.engine.refresh()
+    expect(harness.engine.items().map((i) => i.id)).toContain("pr:jaubut/yes-dash#22")
+    expect(harness.engine.items().map((i) => i.id)).not.toContain("pr:jaubut/yes-dash#21")
+    expect(prRowReads).toBe(readsBeforeFailure + 2)
   })
 
   test("Yes with a tampered member version: that id is skipped as changed; the proposal it named is untouched", async () => {

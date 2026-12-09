@@ -4058,7 +4058,7 @@
         },
         {
           "path": "lib/map-limit.ts",
-          "lines": 13,
+          "lines": 19,
           "kind": "lib",
           "exports": [
             "mapLimit"
@@ -4271,7 +4271,7 @@
         },
         {
           "path": "lib/mytask-triage.ts",
-          "lines": 148,
+          "lines": 150,
           "kind": "lib",
           "exports": [
             "BATCH_MIN",
@@ -11298,7 +11298,7 @@
         },
         {
           "path": "wiring/triage.ts",
-          "lines": 501,
+          "lines": 502,
           "kind": "lib",
           "exports": [
             "PR_ROWS_TTL_MS",
