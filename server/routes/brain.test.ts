@@ -940,6 +940,94 @@ describe("POST /hooks/brain/dispatch & atomic <20ms local handoff + async tls-sq
       assignee: "handoff",
     })
   })
+
+  test("logs clear redacted failure when background handoff sync fails past syncBudgetMs, retries across backoff, and recovers on explicit replay after failed state", async () => {
+    const { addBrainHandoff, flushBrainSyncOutbox } = await import("../wiring/brain-handoff")
+    const { getSyncOutboxItem, markSyncOutboxFailed, nextPendingSyncRetryAt } = await import("../lib/brain-store")
+    const { detectColumns } = await import("../lib/dispatch-tasks")
+    const { DashboardUnreachable } = await import("../lib/dashboard-client")
+    const cols = await detectColumns(query)
+
+    const logs: string[] = []
+    const origWrite = process.stderr.write.bind(process.stderr)
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      logs.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"))
+      return true
+    }) as typeof process.stderr.write
+    try {
+      let failCount = 2
+      const slowFlakyExec: ExecFn = async (sql, args) => {
+        if (/INSERT\s+OR\s+IGNORE\s+INTO\s+tasks/i.test(sql) && failCount > 0) {
+          failCount--
+          await Bun.sleep(25) // Exceeds 5ms syncBudgetMs so addBrainHandoff already returned sync: "pending"
+          throw new DashboardUnreachable(403, "post dispatch/handoffs http 403: origin_forbidden")
+        }
+        return exec(sql, args)
+      }
+      const slowFlakyQuery: QueryFn = async (sql, args) => (await slowFlakyExec(sql, args)).rows
+      const slowFlakyDispatch = { query: slowFlakyQuery, exec: slowFlakyExec, columns: async () => cols } as unknown as DispatchWiring
+
+      const t = voiceTurn()
+      sqlite.query("INSERT OR REPLACE INTO brain_outbox (turn_id, state, created_at, updated_at) VALUES (?, 'typed', 0, 0)").run(t.id)
+
+      const taskId = "asyncfail00000000000000000000001"
+      const out = await addBrainHandoff({
+        title: "Slow failing handoff",
+        prompt: "Verify async failure visibility & backoff retry",
+        noteId: "projects/dash",
+        reasoning: "regression test",
+        sourceTurnId: t.id,
+        repo: "claude-companion",
+        taskId,
+        syncBudgetMs: 5,
+      }, slowFlakyDispatch)
+
+      expect(out.status).toBe(200)
+      expect(out.body).toMatchObject({ ok: true, taskId, origin: "jeremie", sync: "pending" })
+
+      // Wait for the background sync attempt (> 25ms) to settle and fail
+      await Bun.sleep(60)
+      const item1 = getSyncOutboxItem(`handoff:${taskId}`)
+      expect(item1?.state).toBe("pending")
+      expect(item1?.attempts).toBe(1)
+      expect(item1?.lastError).toContain("403")
+      expect(logs.some((l) => l.includes(taskId.slice(0, 8)) && l.includes("403") && l.includes("origin_forbidden") && l.includes("TRIPS_API_KEY_JEREMIE"))).toBe(true)
+
+      // Second attempt fails with exponential backoff (> 250ms); nextPendingSyncRetryAt must still report it
+      await flushBrainSyncOutbox(slowFlakyDispatch, Date.now() + 5_000)
+      const item2 = getSyncOutboxItem(`handoff:${taskId}`)
+      expect(item2?.state).toBe("pending")
+      expect(item2?.attempts).toBe(2)
+      expect(nextPendingSyncRetryAt()).not.toBeNull()
+
+      // Simulate exhausted retries (state = 'failed'), then explicit replay revives & syncs it cleanly
+      markSyncOutboxFailed(`handoff:${taskId}`, "dashboard unreachable: post dispatch/handoffs http 403: origin_forbidden")
+      expect(getSyncOutboxItem(`handoff:${taskId}`)?.state).toBe("failed")
+
+      const replay = await addBrainHandoff({
+        title: "Slow failing handoff",
+        prompt: "Verify async failure visibility & backoff retry",
+        noteId: "projects/dash",
+        reasoning: "regression test",
+        sourceTurnId: t.id,
+        repo: "claude-companion",
+        taskId,
+        syncBudgetMs: 100,
+      }, slowFlakyDispatch)
+      expect(replay.status).toBe(200)
+      expect(replay.body).toMatchObject({ ok: true, taskId, origin: "jeremie", replay: true })
+      // Wait briefly if needed and verify it synced to tasks table with origin: jeremie
+      await Bun.sleep(40)
+      expect(getSyncOutboxItem(`handoff:${taskId}`)?.state).toBe("synced")
+      expect(db.query("SELECT id, origin, assignee FROM tasks WHERE id = ?").get(taskId)).toEqual({
+        id: taskId,
+        origin: "jeremie",
+        assignee: "handoff",
+      })
+    } finally {
+      process.stderr.write = origWrite
+    }
+  })
 })
 
 describe("POST /hooks/brain/stuck-sweep", () => {

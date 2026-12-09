@@ -66,11 +66,14 @@ async function attempt(deps: LinkDeps, t: LinkTarget, write: boolean): Promise<L
         return task && isOwnableDispatchRow(task) ? "would_link" : "not_linked"
       }
       const out = await dashboardTransitionDispatchTask(t.taskId, { op: "link_pr", pr_url: head.url as string })
-      return out.ok ? "linked" : "not_linked"
+      if (out.ok) return "linked"
+      companionLog(`[worker] ${t.taskId.slice(0, 8)} link_pr rejected (status=${out.status}, error=${out.error})`)
+      return out.status === 404 && isLocalHandoffPendingSync(t.taskId) ? "write_failed" : "not_linked"
     }
     if (!write) return (await deps.exec(`SELECT 1 FROM tasks WHERE ${OWNABLE}`, [t.taskId])).rows.length ? "would_link" : "not_linked"
     const { affected } = await deps.exec(`UPDATE tasks SET dispatch_pr_url = ?, updated_at = datetime('now') WHERE ${OWNABLE}`, [head.url as string, t.taskId])
-    return affected > 0 ? "linked" : "not_linked"
+    if (affected > 0) return "linked"
+    return isLocalHandoffPendingSync(t.taskId) ? "write_failed" : "not_linked"
   } catch {
     return "write_failed"
   }

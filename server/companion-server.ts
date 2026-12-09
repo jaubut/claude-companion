@@ -57,6 +57,7 @@ import { handleWorkerBlockedRoute } from "./routes/worker-blocked"
 import { brainWiring, setBrainDeliver } from "./wiring/brain"
 import { brainEnabled } from "./lib/brain"
 import { startAutoDeploy } from "./wiring/auto-deploy"
+import { startBrainSyncOutbox } from "./wiring/brain-handoff"
 import { replayWorkerPrLinks } from "./wiring/worker-mcp"
 
 // How long a /ws upgrade may wait for the boot discovery pass. The phone
@@ -88,7 +89,7 @@ export function createCompanionServer(port: number) {
   // Before any outbound node:net / http2 connect (APNs, broker): Bun's
   // happy-eyeballs path is a known process crash — see lib/apns.ts.
   disableAutoSelectFamily()
-  replayWorkerPrLinks()
+  void startBrainSyncOutbox().finally(() => replayWorkerPrLinks())
   startDesignStateWatcher()
   // brain-v2: the supervised brain agent runs on the host that opts in (Zettlab).
   // and with it the auto-deployer (wiring/auto-deploy.ts: claude-companion + claude-config follow origin/main).

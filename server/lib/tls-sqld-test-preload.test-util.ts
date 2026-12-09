@@ -23,6 +23,8 @@ process.env.TLS_SQLD_AUTH_TOKEN = "test-token"
 delete process.env.TURSO_AUTH_TOKEN
 delete process.env.TLS_SQLD_DATABASE_URL
 delete process.env.TURSO_DATABASE_URL
+delete process.env.COMPANION_DB_BACKEND
+delete process.env.TLS_DB_BACKEND
 globalThis.fetch = guardFetch(globalThis.fetch)
 
 // lib/auth.ts caches the first COMPANION_AUTH_TOKEN it sees, and test files load in
