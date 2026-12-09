@@ -19,6 +19,7 @@ import { listPrLedger, stageFields } from "./dispatch-stage"
 import { localDay } from "./my-tasks"
 import type { Channel } from "./orchestrator-channels"
 import type { Turn, TurnCard } from "./orchestrator-chat"
+import { PollBackoff } from "./poll-backoff"
 import { type ExecFn, type QueryFn, type Row, TlsSqldUnreachable } from "./tls-sqld"
 
 // Notes DB dispatch poller core (orchestrator-one-queue P1). Status flows from the
@@ -141,7 +142,7 @@ export function createDispatchWiring(deps: DispatchWiringDeps) {
   let cache: DispatchTask[] = []
   /** PR shepherd ledger rows per task id, read with each poll (lib/dispatch-stage.ts). */
   let ledger = new Map<string, Row[]>()
-  let ledgerFailing = false
+  const ledgerBackoff = new PollBackoff()
   let polledOk = false
   let failing = false
   let inflight: Promise<boolean> | null = null
@@ -304,13 +305,13 @@ export function createDispatchWiring(deps: DispatchWiringDeps) {
 
   // Shepherd detail is best effort: a failed read keeps the last ledger, never fails the poll.
   async function readLedger(list: DispatchTask[]): Promise<void> {
+    if (ledgerBackoff.blocked(now())) return
     try {
       ledger = await listPrLedger(deps.query, list)
-      if (ledgerFailing) log("[dispatch] ledger read recovered")
-      ledgerFailing = false
+      if (ledgerBackoff.succeeded()) log("[dispatch] ledger read recovered")
     } catch (err) {
-      if (!ledgerFailing) log(`[dispatch] ledger read failed (${(err as Error)?.message ?? "error"})`)
-      ledgerFailing = true
+      const { failures, retryMs } = ledgerBackoff.failed(now())
+      log(`[dispatch] ledger read failed (${(err as Error)?.message ?? "error"}; failure ${failures}; retry in ${Math.ceil(retryMs / 1000)}s)`)
     }
   }
 

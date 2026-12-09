@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07",
+  "generatedAt": "2026-12-09",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -2563,7 +2563,7 @@
         },
         {
           "path": "lib/dashboard-dispatch.ts",
-          "lines": 349,
+          "lines": 350,
           "kind": "lib",
           "exports": [
             "DashboardDispatchRow",
@@ -2598,6 +2598,7 @@
             "lib/dashboard-activity.ts",
             "lib/dashboard-client.ts",
             "lib/dashboard-reads.ts",
+            "lib/map-limit.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -2907,7 +2908,7 @@
         },
         {
           "path": "lib/dispatch-poller.ts",
-          "lines": 413,
+          "lines": 414,
           "kind": "lib",
           "exports": [
             "DispatchCounts",
@@ -2943,6 +2944,7 @@
             "lib/my-tasks.ts",
             "lib/orchestrator-channels.ts",
             "lib/orchestrator-chat.ts",
+            "lib/poll-backoff.ts",
             "lib/tls-sqld.ts"
           ],
           "listeners": [],
@@ -2951,7 +2953,7 @@
         },
         {
           "path": "lib/dispatch-stage.ts",
-          "lines": 201,
+          "lines": 203,
           "kind": "lib",
           "exports": [
             "TaskStage",
@@ -2972,6 +2974,7 @@
             "lib/dashboard-activity.ts",
             "lib/dashboard-client.ts",
             "lib/dispatch-tasks.ts",
+            "lib/map-limit.ts",
             "lib/pr-review-ledger.ts",
             "lib/triage-sources.ts",
             "lib/tls-sqld.ts"
@@ -4054,6 +4057,23 @@
           "externals": []
         },
         {
+          "path": "lib/map-limit.ts",
+          "lines": 13,
+          "kind": "lib",
+          "exports": [
+            "mapLimit"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/media.ts",
           "lines": 255,
           "kind": "lib",
@@ -4251,7 +4271,7 @@
         },
         {
           "path": "lib/mytask-triage.ts",
-          "lines": 143,
+          "lines": 148,
           "kind": "lib",
           "exports": [
             "BATCH_MIN",
@@ -4273,6 +4293,7 @@
           "apiCalls": [],
           "imports": [
             "lib/my-tasks.ts",
+            "lib/poll-backoff.ts",
             "lib/triage.ts",
             "lib/triage-engine.ts",
             "lib/tls-sqld.ts"
@@ -4727,6 +4748,23 @@
             "lib/dispatch-tasks.ts",
             "lib/tls-sqld.ts"
           ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/poll-backoff.ts",
+          "lines": 25,
+          "kind": "lib",
+          "exports": [
+            "PollBackoff"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -11260,7 +11298,7 @@
         },
         {
           "path": "wiring/triage.ts",
-          "lines": 496,
+          "lines": 501,
           "kind": "lib",
           "exports": [
             "PR_ROWS_TTL_MS",
@@ -11306,6 +11344,7 @@
             "lib/dashboard-reads.ts",
             "lib/my-tasks.ts",
             "lib/mytask-triage.ts",
+            "lib/poll-backoff.ts",
             "lib/tls-sqld.ts",
             "lib/live-repo.ts",
             "state.ts",
@@ -14900,6 +14939,13 @@
             "routes/goals.ts"
           ]
         },
+        "mapLimit": {
+          "module": "lib/map-limit.ts",
+          "callers": [
+            "lib/dashboard-dispatch.ts",
+            "lib/dispatch-stage.ts"
+          ]
+        },
         "getChartOfAccounts": {
           "module": "lib/dashboard-client.ts",
           "callers": [
@@ -15445,6 +15491,14 @@
           "callers": [
             "lib/dispatch-poller.ts",
             "lib/pipeline.ts"
+          ]
+        },
+        "PollBackoff": {
+          "module": "lib/poll-backoff.ts",
+          "callers": [
+            "lib/dispatch-poller.ts",
+            "lib/mytask-triage.ts",
+            "wiring/triage.ts"
           ]
         },
         "stageFields": {

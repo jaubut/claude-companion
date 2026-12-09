@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DashboardUnreachable } from "./dashboard-client"
-import { dashboardClaimDispatchTask, dashboardListTaskStamps } from "./dashboard-dispatch"
+import { dashboardClaimDispatchTask, dashboardListTaskStamps, dashboardQueryPrRows } from "./dashboard-dispatch"
 import { listPrLedger } from "./dispatch-stage"
 import {
   cancelDispatchTask,
@@ -377,6 +377,78 @@ describe("dispatch-tasks, claim, transitions, stage, pipeline, and triage-source
     const prRows = await queryPrRows(sqldQuery, cols)
     expect(prRows.tasks).toHaveLength(1)
     expect(prRows.activity).toHaveLength(1)
+  })
+
+  test("listPrLedger skips done PRs and caps flow-round fan-out at four", async () => {
+    const tasks = Array.from({ length: 12 }, (_, i) => sampleDispatchRow({
+      id: String(i + 1).padStart(32, "0"),
+      dispatch_status: "completed",
+      dispatch_pr_url: `https://github.com/jaubut/claude-companion/pull/${i + 1}`,
+      done: i >= 10 ? 1 : 0,
+    }))
+    const flowUrls: string[] = []
+    let inFlight = 0
+    let maxInFlight = 0
+    handler = async (_req, url) => {
+      if (url.pathname === "/api/dispatch/tasks") return Response.json({ ok: true, tasks })
+      if (url.pathname === "/api/agent-activity" && url.searchParams.get("action") === "pr:flow-round") {
+        flowUrls.push(url.searchParams.get("meta_url")!)
+        inFlight++
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          return Response.json([])
+        } finally {
+          inFlight--
+        }
+      }
+      if (url.pathname === "/api/agent-activity") return Response.json([])
+      return Response.json({ ok: false }, { status: 404 })
+    }
+
+    const cols = await detectColumns(sqldQuery)
+    await listPrLedger(sqldQuery, await listDispatchTasks(sqldQuery, cols))
+    expect(flowUrls).toHaveLength(10)
+    expect(flowUrls).not.toContain("https://github.com/jaubut/claude-companion/pull/11")
+    expect(flowUrls).not.toContain("https://github.com/jaubut/claude-companion/pull/12")
+    expect(maxInFlight).toBeLessThanOrEqual(4)
+    expect(maxInFlight).toBeGreaterThan(1)
+  })
+
+  test("queryPrRows caps missing parked-task fan-out at four", async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(32, "0"))
+    const parkedActs = ids.map((id, i) => ({
+      id: i + 1, agent_slug: "pr-shepherd", action: "pr:needs-human", target_kind: "task", target_id: id,
+      summary: "parked", meta: {}, ts: "2026-12-07 11:20:00",
+    }))
+    let inFlight = 0
+    let maxInFlight = 0
+    let fetched = 0
+    handler = async (_req, url) => {
+      if (url.pathname === "/api/dispatch/tasks") return Response.json({ ok: true, tasks: [] })
+      if (url.pathname === "/api/agent-activity") {
+        return Response.json(url.searchParams.get("action") === "pr:needs-human" ? parkedActs : [])
+      }
+      if (url.pathname.startsWith("/api/dispatch/tasks/")) {
+        const id = url.pathname.split("/").pop()!
+        inFlight++
+        fetched++
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          return Response.json({ ok: true, task: sampleDispatchRow({ id, dispatch_status: "completed", done: 1, dispatch_pr_url: `https://github.com/jaubut/claude-companion/pull/${id}` }) })
+        } finally {
+          inFlight--
+        }
+      }
+      return Response.json({ ok: false }, { status: 404 })
+    }
+
+    const out = await dashboardQueryPrRows()
+    expect(fetched).toBe(12)
+    expect(out.tasks).toHaveLength(12)
+    expect(maxInFlight).toBeLessThanOrEqual(4)
+    expect(maxInFlight).toBeGreaterThan(1)
   })
 })
 
