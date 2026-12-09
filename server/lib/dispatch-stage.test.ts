@@ -207,20 +207,36 @@ describe("poller: stage fields on the wire and counts", () => {
     expect(ledgerSql.args).not.toContain(ids.dispatch)
   })
 
-  test("a failed ledger read never fails the poll", async () => {
+  test("a failed ledger read backs off without failing polls, then recovers", async () => {
+    let clock = NOW
+    let ledgerDown = true
+    let ledgerReads = 0
     const broken: QueryFn = async (sql, args) => {
-      if (sql.includes("FROM agent_activity")) throw new Error("down")
+      if (sql.includes("FROM agent_activity")) {
+        ledgerReads++
+        if (ledgerDown) throw new Error("down")
+      }
       return query(sql, args)
     }
     const logs: string[] = []
     const w = createDispatchWiring({
       query: broken, broadcast: () => {}, appendTurn: () => ({ id: "0", threadId: "general", role: "orchestrator", text: "", taskId: null, createdAt: 0 }),
       push: () => {}, pushEnabled: () => false, linkedNotes: () => new Map(), getChannel: () => null,
-      localQueue: () => ({ cap: 3, live: 0, queued: 0 }), mirror, generalChannel: "general", now: () => NOW, log: (m) => logs.push(m),
+      localQueue: () => ({ cap: 3, live: 0, queued: 0 }), mirror, generalChannel: "general", now: () => clock, log: (m) => logs.push(m),
     })
     expect(await w.poll()).toBe(true)
+    expect(ledgerReads).toBe(1)
     expect(w.tasksFor("general").find((d) => d.taskId === ids.shep)?.shepherd).toEqual({ ci: "pending", review: "pending", parked: false })
-    expect(logs.some((l) => l.includes("ledger read failed"))).toBe(true)
+    expect(logs.some((l) => l.includes("ledger read failed") && l.includes("retry in 40s"))).toBe(true)
+
+    clock += 20_000
+    expect(await w.poll()).toBe(true)
+    expect(ledgerReads).toBe(1)
+    ledgerDown = false
+    clock += 20_000
+    expect(await w.poll()).toBe(true)
+    expect(ledgerReads).toBe(3)
+    expect(logs.filter((l) => l.includes("ledger read recovered"))).toHaveLength(1)
   })
 
   test("dispatch → builder (runId set, same status / updated_at) sends an orchestrator_task frame", async () => {

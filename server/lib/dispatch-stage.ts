@@ -1,6 +1,7 @@
 import { activityToRow, dashboardListActivity, dashboardListActivityByTargets } from "./dashboard-activity"
 import { shouldUseDashboard } from "./dashboard-client"
 import { type DispatchTask, parseTs } from "./dispatch-tasks"
+import { mapLimit } from "./map-limit"
 import { roundVerdict } from "./pr-review-ledger"
 import { APPROVAL_TTL_MS, APPROVED_MERGE, NEEDS_HUMAN, approvalTime, parkPrefix, parsePrUrl } from "./triage-sources"
 import type { QueryFn, Row, SqlArg } from "./tls-sqld"
@@ -138,9 +139,10 @@ export function stageFields(t: DispatchTask, rows: Row[], now: number): StageFie
  * task id) for these PR urls, newest first. Same url match as pr-review-ledger.headReview.
  */
 async function listFlowRounds(query: QueryFn, urls: string[]): Promise<Row[]> {
+  if (!urls.length) return []
   if (shouldUseDashboard(query)) {
-    const pages = await Promise.all(
-      urls.map((url) => dashboardListActivity({ action: ROUND_ACTION, meta_url: url, order: "desc", limit: 100 })),
+    const pages = await mapLimit(urls, 4, (url) =>
+      dashboardListActivity({ action: ROUND_ACTION, meta_url: url, order: "desc", limit: 100 }),
     )
     const seen = new Set<number>()
     const out: Row[] = []
@@ -174,7 +176,7 @@ function mergeRounds(out: Map<string, Row[]>, tasks: DispatchTask[], rounds: Row
   }
 }
 
-/** Ledger rows per task id (newest first) for the tasks that carry a PR, plus their PRs' flow rounds. The ids / urls come from the notes DB, never input. */
+/** Ledger rows per task id (newest first) for the tasks that carry a PR, plus open PRs' flow rounds. The ids / urls come from the notes DB, never input. */
 export async function listPrLedger(query: QueryFn, tasks: DispatchTask[]): Promise<Map<string, Row[]>> {
   const out = new Map<string, Row[]>()
   const prTasks = tasks.filter((t) => t.prUrl && t.status === "completed")
@@ -194,7 +196,7 @@ export async function listPrLedger(query: QueryFn, tasks: DispatchTask[]): Promi
     if (list) list.push(r)
     else out.set(id, [r])
   }
-  const urls = [...new Set(prTasks.map((t) => t.prUrl as string))]
+  const urls = [...new Set(prTasks.filter((t) => !t.done).map((t) => t.prUrl as string))]
   mergeRounds(out, prTasks, await listFlowRounds(query, urls))
   return out
 }

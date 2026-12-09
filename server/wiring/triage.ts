@@ -20,6 +20,7 @@ import { companionDbBackend, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardListMine, dashboardSetMineDone, dashboardSetMineDue } from "../lib/dashboard-reads"
 import { listMine, setDone, setDue } from "../lib/my-tasks"
 import { type MyTaskTriage, createMyTaskTriage } from "../lib/mytask-triage"
+import { PollBackoff } from "../lib/poll-backoff"
 import { sqldExec, sqldQuery } from "../lib/tls-sqld"
 import { type RepoEntry, repoEntriesSafe, repoNameFor } from "../lib/live-repo"
 import { HOST_INFO, broadcast as wsBroadcast } from "../state"
@@ -153,6 +154,7 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
   const outbound = opts.outbound !== undefined ? opts.outbound
     : { store: opts.db ? createOutboundStore(opts.db) : outboundStore(), sender: gmailSender }
   let prCache: { at: number; items: SourceItem[] } | null = null
+  const prBackoff = new PollBackoff()
   prCacheDrop.set(dispatch, () => { prCache = null })
   let approved: ResolvingItem[] = []
   const readyCache = new Map<string, { at: number; ready: PrReadiness | null }>()
@@ -191,15 +193,18 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
 
   async function prItems(fresh = false): Promise<SourceItem[]> {
     if (!fresh && prCache && now() - prCache.at < PR_ROWS_TTL_MS) return prCache.items
+    if (!fresh && prBackoff.blocked(now())) return prCache?.items ?? []
     try {
       const rows = await queryPrRows(dispatch.query, await dispatch.columns())
       const items = (await Promise.all(prSources(rows, now()).map(withReadiness))).filter((s): s is SourceItem => !!s)
       approved = (await Promise.all(prApprovals(rows, now()).map(approvedRow))).filter((r): r is ResolvingItem => !!r)
       prCache = { at: now(), items }
+      if (prBackoff.succeeded()) companionLog("[triage] PR rows recovered")
       return items
     } catch (err) {
+      const { failures, retryMs } = prBackoff.failed(now())
       if (fresh) throw err
-      companionLog(`[triage] PR rows unavailable (${(err as Error)?.message ?? "error"}) — keeping the last list`)
+      companionLog(`[triage] PR rows unavailable (${(err as Error)?.message ?? "error"}; failure ${failures}; retry in ${Math.ceil(retryMs / 1000)}s) — keeping the last list`)
       return prCache?.items ?? []
     }
   }

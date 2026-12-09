@@ -5,6 +5,7 @@ import {
 } from "./dashboard-activity"
 import { DashboardUnreachable, dashboardJson } from "./dashboard-client"
 import { dashboardGetNote, dashboardListAllTasks, dashboardListNotes, dashboardListNotesFull } from "./dashboard-reads"
+import { mapLimit } from "./map-limit"
 import type { Row } from "./tls-sqld"
 
 // Typed HTTP client + domain adapters for tls-dashboard-v2's `/api/dispatch/*`
@@ -306,7 +307,7 @@ export async function dashboardQueryPrRows(): Promise<{ tasks: Row[]; activity: 
   // Older done=1 parked tasks may be outside the 30-day dispatch window; fetch missing ones directly.
   const missingParked = [...parkedSet].filter((id) => !byId.has(id)).slice(0, 50)
   if (missingParked.length) {
-    const fetched = await Promise.all(missingParked.map((id) => dashboardGetDispatchTask(id).catch(() => null)))
+    const fetched = await mapLimit(missingParked, 4, (id) => dashboardGetDispatchTask(id).catch(() => null))
     for (const t of fetched) if (t) byId.set(t.id, t)
   }
   const tasks = [...byId.values()]

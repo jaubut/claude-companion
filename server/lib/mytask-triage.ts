@@ -1,4 +1,5 @@
 import { TASKS_TZ, type TaskRow, type WriteResult, addDays, listMine, localDay, setDone, setDue } from "./my-tasks"
+import { PollBackoff } from "./poll-backoff"
 import type { SourceItem, TriageOption } from "./triage"
 import type { ExecOutcome } from "./triage-engine"
 import type { ExecFn, QueryFn } from "./tls-sqld"
@@ -78,6 +79,7 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
   const log = deps.log ?? (() => {})
   let cache: { at: number; items: SourceItem[] } | null = null
   let generation = 0
+  const backoff = new PollBackoff()
   const drop = () => { cache = null; generation++ }
 
   async function build(): Promise<SourceItem[]> {
@@ -89,13 +91,16 @@ export function createMyTaskTriage(deps: MyTaskTriageDeps) {
   /** Cached a minute; keeps the last list when notes DB is down. */
   async function collect(): Promise<SourceItem[]> {
     if (cache && now() - cache.at < COLLECT_TTL_MS) return cache.items
+    if (backoff.blocked(now())) return cache?.items ?? []
     const gen = generation
     try {
       const items = await build()
       if (gen === generation) cache = { at: now(), items }
+      if (backoff.succeeded()) log("[mytask] triage source recovered")
       return items
     } catch (err) {
-      log(`[mytask] triage source unavailable (${(err as Error)?.message ?? "error"}) — keeping the last list`)
+      const { failures, retryMs } = backoff.failed(now())
+      log(`[mytask] triage source unavailable (${(err as Error)?.message ?? "error"}; failure ${failures}; retry in ${Math.ceil(retryMs / 1000)}s) — keeping the last list`)
       return cache?.items ?? []
     }
   }
