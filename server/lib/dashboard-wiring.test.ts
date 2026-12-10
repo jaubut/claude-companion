@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DashboardUnreachable } from "./dashboard-client"
-import { dashboardClaimDispatchTask, dashboardListTaskStamps, dashboardQueryPrRows } from "./dashboard-dispatch"
+import { dashboardClaimDispatchTask, dashboardCreateDispatchTask, dashboardListTaskStamps, dashboardQueryPrRows } from "./dashboard-dispatch"
 import { listPrLedger } from "./dispatch-stage"
 import {
   cancelDispatchTask,
@@ -60,6 +60,7 @@ const savedEnv = {
   TLS_SECRETS_FILE: process.env.TLS_SECRETS_FILE,
   COMPANION_DASHBOARD_URL: process.env.COMPANION_DASHBOARD_URL,
   COMPANION_DB_BACKEND: process.env.COMPANION_DB_BACKEND,
+  TLS_DB_BACKEND: process.env.TLS_DB_BACKEND,
 }
 
 beforeAll(() => {
@@ -103,6 +104,9 @@ afterEach(() => {
   else process.env.COMPANION_DASHBOARD_URL = savedEnv.COMPANION_DASHBOARD_URL
   if (savedEnv.COMPANION_DB_BACKEND === undefined) delete process.env.COMPANION_DB_BACKEND
   else process.env.COMPANION_DB_BACKEND = savedEnv.COMPANION_DB_BACKEND
+  if (savedEnv.TLS_DB_BACKEND === undefined) delete process.env.TLS_DB_BACKEND
+  else process.env.TLS_DB_BACKEND = savedEnv.TLS_DB_BACKEND
+  writeFileSync(secretsPath, `TLS_DASHBOARD_API_KEY=${TEST_KEY}\n`, { mode: 0o600 })
 })
 
 afterAll(() => {
@@ -684,5 +688,60 @@ describe("tasks-agent CAS, subtasks, undo, max-id, digest, and worker-db-mcp ref
     const mcpRes = await mcp.callTool("query", { sql: "SELECT 1" })
     expect(mcpRes.isError).toBe(true)
     expect(mcpRes.content[0]?.text).toContain("dashboard")
+  })
+
+  test("privileged-origin dispatch writes use TRIPS_API_KEY_JEREMIE / TRIPS_API_KEY_SYSTEM when present and route via TLS_DB_BACKEND=api when COMPANION_DB_BACKEND is unset", async () => {
+    const JEREMIE_KEY = "jeremie-privileged-key-999"
+    const SYSTEM_KEY = "system-privileged-key-888"
+    writeFileSync(
+      secretsPath,
+      `TLS_DASHBOARD_API_KEY=${TEST_KEY}\nTRIPS_API_KEY_JEREMIE=${JEREMIE_KEY}\nTRIPS_API_KEY_SYSTEM=${SYSTEM_KEY}\n`,
+      { mode: 0o600 },
+    )
+    delete process.env.COMPANION_DB_BACKEND
+    process.env.TLS_DB_BACKEND = "api"
+
+    const handoffId = "deadbeef111122223333444455556666"
+    handler = (req, url, body) => {
+      if (req.method === "GET" && url.pathname === "/api/note") {
+        return Response.json({ id: "projects/test-proj", title: "Test Proj", ref_code: "PRJ-1" })
+      }
+      if (req.method === "POST" && url.pathname === "/api/dispatch/handoffs") {
+        const b = body as Record<string, unknown>
+        if (b.origin === "jeremie" && req.headers.get("x-api-key") !== JEREMIE_KEY) {
+          return Response.json({ ok: false, error: "origin_forbidden" }, { status: 403 })
+        }
+        return Response.json({ ok: true, id: b.id, inserted: true, origin: b.origin }, { status: 201 })
+      }
+      if (req.method === "POST" && url.pathname === "/api/dispatch/tasks") {
+        const b = body as Record<string, unknown>
+        const key = req.headers.get("x-api-key")
+        if (b.origin === "jeremie" && key !== JEREMIE_KEY) return Response.json({ ok: false, error: "origin_forbidden" }, { status: 403 })
+        if (b.origin === "system" && key !== SYSTEM_KEY && key !== JEREMIE_KEY) return Response.json({ ok: false, error: "origin_forbidden" }, { status: 403 })
+        return Response.json({ ok: true, id: b.id, inserted: true, status: "queued", origin: b.origin, task: sampleDispatchRow({ id: b.id, origin: b.origin }) }, { status: 201 })
+      }
+      return Response.json({ ok: false }, { status: 404 })
+    }
+
+    // With COMPANION_DB_BACKEND unset and TLS_DB_BACKEND=api, live fileHandoff & fileTask hit the dashboard API
+    // using the origin-appropriate key instead of falling back to tls-sqld or sending TRIPS_API_KEY.
+    const ctx = { exec: sqldExec, cols: { prUrl: true, resultRef: true, origin: true }, host: "zettlab", channel: "brain" }
+    const ho = await fileHandoff(ctx, { id: handoffId, noteId: "projects/test-proj", title: "Jeremie handoff", description: "Body", origin: "jeremie" })
+    expect(ho).toEqual({ id: handoffId, inserted: true })
+
+    const sys = await dashboardCreateDispatchTask({
+      id: "aaaa1111222233334444555566667777",
+      note_id: "projects/test-proj",
+      agent: "builder",
+      title: "System task",
+      origin: "system",
+      status: "queued",
+    })
+    expect(sys.origin).toBe("system")
+
+    const handoffHit = hits.find((h) => h.path === "/api/dispatch/handoffs")
+    expect(handoffHit?.key).toBe(JEREMIE_KEY)
+    const sysHit = hits.find((h) => h.path === "/api/dispatch/tasks")
+    expect(sysHit?.key).toBe(SYSTEM_KEY)
   })
 })

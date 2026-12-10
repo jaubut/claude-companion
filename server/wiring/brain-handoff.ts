@@ -8,6 +8,7 @@ import {
   markSyncOutboxDone,
   markSyncOutboxFailed,
   markSyncOutboxRetry,
+  nextPendingSyncRetryAt,
   openDeliveries,
   proposeSeen,
   proposeSeenById,
@@ -15,10 +16,11 @@ import {
   rememberPropose,
   removeHandoff,
   removeSyncOutbox,
+  requeueFailedSyncOutbox,
   updateHandoff,
 } from "../lib/brain-store"
 import { type TraceRow, rowId, upsertRow } from "../lib/brain-trace"
-import { isDbUnreachable, shouldUseDashboard } from "../lib/dashboard-client"
+import { DashboardUnreachable, isDbUnreachable, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardCreateHandoff } from "../lib/dashboard-dispatch"
 import { DEFAULT_AGENT, fileHandoff, getNote, newDispatchId, resolveAgent } from "../lib/dispatch-tasks"
 import { mintHandoffClaim } from "../lib/handoff-claim"
@@ -94,12 +96,29 @@ type HandoffSyncOutcome =
   | { kind: "retry"; error: string }
 
 let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retryDueAt = 0
 const activeFlushes = new Map<string, Promise<unknown>>()
 
-function scheduleOutboxRetry(dispatch: DispatchWiring, delayMs = RETRY_BASE_MS): void {
-  if (retryTimer) return
+function formatSyncError(err: unknown): string {
+  const raw = isDbUnreachable(err) ? (err as Error).message : ((err as Error)?.message ?? TLS_SQLD_UNREACHABLE)
+  const clean = raw.replace(/\s+/g, " ").trim().slice(0, 160)
+  const hint = err instanceof DashboardUnreachable && err.status === 403 && /origin_forbidden/i.test(clean)
+    ? " [check TRIPS_API_KEY_JEREMIE]"
+    : ""
+  return `${clean || TLS_SQLD_UNREACHABLE}${hint}`
+}
+
+function scheduleNextOutboxRetry(dispatch: DispatchWiring, now = Date.now()): void {
+  const nextAt = nextPendingSyncRetryAt()
+  if (nextAt === null) return
+  const delayMs = Math.max(RETRY_BASE_MS, Math.min(RETRY_MAX_MS, nextAt - now))
+  const targetAt = now + delayMs
+  if (retryTimer && retryDueAt <= targetAt) return
+  if (retryTimer) clearTimeout(retryTimer)
+  retryDueAt = targetAt
   retryTimer = setTimeout(() => {
     retryTimer = null
+    retryDueAt = 0
     void flushBrainSyncOutbox(dispatch)
   }, delayMs)
   retryTimer.unref?.()
@@ -120,10 +139,14 @@ async function syncHandoffToSqld(
   },
   dispatch: DispatchWiring,
 ): Promise<HandoffSyncOutcome> {
+  const backend = shouldUseDashboard(dispatch.exec) ? "dashboard" : "sqld"
+  const priorAttempts = getSyncOutboxItem(outboxId)?.attempts ?? 0
   try {
     const note = await getNote(dispatch.query, payload.noteId)
     if (!note) {
       markSyncOutboxFailed(outboxId, "no_such_note")
+      removeHandoff(payload.taskId)
+      companionLog(`[brain] handoff ${payload.taskId.slice(0, 8)} sync failed (backend=${backend}): no_such_note`)
       return { kind: "no_such_note" }
     }
     const description = `${payload.prompt}\n\n— Handed off from Companion #Brain${payload.reasoning ? `\nWhy: ${payload.reasoning}` : ""}`
@@ -145,6 +168,8 @@ async function syncHandoffToSqld(
       })
       if (!out.ok) {
         markSyncOutboxFailed(outboxId, "no_such_note")
+        removeHandoff(payload.taskId)
+        companionLog(`[brain] handoff ${payload.taskId.slice(0, 8)} sync failed (backend=${backend}): no_such_note`)
         return { kind: "no_such_note" }
       }
       inserted = out.inserted
@@ -167,6 +192,9 @@ async function syncHandoffToSqld(
     const claim = filed === "jeremie" && payload.repo ? (minted ?? mintHandoffClaim(payload.taskId, payload.repo, payload.sourceTurnId)) : null
     updateHandoff(payload.taskId, { origin: filed, claim, synced: true, noteId: note.noteId })
     markSyncOutboxDone(outboxId)
+    if (priorAttempts > 0) {
+      companionLog(`[brain] handoff ${payload.taskId.slice(0, 8)} synced after retry (backend=${backend}, origin=${filed}, attempts=${priorAttempts + 1})`)
+    }
     return {
       kind: "synced",
       taskId: payload.taskId,
@@ -176,14 +204,17 @@ async function syncHandoffToSqld(
       noteTitle: note.title ?? note.ref ?? note.noteId,
     }
   } catch (err) {
-    const msg = isDbUnreachable(err) ? (err as Error).message : ((err as Error)?.message ?? TLS_SQLD_UNREACHABLE)
+    const msg = formatSyncError(err)
     const item = getSyncOutboxItem(outboxId)
     const attempts = (item?.attempts ?? 0) + 1
     if (attempts >= MAX_SYNC_ATTEMPTS) {
       markSyncOutboxFailed(outboxId, msg)
+      companionLog(`[brain] handoff ${payload.taskId.slice(0, 8)} sync permanently failed (backend=${backend}, attempts=${attempts}/${MAX_SYNC_ATTEMPTS}): ${msg}`)
     } else {
       const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(attempts - 1, 6))
       markSyncOutboxRetry(outboxId, msg, delay)
+      companionLog(`[brain] handoff ${payload.taskId.slice(0, 8)} sync failed (backend=${backend}, attempt=${attempts}/${MAX_SYNC_ATTEMPTS}, retry_in=${delay}ms): ${msg}`)
+      scheduleNextOutboxRetry(dispatch)
     }
     return { kind: "retry", error: msg }
   }
@@ -213,22 +244,24 @@ async function syncProposeToSqld(
     markSyncOutboxFailed(outboxId, out.error)
     return { ok: false, status: out.status, error: out.error }
   }
+  const backend = shouldUseDashboard(dispatch.exec) ? "dashboard" : "sqld"
   const item = getSyncOutboxItem(outboxId)
   const attempts = (item?.attempts ?? 0) + 1
   if (attempts >= MAX_SYNC_ATTEMPTS) {
     markSyncOutboxFailed(outboxId, out.error)
+    companionLog(`[brain] propose ${proposalId.slice(0, 8)} sync permanently failed (backend=${backend}, status=${out.status}, attempts=${attempts}/${MAX_SYNC_ATTEMPTS}): ${out.error.slice(0, 160)}`)
   } else {
     const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(attempts - 1, 6))
     markSyncOutboxRetry(outboxId, out.error, delay)
+    companionLog(`[brain] propose ${proposalId.slice(0, 8)} sync failed (backend=${backend}, status=${out.status}, attempt=${attempts}/${MAX_SYNC_ATTEMPTS}, retry_in=${delay}ms): ${out.error.slice(0, 160)}`)
   }
   return { ok: false, status: out.status, error: out.error }
 }
 
-/** Drain pending `brain_sync_outbox` items against `tls-sqld`. Returns count of newly synced items. */
+/** Drain pending `brain_sync_outbox` items against the active backend. Returns count of newly synced items. */
 export async function flushBrainSyncOutbox(dispatch: DispatchWiring = dispatchWiring, now = Date.now()): Promise<number> {
   const pending = listPendingSyncOutbox(now)
   let synced = 0
-  let needsRetry = false
   for (const item of pending) {
     if (activeFlushes.has(item.id)) continue
     if (item.kind === "handoff") {
@@ -237,18 +270,26 @@ export async function flushBrainSyncOutbox(dispatch: DispatchWiring = dispatchWi
       activeFlushes.set(item.id, job)
       const res = await job.finally(() => activeFlushes.delete(item.id))
       if (res.kind === "synced") synced++
-      else if (res.kind === "retry") needsRetry = true
     } else if (item.kind === "propose") {
       const proposalId = String(item.payload.proposalId ?? item.taskId)
       const job = syncProposeToSqld(item.id, proposalId, dispatch)
       activeFlushes.set(item.id, job)
       const res = await job.finally(() => activeFlushes.delete(item.id))
       if (res.ok) synced++
-      else if (res.status >= 500) needsRetry = true
     }
   }
-  if (needsRetry) scheduleOutboxRetry(dispatch)
+  scheduleNextOutboxRetry(dispatch)
   return synced
+}
+
+/** Boot (companion-server.ts): drain any pending outbox items left over from a restart or transient outage. */
+export function startBrainSyncOutbox(dispatch: DispatchWiring = dispatchWiring): Promise<number> {
+  if (process.env.NODE_ENV === "test") return Promise.resolve(0)
+  return flushBrainSyncOutbox(dispatch).catch((err: unknown) => {
+    companionLog(`[brain] outbox boot flush failed: ${formatSyncError(err)}`)
+    scheduleNextOutboxRetry(dispatch)
+    return 0
+  })
 }
 
 export async function addBrainHandoff(
@@ -263,13 +304,15 @@ export async function addBrainHandoff(
   const seen = handoffSeen(id, p.sourceTurnId, requestHash)
   if (seen) {
     if (!seen.synced) {
-      // If a prior call queued background sync or failed transiently, nudge the outbox flush.
+      // If a prior call queued background sync or exhausted retries transiently, revive and nudge the outbox flush.
+      requeueFailedSyncOutbox(outboxId)
       const pending = activeFlushes.get(outboxId)
       const budgetMs = p.syncBudgetMs ?? DEFAULT_LOCAL_SYNC_BUDGET_MS
       if (pending && budgetMs > 0) {
         await Promise.race([pending, Bun.sleep(budgetMs)])
-      } else {
-        void flushBrainSyncOutbox(dispatch)
+      } else if (!pending) {
+        const flushJob = flushBrainSyncOutbox(dispatch)
+        if (budgetMs > 0) await Promise.race([flushJob, Bun.sleep(budgetMs)])
       }
       const refreshed = handoffSeen(seen.taskId) ?? seen
       return {
@@ -369,8 +412,7 @@ export async function addBrainHandoff(
   }
 
   if (raced.kind === "retry") {
-    companionLog(`[brain] handoff ${id.slice(0, 8)} queued in local outbox for background tls-sqld retry (${raced.error})`)
-    scheduleOutboxRetry(dispatch)
+    scheduleNextOutboxRetry(dispatch)
   }
 
   // Fast local return (< 20 ms): background outbox sync continues asynchronously.
@@ -474,8 +516,10 @@ export async function proposeBrainTask(
       if (res.ok) {
         markSyncOutboxDone(outboxId)
       } else {
-        markSyncOutboxRetry(outboxId, String(body.error ?? TLS_SQLD_UNREACHABLE), RETRY_BASE_MS)
-        scheduleOutboxRetry(deps.dispatch)
+        const errText = String(body.error ?? TLS_SQLD_UNREACHABLE).slice(0, 160)
+        markSyncOutboxRetry(outboxId, errText, RETRY_BASE_MS)
+        companionLog(`[brain] propose ${task.taskId.slice(0, 8)} sync failed (status=${res.status}, retry_in=${RETRY_BASE_MS}ms): ${errText}`)
+        scheduleNextOutboxRetry(deps.dispatch)
       }
       return { ok: res.ok, status: res.status, body }
     } finally {

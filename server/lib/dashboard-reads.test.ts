@@ -92,13 +92,21 @@ afterAll(() => {
 })
 
 describe("companionDbBackend switch", () => {
-  test("defaults to sqld and activates dashboard only when explicitly configured", () => {
+  test("defaults to sqld, falls back to TLS_DB_BACKEND=api, and respects explicit COMPANION_DB_BACKEND override", () => {
     expect(companionDbBackend({})).toBe("sqld")
     expect(companionDbBackend({ COMPANION_DB_BACKEND: "" })).toBe("sqld")
     expect(companionDbBackend({ COMPANION_DB_BACKEND: "sqld" })).toBe("sqld")
     expect(companionDbBackend({ COMPANION_DB_BACKEND: "pg" })).toBe("sqld")
     expect(companionDbBackend({ COMPANION_DB_BACKEND: "dashboard" })).toBe("dashboard")
     expect(companionDbBackend({ COMPANION_DB_BACKEND: "  DASHBOARD  " })).toBe("dashboard")
+    expect(companionDbBackend({ COMPANION_DB_BACKEND: "api" })).toBe("dashboard")
+    expect(companionDbBackend({ TLS_DB_BACKEND: "api" })).toBe("dashboard")
+    expect(companionDbBackend({ COMPANION_DB_BACKEND: "", TLS_DB_BACKEND: "api" })).toBe("dashboard")
+    expect(companionDbBackend({ TLS_DB_BACKEND: "dashboard" })).toBe("dashboard")
+    expect(companionDbBackend({ TLS_DB_BACKEND: "http" })).toBe("dashboard")
+    expect(companionDbBackend({ TLS_DB_BACKEND: "sqld" })).toBe("sqld")
+    // Explicit rollback override beats TLS_DB_BACKEND=api.
+    expect(companionDbBackend({ COMPANION_DB_BACKEND: "sqld", TLS_DB_BACKEND: "api" })).toBe("sqld")
   })
 })
 

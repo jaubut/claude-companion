@@ -330,6 +330,25 @@ export function listPendingSyncOutbox(now = Date.now()): SyncOutboxRow[] {
   ).map(toSyncOutboxRow)
 }
 
+/** Earliest `next_retry_at` among all still-pending outbox rows (including future backoff timestamps). */
+export function nextPendingSyncRetryAt(): number | null {
+  const r = db
+    .query("SELECT MIN(next_retry_at) AS next_at FROM brain_sync_outbox WHERE state = 'pending'")
+    .get() as { next_at: number | null } | null
+  return typeof r?.next_at === "number" ? r.next_at : null
+}
+
+/** Requeue a retry-exhausted failed outbox row on explicit replay (never revives permanent missing-note/proposal errors). */
+export function requeueFailedSyncOutbox(id: string, now = Date.now()): boolean {
+  const r = db
+    .query(
+      "UPDATE brain_sync_outbox SET state = 'pending', attempts = 0, next_retry_at = 0, updated_at = ? " +
+        "WHERE id = ? AND state = 'failed' AND COALESCE(last_error, '') NOT IN ('no_such_note', 'no_such_proposal')",
+    )
+    .run(now, id)
+  return r.changes > 0
+}
+
 export function markSyncOutboxDone(id: string, now = Date.now()): void {
   db.query("UPDATE brain_sync_outbox SET state = 'synced', last_error = NULL, updated_at = ? WHERE id = ?").run(now, id)
 }

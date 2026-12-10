@@ -196,7 +196,7 @@ export async function listPrLedger(query: QueryFn, tasks: DispatchTask[]): Promi
     if (list) list.push(r)
     else out.set(id, [r])
   }
-  const urls = [...new Set(prTasks.filter((t) => !t.done).map((t) => t.prUrl as string))]
+  const urls = [...new Set(prTasks.filter((t) => stageFields(t, out.get(t.id) ?? [], 0).stage === "shepherd").map((t) => t.prUrl as string))]
   mergeRounds(out, prTasks, await listFlowRounds(query, urls))
   return out
 }

@@ -155,7 +155,8 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
     : { store: opts.db ? createOutboundStore(opts.db) : outboundStore(), sender: gmailSender }
   let prCache: { at: number; items: SourceItem[] } | null = null
   const prBackoff = new PollBackoff()
-  prCacheDrop.set(dispatch, () => { prCache = null })
+  const dropPrCache = () => { prCache = null; prBackoff.succeeded() }
+  prCacheDrop.set(dispatch, dropPrCache)
   let approved: ResolvingItem[] = []
   const readyCache = new Map<string, { at: number; ready: PrReadiness | null }>()
 
@@ -325,7 +326,7 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
     const deps = { gh, exec: dispatch.exec, host: HOST_INFO.name }
     const out = kind === "merge" ? await mergePr({ ...deps, gate, signal }, target) : await closePr(deps, target)
     if (out.kind === "queued") {
-      prCache = null
+      dropPrCache()
       readyCache.delete(target.prUrl)
       const cached = dispatch.cached(target.taskId)
       const channelId = cached ? dispatch.threadIdFor(cached) : "general"
@@ -333,7 +334,7 @@ export function createLiveTriage(opts: LiveTriageOpts = {}): TriageEngine {
       orchEmit(appendTurn("orchestrator", `${by === "Opus" ? "🤖 Opus " : ""}approved the merge of ${src.ref.repo}#${target.number} (${by}) — ${approvalSummary(reason).replace(/^Approved — /, "")}\n${target.prUrl}`, target.taskId, channelId))
     }
     if (out.kind === "done") {
-      prCache = null
+      dropPrCache()
       const cached = dispatch.cached(target.taskId)
       const channelId = cached ? dispatch.threadIdFor(cached) : "general"
       const yes = opusNote(by)

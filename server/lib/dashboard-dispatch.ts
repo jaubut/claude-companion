@@ -141,7 +141,7 @@ export interface CreateDispatchTaskPayload {
 export async function dashboardCreateDispatchTask(
   payload: CreateDispatchTaskPayload,
 ): Promise<{ id: string; inserted: boolean; status: "queued" | "pending"; origin: string; task: DashboardDispatchRow | null }> {
-  const res = await dashboardJson("POST", "/api/dispatch/tasks", payload)
+  const res = await dashboardJson("POST", "/api/dispatch/tasks", payload, { origin: payload.origin })
   if ((res.status === 201 || res.status === 200) && res.json?.ok === true) {
     const rawStatus = str(res.json.status)
     return {
@@ -152,7 +152,8 @@ export async function dashboardCreateDispatchTask(
       task: toDispatchRow(res.json.task),
     }
   }
-  throw new DashboardUnreachable(res.status, `post dispatch/tasks http ${res.status}${res.json?.error ? `: ${str(res.json.error)}` : ""}`)
+  const err = str(res.json?.error).slice(0, 120)
+  throw new DashboardUnreachable(res.status, `post dispatch/tasks http ${res.status}${err ? `: ${err}` : ""}`)
 }
 
 export interface CreateHandoffPayload {
@@ -170,7 +171,7 @@ export type CreateHandoffOutcome =
 
 /** POST /api/dispatch/handoffs — idempotent brain handoff task. */
 export async function dashboardCreateHandoff(payload: CreateHandoffPayload): Promise<CreateHandoffOutcome> {
-  const res = await dashboardJson("POST", "/api/dispatch/handoffs", payload)
+  const res = await dashboardJson("POST", "/api/dispatch/handoffs", payload, { origin: payload.origin })
   if (res.status === 404) return { ok: false, error: "note_not_found" }
   if ((res.status === 201 || res.status === 200) && res.json?.ok === true) {
     return {
@@ -180,7 +181,8 @@ export async function dashboardCreateHandoff(payload: CreateHandoffPayload): Pro
       origin: res.json.origin === "jeremie" ? "jeremie" : "unknown",
     }
   }
-  throw new DashboardUnreachable(res.status, `post dispatch/handoffs http ${res.status}${res.json?.error ? `: ${str(res.json.error)}` : ""}`)
+  const err = str(res.json?.error).slice(0, 120)
+  throw new DashboardUnreachable(res.status, `post dispatch/handoffs http ${res.status}${err ? `: ${err}` : ""}`)
 }
 
 export interface ClaimDispatchPayload {

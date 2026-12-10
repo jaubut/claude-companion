@@ -151,6 +151,36 @@ describe("listPrLedger: pr:flow-round rows keyed by PR url", () => {
     expect(ledgerRows.map((r) => r.action)).toEqual(["pr:flow-round", "pr:local-gates"])
     expect(stageFields(task, ledgerRows, NOW).shepherd).toEqual({ ci: "passing", review: "approved", parked: false })
   })
+
+  test("a parked done=1 PR still reads its rounds; a merged done=1 PR does not", async () => {
+    const parkedId = "b".repeat(32)
+    const mergedId = "c".repeat(32)
+    const parkedUrl = "https://github.com/jaubut/dash/pull/50"
+    const mergedUrl = "https://github.com/jaubut/dash/pull/51"
+    const parked = t({ id: parkedId, dispatch_status: "completed", dispatch_pr_url: parkedUrl, done: 1 })
+    const merged = t({ id: mergedId, dispatch_status: "completed", dispatch_pr_url: mergedUrl, done: 1 })
+    const park = act("pr:needs-human", { reason: "auth", url: parkedUrl }, "2026-10-16 12:00:00", parkedId)
+    const oldPark = act("pr:needs-human", { reason: "old", url: mergedUrl }, "2026-10-16 12:00:00", mergedId)
+    const outcome = act("outcome:merged", {}, "2026-10-16 12:01:00", mergedId)
+    const parkedRound = act("pr:flow-round", { url: parkedUrl, verdict: "CHANGES", findings: [] }, "2026-10-16 12:02:00", parkedUrl)
+    const mergedRound = act("pr:flow-round", { url: mergedUrl, verdict: "APPROVE", findings: [] }, "2026-10-16 12:03:00", mergedUrl)
+    let roundArgs: unknown[] = []
+    const query: QueryFn = async (sql, args) => {
+      if (sql.includes("target_kind = 'task'")) return [outcome, oldPark, park].filter((r) => args.includes(String(r.target_id)))
+      if (sql.includes("FROM agent_activity")) {
+        roundArgs = args
+        return [mergedRound, parkedRound].filter((r) => args.includes(JSON.parse(String(r.meta)).url))
+      }
+      return []
+    }
+    const out = await listPrLedger(query, [parked, merged])
+    expect(roundArgs).toContain(parkedUrl)
+    expect(roundArgs).not.toContain(mergedUrl)
+    expect(out.get(parkedId)?.map((r) => r.action)).toEqual(["pr:flow-round", "pr:needs-human"])
+    expect(out.get(mergedId)?.some((r) => r.action === "pr:flow-round")).toBe(false)
+    expect(stageFields(parked, out.get(parkedId) ?? [], NOW)).toMatchObject({ stage: "shepherd", shepherd: { review: "changes" } })
+    expect(stageFields(merged, out.get(mergedId) ?? [], NOW).stage).toBe("merged")
+  })
 })
 
 describe("poller: stage fields on the wire and counts", () => {
