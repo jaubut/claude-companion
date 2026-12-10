@@ -112,10 +112,12 @@ export function syncPrGateButtons(
   state: "open" | "merged" | "closed" | "deployed",
   deployRepo?: string | null,
   engine: A2UIEngineDeps = {},
+  reviewState?: "approved" | "changes_requested" | "pending",
 ): void {
   const isTerminal = state !== "open"
+  const reviewBlocked = reviewState !== undefined && reviewState !== "approved"
   const components: A2UIComponent[] = [
-    { id: "merge_btn", component: "Button", label: state === "merged" || state === "deployed" ? "Merged" : "Merge PR", variant: "primary", action: { name: "pr.merge" }, disabled: isTerminal },
+    { id: "merge_btn", component: "Button", label: state === "merged" || state === "deployed" ? "Merged" : reviewBlocked ? "Review required" : "Merge PR", variant: "primary", action: { name: "pr.merge" }, disabled: isTerminal || reviewBlocked },
     { id: "close_btn", component: "Button", label: state === "closed" ? "Closed" : "Close PR", variant: "secondary", action: { name: "pr.close" }, disabled: isTerminal },
     ...(state === "deployed"
       ? [{ id: "deploy_btn", component: "Button" as const, label: "Deployed", variant: "secondary", action: { name: "pr.deploy", ...(deployRepo ? { context: { repo: deployRepo } } : {}) }, disabled: true }]

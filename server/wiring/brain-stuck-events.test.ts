@@ -36,12 +36,12 @@ function gateCardHarness(prNum: number, execOverride?: ExecFn) {
   const db = new Database(":memory:")
   db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, action TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')))")
   const exec: ExecFn = execOverride ?? (async (sql, args) => ({ rows: db.query(sql).all(...(args as never[])) as never[], affected: 0 }))
-  const state = { headSha: "a".repeat(40) }
+  const state = { headSha: "a".repeat(40), prState: "OPEN" }
   const gh: GhFn = async () => ({
     code: 0,
     stderr: "",
     stdout: JSON.stringify({
-      state: "OPEN",
+      state: state.prState,
       isDraft: false,
       headRefName: "dispatch/review-gate",
       headRefOid: state.headSha,
@@ -76,7 +76,7 @@ function gateCardHarness(prNum: number, execOverride?: ExecFn) {
     exec,
     flow: (verdict: "APPROVE" | "CHANGES", head = state.headSha) => insert("pr:flow-round", { repo: "jaubut/r", pr: prNum, head, round: 1, verdict, findings: [] }),
     approve: () => insert("pr:approved-merge", { approvedHeadSha: state.headSha, approvedAt: new Date().toISOString(), by: "jeremie" }),
-    stuck: () => insert("pr:brain-event", { repo: "r", pr: prNum, kind: "stuck-parked", stuck_key: `park:${prNum}`, reason: "human merge" }),
+    stuck: (reason = "human merge") => insert("pr:brain-event", { repo: "r", pr: prNum, kind: "stuck-parked", stuck_key: `park:${prNum}`, reason }),
     emit: (m: Record<string, unknown> = meta(prNum, { url: prUrl })) => emitStuckPrGateCard(m, {
       gh,
       exec,
@@ -485,6 +485,76 @@ describe("the reader", () => {
       await reader.tick()
       expect(h.turns).toHaveLength(1)
       expect(getJsonPointer(getSurfaceDataModel(findA2UITurn("pr-jaubut-r-719")!.card!), "/pr/headSha")).toBe(h.state.headSha)
+    })
+
+    test("reloads a pending retry after restart and emits once the same head is approved", async () => {
+      const h = gateCardHarness(720)
+      h.stuck()
+      let cursor: string | null = "0"
+      let stored: string | null = null
+      let now = 1_000_000
+      const makeReader = () => createStuckEvents({
+        exec: h.exec,
+        event: () => {},
+        getCursor: () => cursor,
+        setCursor: (id) => { cursor = id },
+        now: () => now,
+        log: (line) => { h.logs.push(line) },
+        onStuckRow: h.emit,
+        getGateRetries: () => stored,
+        setGateRetries: (value) => { stored = value },
+      })
+      await makeReader().tick()
+      expect(cursor).toBe("1")
+      expect(h.turns).toEqual([])
+      expect(String(stored)).toContain(url(720))
+      h.flow("APPROVE")
+      now += GREEN_POLL_MS
+      await makeReader().tick()
+      expect(h.turns).toHaveLength(1)
+      expect(getJsonPointer(getSurfaceDataModel(findA2UITurn("pr-jaubut-r-720")!.card!), "/pr/headSha")).toBe(h.state.headSha)
+    })
+
+    test("durably untracks terminal and tainted candidates", async () => {
+      const h = gateCardHarness(721)
+      h.stuck()
+      let cursor: string | null = "0"
+      let stored: string | null = null
+      let now = 1_000_000
+      const reader = createStuckEvents({
+        exec: h.exec,
+        event: () => {},
+        getCursor: () => cursor,
+        setCursor: (id) => { cursor = id },
+        now: () => now,
+        log: (line) => { h.logs.push(line) },
+        onStuckRow: h.emit,
+        getGateRetries: () => stored,
+        setGateRetries: (value) => { stored = value },
+      })
+      await reader.tick()
+      expect(String(stored)).toContain(url(721))
+      h.state.prState = "CLOSED"
+      now += GREEN_POLL_MS
+      await reader.tick()
+      expect(String(stored)).toBe("[]")
+
+      const tainted = gateCardHarness(722)
+      tainted.stuck("tainted (web) PR requires human review")
+      let taintedStore: string | null = null
+      const taintedReader = createStuckEvents({
+        exec: tainted.exec,
+        event: () => {},
+        getCursor: () => "0",
+        setCursor: () => {},
+        now: () => now,
+        log: () => {},
+        onStuckRow: tainted.emit,
+        getGateRetries: () => taintedStore,
+        setGateRetries: (value) => { taintedStore = value },
+      })
+      await taintedReader.tick()
+      expect(String(taintedStore)).toBe("[]")
     })
 
     test("emits with explicit approval and no flow round when no current-head CHANGES exists", async () => {

@@ -3,7 +3,6 @@ import {
   type A2UIEngineDeps,
   getSurfaceDataModel,
   resolveA2UIContext,
-  updateSurfaceComponents,
   updateSurfaceData,
   validateA2UIActionRequest,
 } from "./a2ui"
@@ -22,7 +21,7 @@ import { isReservedAction } from "./a2ui-pr-state"
 import { BRAIN_THREAD } from "./brain"
 import { markLiveSqld } from "./dashboard-client"
 import { type Turn, appendTurn, findA2UITurn, getTurn, setTurnCard } from "./orchestrator-chat"
-import { headReview } from "./pr-review-ledger"
+import { hasLedgerApproval, headReview } from "./pr-review-ledger"
 import type { ExecFn } from "./tls-sqld"
 import { type OutboundPayload, type OutboundRecord, payloadHash, policyRefusal, sendable } from "./outbound"
 import { realGh } from "./triage-pr"
@@ -97,26 +96,23 @@ async function runActionForTurn(
     if (!repo || !prNum || req.surfaceId !== prSurfaceId(repo, prNum)) return fail(403, "pr_surface_mismatch")
     const deployRepo = typeof prModel.deployRepo === "string" ? prModel.deployRepo : null
     const existingReason = typeof prModel.reason === "string" && prModel.reason.trim() ? prModel.reason.trim() : null
+    const exec = deps.exec ?? liveActionExec
     const hydrated = await hydratePrGateData(
       { repo, pr: prNum, deployRepo, ...(existingReason ? { reason: existingReason } : {}) },
       deps.gh ?? realGh,
-      deps.exec,
+      exec,
     )
     if (!hydrated.ok) return { status: hydrated.status, body: hydrated.body }
+    const review = await headReview(exec, hydrated.pr.url, hydrated.pr.headSha).catch(() => "error" as const)
+    if (review === "error") return fail(503, "tls_sqld_unreachable")
     const nextPr = {
       ...hydrated.pr,
+      ...(review?.verdict === "CHANGES" ? { reviewState: "changes_requested" as const } : {}),
       ...(existingReason ? { reason: existingReason } : prModel.reason !== undefined ? { reason: null } : {}),
     }
     const patched = updateSurfaceData(req.surfaceId, "/pr", nextPr, scopedEngine)
     if (!patched.ok) return fail(patched.status, patched.error)
-    syncPrGateButtons(req.surfaceId, nextPr.state, deployRepo, scopedEngine)
-    if (nextPr.state === "open" && nextPr.reviewState !== "approved") {
-      updateSurfaceComponents(
-        req.surfaceId,
-        [{ id: "merge_btn", component: "Button", label: "Review required", variant: "primary", action: { name: "pr.merge", context: { repo, pr: prNum } }, disabled: true }],
-        scopedEngine,
-      )
-    }
+    syncPrGateButtons(req.surfaceId, nextPr.state, deployRepo, scopedEngine, nextPr.reviewState)
     const outBody: Record<string, unknown> = {
       ok: true,
       surfaceId: req.surfaceId,
@@ -166,15 +162,19 @@ async function runActionForTurn(
         return fail(409, "head_moved", { expected: expectedSha, actual: live.pr.headSha })
       }
       let review
+      let ledgerApproved = false
       try {
-        review = await headReview(exec, live.pr.url, live.pr.headSha)
+        const reviewPromise = headReview(exec, live.pr.url, live.pr.headSha)
+        const approvalPromise = hasLedgerApproval(exec, live.pr.url, live.pr.headSha)
+        review = await reviewPromise
+        ledgerApproved = await approvalPromise
       } catch {
         return fail(503, "tls_sqld_unreachable")
       }
-      if (review?.verdict !== "APPROVE") {
+      if (review?.verdict === "CHANGES" || (review?.verdict !== "APPROVE" && !ledgerApproved)) {
         const reasons = review?.verdict === "CHANGES"
           ? [`ledger review CHANGES on this head (${review.action})`]
-          : ["no ledger APPROVE on this head (pr:review / pr:flow-round)"]
+          : ["no current-head reviewer APPROVE or live pr:approved-merge"]
         return fail(409, "not_approved", { reasons, head: live.pr.headSha })
       }
     }

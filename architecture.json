@@ -231,7 +231,7 @@
         },
         {
           "path": "lib/a2ui-pr-state.ts",
-          "lines": 128,
+          "lines": 130,
           "kind": "lib",
           "exports": [
             "GhCheck",
@@ -4779,7 +4779,7 @@
         },
         {
           "path": "lib/pr-gate-retry.ts",
-          "lines": 31,
+          "lines": 90,
           "kind": "lib",
           "exports": [
             "createPrGateRetry"
@@ -10350,7 +10350,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 586,
+          "lines": 595,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -12282,15 +12282,6 @@
             "lib/a2ui-actions.ts"
           ]
         },
-        "updateSurfaceComponents": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-actions.ts",
-            "lib/a2ui-macros.ts",
-            "lib/a2ui-pr-state.ts",
-            "wiring/brain-stuck-events.ts"
-          ]
-        },
         "updateSurfaceData": {
           "module": "lib/a2ui.ts",
           "callers": [
@@ -12532,6 +12523,16 @@
             "wiring/brain-stuck-events.ts"
           ]
         },
+        "hasLedgerApproval": {
+          "module": "lib/pr-review-ledger.ts",
+          "callers": [
+            "lib/a2ui-actions.ts",
+            "lib/a2ui-macros.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts"
+          ]
+        },
         "mergeAgentPr": {
           "module": "wiring/brain-pr-merge.ts",
           "callers": [
@@ -12743,6 +12744,14 @@
             "lib/a2ui-macros.ts"
           ]
         },
+        "updateSurfaceComponents": {
+          "module": "lib/a2ui.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "lib/a2ui-pr-state.ts",
+            "wiring/brain-stuck-events.ts"
+          ]
+        },
         "validateA2UIMessages": {
           "module": "lib/a2ui.ts",
           "callers": [
@@ -12894,15 +12903,6 @@
             "wiring/repo-view.ts",
             "wiring/resolver.ts",
             "wiring/triage.ts"
-          ]
-        },
-        "hasLedgerApproval": {
-          "module": "lib/pr-review-ledger.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts"
           ]
         },
         "DeployResult": {

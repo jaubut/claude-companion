@@ -498,6 +498,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     const headSha = "aaaa5555bbbb6666"
     const prUrl = "https://github.com/jaubut/claude-companion/pull/502"
     let verdict = "APPROVE"
+    let approvedMerge = false
     let mergeCalls = 0
     const gh: GhFn = async () => ({
       code: 0,
@@ -517,12 +518,9 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       }),
     })
     const exec: ExecFn = async (sql) => ({
-      rows: sql.includes("pr:approved-merge") || !verdict ? [] : [{
-        id: 1,
-        action: "pr:flow-round",
-        meta: JSON.stringify({ url: prUrl, repo: "claude-companion", pr: 502, head: headSha, round: 1, verdict, findings: [] }),
-        ts: "2026-12-09 10:00:00",
-      } as never],
+      rows: sql.includes("pr:approved-merge")
+        ? approvedMerge ? [{ id: 2, action: "pr:approved-merge", meta: JSON.stringify({ url: prUrl, approvedHeadSha: headSha, approvedAt: new Date().toISOString() }), ts: new Date().toISOString() } as never] : []
+        : verdict ? [{ id: 1, action: "pr:flow-round", meta: JSON.stringify({ url: prUrl, repo: "claude-companion", pr: 502, head: headSha, round: 1, verdict, findings: [] }), ts: "2026-12-09 10:00:00" } as never] : [],
       affected: 0,
     })
     const { call } = makeHarness({
@@ -535,6 +533,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     })
     const created = await call("POST", "/hooks/brain/ui", { macro: "pr", repo: "jaubut/claude-companion", pr: 502 }, { headers: AUTH })
     expect(created.status).toBe(200)
+    approvedMerge = true
     verdict = "CHANGES"
     const refreshed = await call(
       "POST",
@@ -545,6 +544,17 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     expect(refreshed.status).toBe(200)
     const components = (chat.getTurn(String(created.json.turnId))!.card!.messages![0] as A2UICreateSurfaceMessage).createSurface.components
     expect(components.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Review required", disabled: true })
+    verdict = "APPROVE"
+    const restored = await call(
+      "POST",
+      "/api/brain/a2ui/action",
+      { surfaceId: "pr-jaubut-claude-companion-502", turnId: String(created.json.turnId), action: { name: "pr.refresh" }, actionKey: "review-revalidation-restored" },
+      { headers: bearer },
+    )
+    expect(restored.status).toBe(200)
+    const restoredComponents = (chat.getTurn(String(created.json.turnId))!.card!.messages![0] as A2UICreateSurfaceMessage).createSurface.components
+    expect(restoredComponents.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Merge PR", disabled: false })
+    verdict = "CHANGES"
     const refused = await call(
       "POST",
       "/api/brain/a2ui/action",
@@ -554,6 +564,51 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     expect(refused.status).toBe(409)
     expect(refused.json.error).toBe("not_approved")
     expect(mergeCalls).toBe(0)
+  })
+
+  test("pr.merge accepts a live pr:approved-merge on the current head without a flow round", async () => {
+    const headSha = "cccc5555dddd6666"
+    const prUrl = "https://github.com/jaubut/claude-companion/pull/503"
+    const gh: GhFn = async () => ({
+      code: 0,
+      stderr: "",
+      stdout: JSON.stringify({
+        state: "OPEN",
+        isDraft: false,
+        headRefName: "dispatch/approved-merge-card",
+        headRefOid: headSha,
+        baseRefName: "main",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN",
+        url: prUrl,
+        title: "feat(a2ui): approved merge card",
+        labels: [],
+        statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
+      }),
+    })
+    const exec: ExecFn = async (sql) => ({
+      rows: sql.includes("pr:approved-merge") ? [{ id: 1, action: "pr:approved-merge", meta: JSON.stringify({ url: prUrl, approvedHeadSha: headSha, approvedAt: new Date().toISOString() }), ts: new Date().toISOString() } as never] : [],
+      affected: 0,
+    })
+    let mergeCalls = 0
+    const { call } = makeHarness({
+      gh,
+      exec,
+      prMerge: async () => {
+        mergeCalls++
+        return { status: 200, body: { ok: true, merged: true, url: prUrl, head: headSha } }
+      },
+    })
+    const created = await call("POST", "/hooks/brain/ui", { macro: "pr", repo: "jaubut/claude-companion", pr: 503 }, { headers: AUTH })
+    expect(created.status).toBe(200)
+    const merged = await call(
+      "POST",
+      "/api/brain/a2ui/action",
+      { surfaceId: "pr-jaubut-claude-companion-503", turnId: String(created.json.turnId), action: { name: "pr.merge" }, actionKey: "approved-merge-card-1" },
+      { headers: bearer },
+    )
+    expect(merged.status).toBe(200)
+    expect(mergeCalls).toBe(1)
   })
 
   test("email.confirm enforces Cc allowlist (including empty cc: []), posts Brain user turn, and guards terminal state", async () => {
@@ -1300,7 +1355,8 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       }),
     })
 
-    const { call } = makeHarness({ gh })
+    const emptyExec: ExecFn = async () => ({ rows: [], affected: 0 })
+    const { call } = makeHarness({ gh, exec: emptyExec })
     const created = await call(
       "POST",
       "/hooks/brain/ui",
@@ -1813,6 +1869,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
 
     const { call } = makeHarness({
       gh,
+      exec: async () => ({ rows: [], affected: 0 }),
       prClose: (p, d) => closeDeadPr(p, { gh, exec: async () => ({ rows: [], affected: 0 }), ...d }),
       deploy: async (repo) => ({
         ok: true,

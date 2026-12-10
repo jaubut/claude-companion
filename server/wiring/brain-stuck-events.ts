@@ -37,6 +37,7 @@ export const GREEN_POLL_MS = 3 * 60_000
 const CURSOR_KEY = "stuck-events-cursor"
 const SEEN_KEY = "stuck-events-seen"
 const GREEN_SEEN_KEY = "green-pr-wake-seen"
+const GATE_RETRY_KEY = "pr-gate-retry-v1"
 const COOLDOWN_MS = 6 * 60 * 60_000
 const GREEN_SEEN_TTL_MS = 7 * 24 * 60 * 60_000
 const REASON_MAX = 200
@@ -78,7 +79,9 @@ export interface StuckEventsDeps {
   cooldownMs?: number
   getSeen?: () => Record<string, number>
   setSeen?: (seen: Record<string, number>) => void
-  onStuckRow?: (m: Record<string, unknown>) => Promise<void> | void
+  onStuckRow?: (m: Record<string, unknown>) => Promise<"untrack" | void> | "untrack" | void
+  getGateRetries?: () => string | null
+  setGateRetries?: (raw: string) => void
   gh?: GhFn
   watchGreenPrs?: boolean
   greenPollMs?: number
@@ -171,12 +174,14 @@ export function createStuckEvents(deps: StuckEventsDeps) {
   /** Cached `(canonUrl#headSha)` pairs already inspected while green (including routine and tainted PRs). */
   const inspectedGreenHeads = new Set<string>()
   /** Bounded, expiring card candidates revalidated serially by the existing sweep. */
-  const gateRetries = createPrGateRetry()
+  const gateRetries = createPrGateRetry({ load: deps.getGateRetries, save: deps.setGateRetries })
 
-  async function callGateRow(m: Record<string, unknown>): Promise<void> {
+  async function callGateRow(m: Record<string, unknown>, now: number): Promise<void> {
     if (!deps.onStuckRow) return
     try {
-      await deps.onStuckRow(m)
+      const outcome = await deps.onStuckRow(m)
+      const url = typeof m.url === "string" ? m.url : ""
+      if (outcome === "untrack" && PR_URL.test(url)) gateRetries.untrack(url, now)
     } catch (err) {
       deps.log(`[stuck-events] onStuckRow failed: ${(err as Error)?.message ?? err}`)
     }
@@ -187,7 +192,7 @@ export function createStuckEvents(deps: StuckEventsDeps) {
     if (deps.onStuckRow && PR_GATE_CARD_KINDS.has(String(m.kind ?? "")) && PR_URL.test(url)) {
       gateRetries.track(url, m, now, GREEN_SEEN_TTL_MS)
     }
-    await callGateRow(m)
+    await callGateRow(m, now)
   }
 
   const loadSeen = (): Record<string, number> => (deps.getSeen ? deps.getSeen() : memSeen)
@@ -424,7 +429,7 @@ export function createStuckEvents(deps: StuckEventsDeps) {
         deps.setCursor(r.id)
       }
       await checkGreenPrWakes(now)
-      await gateRetries.retry(now, greenPollMs, callGateRow)
+      await gateRetries.retry(now, greenPollMs, (m) => callGateRow(m, now))
     } catch (err) {
       // An unhandled rejection exits the server, so nothing here may escape.
       deps.log(`[stuck-events] tick failed: ${(err as Error)?.message ?? err}`)
@@ -457,13 +462,13 @@ const liveStuckEventsExec: ExecFn = markLiveSqld((sql, args) => dispatchWiring.e
 export async function emitStuckPrGateCard(
   m: Record<string, unknown>,
   opts: { gh?: GhFn; exec?: ExecFn; engine?: A2UIEngineDeps; log?: (line: string) => void } = {},
-): Promise<void> {
+): Promise<"untrack" | void> {
   const log = opts.log ?? companionLog
   try {
     const kind = String(m.kind ?? "")
     if (!PR_GATE_CARD_KINDS.has(kind)) return
     const rawReason = String(m.reason ?? "")
-    if (/tainted \(/i.test(rawReason)) return
+    if (/tainted \(/i.test(rawReason)) return "untrack"
     const urlMatch = PARSED_PR_URL_RE.exec(String(m.url ?? ""))
     if (!urlMatch) return
     const fullRepo = urlMatch[1]!
@@ -485,7 +490,9 @@ export async function emitStuckPrGateCard(
       opts.gh ?? realGh,
       exec,
     )
-    if (!hydrated.ok || hydrated.pr.state !== "open" || hydrated.pr.ciState !== "green") return
+    if (!hydrated.ok) return
+    if (hydrated.pr.state !== "open") return "untrack"
+    if (hydrated.pr.ciState !== "green") return
 
     const surfaceId = prSurfaceId(fullRepo, prNum)
     const find = opts.engine?.findTurn ?? findA2UITurn
@@ -576,6 +583,8 @@ const stuckEvents = createStuckEvents({
   setSeen: (seen) => setKv(SEEN_KEY, JSON.stringify(seen)),
   getGreenSeen: () => readSeenKv(GREEN_SEEN_KEY),
   setGreenSeen: (seen) => setKv(GREEN_SEEN_KEY, JSON.stringify(seen)),
+  getGateRetries: () => getKv(GATE_RETRY_KEY),
+  setGateRetries: (raw) => setKv(GATE_RETRY_KEY, raw),
   gh: realGh,
   watchGreenPrs: true,
   log: companionLog,

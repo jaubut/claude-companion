@@ -89,12 +89,12 @@ stateDiagram-v2
     open --> closed : pr.refresh [GitHub state CLOSED]
 
     open --> review_blocked : stuck sweep [same-head approval lost -> update reviewState + disable Merge]
-    review_blocked --> open : stuck sweep [current-head APPROVE -> enable Merge]
+    review_blocked --> open : stuck sweep [current-head approval restored -> enable Merge]
     review_blocked --> review_blocked : pr.refresh [still unapproved, Merge stays disabled]
 
-    open --> merged : pr.merge [headSha matches && current-head review APPROVE && mergeGate ok -> gh pr merge]
+    open --> merged : pr.merge [headSha matches && no current-head CHANGES && (review APPROVE || live pr:approved-merge) && mergeGate ok -> gh pr merge]
     open --> open : pr.merge [409 not_approved / head_moved / base_moved / gate_unavailable, or 403 gate stop]
-    review_blocked --> review_blocked : pr.merge [current-head review not APPROVE -> 409 not_approved]
+    review_blocked --> review_blocked : pr.merge [no approval or current-head CHANGES -> 409 not_approved]
     open --> merged : pr.merge self-heal [not_open + liveState == MERGED, replay=true]
     open --> closed : pr.merge self-heal [not_open + liveState == CLOSED -> 409]
 
@@ -111,7 +111,7 @@ stateDiagram-v2
     merged --> deploy_req : pr.deploy [manual deploy repo -> appends Brain user turn]
 ```
 
-Automatic stuck-card candidates create no surface while unapproved. The existing stuck sweep retries at most 30 candidates serially every three minutes for seven days, emitting on current-head approval and revoking a same-head surface if approval is later lost.
+Automatic stuck-card candidates create no surface while unapproved. Persisted in `brain_kv`, at most 30 candidates retain their original expiry and last-attempt time across restarts; the existing stuck sweep retries them serially every three minutes for seven days, emitting on current-head approval and revoking a same-head surface if approval is later lost. Terminal and tainted PRs are untracked.
 
 ### 2B. Outbound Email Card (`surfaceId: outbound-<id>`, `/email/state` + `outbound_actions.status`)
 
