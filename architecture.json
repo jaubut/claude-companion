@@ -150,7 +150,7 @@
         },
         {
           "path": "lib/a2ui-actions.ts",
-          "lines": 599,
+          "lines": 597,
           "kind": "lib",
           "exports": [
             "handleA2UIAction"

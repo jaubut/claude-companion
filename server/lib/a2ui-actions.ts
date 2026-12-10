@@ -161,21 +161,19 @@ async function runActionForTurn(
       if (live.pr.headSha !== expectedSha) {
         return fail(409, "head_moved", { expected: expectedSha, actual: live.pr.headSha })
       }
-      let review
-      let ledgerApproved = false
       try {
-        const reviewPromise = headReview(exec, live.pr.url, live.pr.headSha)
-        const approvalPromise = hasLedgerApproval(exec, live.pr.url, live.pr.headSha)
-        review = await reviewPromise
-        ledgerApproved = await approvalPromise
+        const [review, ledgerApproved] = await Promise.all([
+          headReview(exec, live.pr.url, live.pr.headSha),
+          hasLedgerApproval(exec, live.pr.url, live.pr.headSha),
+        ])
+        if (review?.verdict === "CHANGES" || (review?.verdict !== "APPROVE" && !ledgerApproved)) {
+          const reasons = review?.verdict === "CHANGES"
+            ? [`ledger review CHANGES on this head (${review.action})`]
+            : ["no current-head reviewer APPROVE or live pr:approved-merge"]
+          return fail(409, "not_approved", { reasons, head: live.pr.headSha })
+        }
       } catch {
         return fail(503, "tls_sqld_unreachable")
-      }
-      if (review?.verdict === "CHANGES" || (review?.verdict !== "APPROVE" && !ledgerApproved)) {
-        const reasons = review?.verdict === "CHANGES"
-          ? [`ledger review CHANGES on this head (${review.action})`]
-          : ["no current-head reviewer APPROVE or live pr:approved-merge"]
-        return fail(409, "not_approved", { reasons, head: live.pr.headSha })
       }
     }
     const mergeFn = deps.prMerge ?? mergeAgentPr

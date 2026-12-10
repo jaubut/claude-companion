@@ -611,6 +611,63 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     expect(mergeCalls).toBe(1)
   })
 
+  test("pr.merge handles concurrent review-ledger failures without an unhandled rejection", async () => {
+    const headSha = "eeee5555ffff6666"
+    const prUrl = "https://github.com/jaubut/claude-companion/pull/504"
+    let failReads = false
+    let mergeCalls = 0
+    const gh: GhFn = async () => ({
+      code: 0,
+      stderr: "",
+      stdout: JSON.stringify({
+        state: "OPEN",
+        isDraft: false,
+        headRefName: "dispatch/ledger-outage",
+        headRefOid: headSha,
+        baseRefName: "main",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN",
+        url: prUrl,
+        title: "feat(a2ui): ledger outage",
+        labels: [],
+        statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
+      }),
+    })
+    const exec: ExecFn = async () => {
+      if (failReads) throw new Error("dashboard unavailable")
+      return { rows: [], affected: 0 }
+    }
+    const { call } = makeHarness({
+      gh,
+      exec,
+      prMerge: async () => {
+        mergeCalls++
+        return { status: 200, body: { ok: true, merged: true, url: prUrl, head: headSha } }
+      },
+    })
+    const created = await call("POST", "/hooks/brain/ui", { macro: "pr", repo: "jaubut/claude-companion", pr: 504 }, { headers: AUTH })
+    expect(created.status).toBe(200)
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+    process.on("unhandledRejection", onUnhandled)
+    try {
+      failReads = true
+      const refused = await call(
+        "POST",
+        "/api/brain/a2ui/action",
+        { surfaceId: "pr-jaubut-claude-companion-504", turnId: String(created.json.turnId), action: { name: "pr.merge" }, actionKey: "ledger-outage-1" },
+        { headers: bearer },
+      )
+      await Bun.sleep(10)
+      expect(refused.status).toBe(503)
+      expect(refused.json.error).toBe("tls_sqld_unreachable")
+      expect(mergeCalls).toBe(0)
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off("unhandledRejection", onUnhandled)
+    }
+  })
+
   test("email.confirm enforces Cc allowlist (including empty cc: []), posts Brain user turn, and guards terminal state", async () => {
     const { call, broadcasts, enqueuedTurns } = makeHarness()
 

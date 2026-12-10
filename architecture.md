@@ -15,9 +15,9 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/agy-feed.ts` | 1275 ⚠ 1275 > cap 600 | lib | 37 | state: pendingToolsBySession: Map, let cachedRecentAgyConversations, offsets: Map, raisedAgyQuestions: Map, let timer, activeAgyProcs: Set |
 | `lib/sessions.ts` | 659 ⚠ 659 > cap 600 | lib | 26 | state: sessions: Map, archived: Map, headlessIds: Set, listeners: Set, let pidDeadAdopter, let pruneTimer, let titleResolver, resolvingTitle: Set |
 | `lib/discover.ts` | 614 ⚠ 614 > cap 600 | lib | 18 | state: let firstDone, let firstExpected, let resolveFirst |
-| `lib/a2ui-actions.ts` | 599 | lib | 1 | state: inFlightActions: Map |
 | `lib/auto-compact.ts` | 599 | lib | 18 |  |
 | `wiring/brain.ts` | 598 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
+| `lib/a2ui-actions.ts` | 597 | lib | 1 | state: inFlightActions: Map |
 | `lib/a2ui-macros.ts` | 596 | lib | 14 |  |
 | `lib/dispatch-tasks.ts` | 596 | lib | 55 |  |
 | `wiring/brain-stuck-events.ts` | 595 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
