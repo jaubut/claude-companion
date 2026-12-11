@@ -589,6 +589,8 @@ describe("the reader", () => {
   test("watchGreenPrs batches gh pr list per repo, throttles checks, skips tainted PRs, strips shell metacharacters, and wakes once per (prUrl, headSha)", async () => {
     expect(needsPrMergeCard({ files: ["server/lib/foo.ts"], labels: [] })).toBeNull()
     expect(needsPrMergeCard({ files: ["brain/CLAUDE.md"], labels: [] })).toBe("touches human-merge path (brain/CLAUDE.md)")
+    expect(needsPrMergeCard({ files: ["brain/GEMINI.md"], labels: [] })).toBe("touches human-merge path (brain/GEMINI.md)")
+    expect(needsPrMergeCard({ files: [".gemini/styleguide.md"], labels: [] })).toBe("touches human-merge path (.gemini/styleguide.md)")
     expect(needsPrMergeCard({ files: ["db/migrations/004.sql"], labels: [] })).toBe("touches prod-schema path (db/migrations/004.sql)")
     expect(needsPrMergeCard({ files: ["src/index.ts"], labels: ["client-origin"] })).toBe("client-origin PR")
     expect(needsPrMergeCard({ files: ["src/index.ts"], labels: [], origin: "client" })).toBe("client-origin PR")

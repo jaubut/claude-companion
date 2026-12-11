@@ -32,6 +32,8 @@ const REASON_MAX = 300
 // Same as pr-shepherd.ts HOLD_LABEL.
 const HOLD_LABEL = /do-not-merge|dnm|(^|[^a-z])wip([^a-z]|$)/i
 const TOOL_FILES = ["pr-gate.ts", "dep-lane.ts", "pr-shepherd-policy.ts", "client-origin.ts"]
+/** Antigravity's rule files (brain/GEMINI.md → CLAUDE.md). claude-config's gate predates them, so this adds them on top. */
+const GEMINI_RULES_RE = /(?:^|\/)(?:GEMINI\.md$|\.gemini\/)/
 
 interface GateInput { paths: string[]; holdLabels: string[]; approved: boolean; pathsIncomplete?: boolean; taint?: { origin: string; sensitive: string[]; stamped: boolean; truncated?: boolean } }
 interface GateStop { stop: string; action: string; reason: string }
@@ -178,10 +180,11 @@ async function check(deps: GateDeps, pr: GatePr, dir: string): Promise<GateResul
     rows = await readOrigins(head.url)
   }
   const origin = tools.leastTrusted(rows.map((r: Row) => (r.origin ?? null) as string | null))
+  const sensitive = new RegExp(`${tools.SENSITIVE_RE.source}|${GEMINI_RULES_RE.source}`, tools.SENSITIVE_RE.flags)
   let taint: GateInput["taint"]
   if (tools.isTainted(origin)) {
     const diff = await deps.gh(["pr", "diff", head.url])
-    const t = { origin, stamped: false, ...tools.taintedSensitive(newNames, diff.code === 0 ? diff.stdout : null, tools.SENSITIVE_RE) }
+    const t = { origin, stamped: false, ...tools.taintedSensitive(newNames, diff.code === 0 ? diff.stdout : null, sensitive) }
     if (t.truncated || tools.policy(origin, "merge-sensitive") === "DENY") taint = t
   }
 
@@ -192,7 +195,9 @@ async function check(deps: GateDeps, pr: GatePr, dir: string): Promise<GateResul
   if (again.base !== head.base) return { ok: false, status: 409, error: "base_moved", extra: {} }
 
   const holdLabels = again.labels.filter((l) => HOLD_LABEL.test(l))
-  const stop = tools.gateVerdict(tools.liveGateInput({ paths, holdLabels, approved: pr.approved === true, taint }, paths, holdLabels, tools.SENSITIVE_RE))
+  const gemini = pr.approved === true ? [] : paths.filter((p) => GEMINI_RULES_RE.test(p))
+  const stop = tools.gateVerdict(tools.liveGateInput({ paths, holdLabels, approved: pr.approved === true, taint }, paths, holdLabels, sensitive))
+    ?? (gemini.length ? { stop: "human-merge-path", action: "park", reason: `touches ${gemini.join(", ")} — human merge only` } : null)
   if (stop) return { ok: false, status: 403, error: stop.stop, extra: { action: stop.action, reason: stop.reason.slice(0, REASON_MAX), head: head.sha } }
   return { ok: true, head: head.sha, base: head.base }
 }

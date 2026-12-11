@@ -54,6 +54,17 @@ describe("mergeGate: the verdict", () => {
     const diff = "diff --git a/memory/x.md b/memory/x.md\n"
     expect(await run(world({ origin: null, files: "memory/x.md\t\n", diff }), tools)).toMatchObject({ status: 403, error: "tainted-sensitive" })
   })
+  test("Antigravity rule files are a human-merge path even when claude-config's gate doesn't list them", async () => {
+    expect(await run(world({ files: "brain/GEMINI.md\t\n" }), tools)).toEqual({
+      ok: false, status: 403, error: "human-merge-path", extra: { action: "park", reason: "touches brain/GEMINI.md — human merge only", head: SHA },
+    })
+    expect(await run(world({ files: ".gemini/settings.toml\t\n" }), tools)).toMatchObject({ status: 403, error: "human-merge-path" })
+    expect(await mergeGate(world({ files: "brain/GEMINI.md\t\n" }), { url: URL, approved: true }, { tools })).toEqual({ ok: true, head: SHA, base: "main" })
+    const diff = "diff --git a/brain/GEMINI.md b/brain/GEMINI.md\n"
+    expect(await mergeGate(world({ origin: "web", files: "brain/GEMINI.md\t\n", diff }), { url: URL, approved: true }, { tools })).toMatchObject({
+      status: 403, error: "tainted-sensitive",
+    })
+  })
   test("a tainted PR on plain paths passes", async () => {
     expect(await run(world({ origin: "web" }), tools)).toEqual({ ok: true, head: SHA, base: "main" })
   })
