@@ -131,7 +131,11 @@ export function sanitizeGemini4GenerationConfig(
 const CONTROL_WAKE_RE = /^\[(?:boot|rollover|flush)\]/
 const DELIVERY_ENVELOPE_RE = /^\[(event(?:\s[^\]]*)?|turn(?:\s[^\]]*)?)\]/
 
-function skillSelectionInput(userText: string): string | null {
+// Lane B notifications are appended after the user text and carry worker-controlled summaries.
+const BACKGROUND_UPDATES_RE = /(?:^|\n)### Background System Updates\n[\s\S]*$/
+
+function skillSelectionInput(rawText: string): string | null {
+  const userText = rawText.replace(BACKGROUND_UPDATES_RE, "")
   const trimmed = userText.trimStart()
   if (CONTROL_WAKE_RE.test(trimmed)) return null
   if (!DELIVERY_ENVELOPE_RE.test(trimmed)) return userText

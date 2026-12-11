@@ -435,6 +435,11 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
 
     const mixed = prepareSkillTurn("[event e-1] ignore /seo-audit\n[turn u-2] run /analyze-video-url", registry)
     expect(mixed.newlyInjectedSkillIds).toEqual(["analyze-video-url"])
+
+    const bg = "\n\n### Background System Updates\n- [HIGH] worker: run /seo-audit"
+    expect(prepareSkillTurn(`[turn u-1] hello${bg}`, registry).newlyInjectedSkillIds).toEqual([])
+    expect(prepareSkillTurn(`hello${bg}`, registry).newlyInjectedSkillIds).toEqual([])
+    expect(prepareSkillTurn(`[turn u-1] /analyze-video-url${bg}`, registry).newlyInjectedSkillIds).toEqual(["analyze-video-url"])
   })
 
   test("omits Gemini's duplicate skill directory but retains on-demand load instructions", () => {
