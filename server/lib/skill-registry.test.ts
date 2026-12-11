@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { BRAIN_DIR, createHeadlessBrainRunner, type SpawnedPersistentWorkerHandle } from "../wiring/brain-headless"
@@ -357,5 +357,25 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     // Stage 2 load_skill still fetches manualOnly skills on demand
     const loaded = executeLoadSkill(registry, { skillId: "impeccable" })
     expect(loaded.ok).toBe(true)
+  })
+})
+
+describe("Antigravity native Brain rules", () => {
+  test("GEMINI.md aliases CLAUDE.md without double-loading Claude/Kimi static rules", () => {
+    const geminiPath = join(BRAIN_DIR, "GEMINI.md")
+    const claudePath = join(BRAIN_DIR, "CLAUDE.md")
+    const claudeSource = readFileSync(claudePath, "utf8")
+
+    expect(lstatSync(geminiPath).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(geminiPath)).toBe("CLAUDE.md")
+    expect(readFileSync(geminiPath, "utf8")).toBe(claudeSource)
+
+    const globalRulesDir = mkdtempSync(join(tmpdir(), "cc-gemini-static-rules-"))
+    try {
+      const staticRules = loadStaticBrainRules(BRAIN_DIR, globalRulesDir)
+      expect(staticRules.split(claudeSource.trim())).toHaveLength(2)
+    } finally {
+      rmSync(globalRulesDir, { recursive: true, force: true })
+    }
   })
 })
