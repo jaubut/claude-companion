@@ -69,7 +69,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/worker-stream.hot.ts` | 370 | lib | 10 | state: SUBCOMMAND_TOOLS: Set, NOISE_COMMANDS: Set |
 | `wiring/resolver.ts` | 370 | lib | 13 |  |
 | `lib/brain-store.ts` | 369 | lib | 33 |  |
-| `lib/brain-turn-harness.ts` | 364 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
+| `lib/brain-turn-harness.ts` | 368 | lib | 11 | state: let defaultRegistry, let defaultRegistryDir |
 | `lib/gauge.ts` | 362 | lib | 19 |  |
 | `lib/codex-feed.ts` | 355 | lib | 1 | state: offsets: Map, lineCounts: Map, callsByThread: Map, let timer |
 | `lib/dashboard-dispatch.ts` | 352 | lib | 22 |  |
