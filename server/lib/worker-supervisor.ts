@@ -451,6 +451,8 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const builder = `builder-${deps.host.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-${repoSlug}-${taskId}`
         // Use `:` separator on turn 2+ (`:` is forbidden in TASK_ID_RE so it can never collide with another taskId).
         const myJobId = myTurn === 1 ? taskId : `${taskId}:t${myTurn}`
+        let workerTmpDir: string | undefined, workerEnv: NodeJS.ProcessEnv
+        try { workerEnv = buildWorkerEnv(process.env, taskId, existing?.builder ?? builder, secrets, { onTempDir: (dir) => { workerTmpDir = dir } }) } catch (err) { return { ok: false, status: 500, error: err instanceof Error ? err.message : "worker_env_failed" } }
 
         const task: InternalTask = existing ?? {
           taskId, repo, repoDir, title, builder, family, model: effectiveModel, branch: wt.branch, worktree: wt.worktree, sessionId,
@@ -478,8 +480,6 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const branchNote = otherBranch ? `[Resumed worktree is on branch ${otherBranch}, not dispatch/${taskId}: keep working on it, uncommitted work is intact.]\n\n` : ""
         const effectivePrompt = composeWorkerPrompt({ prompt, resume, worktree: task.worktree, branchNote, designContext: dCtx, maxChars: PROMPT_MAX, targetBranch: task.targetBranch })
         const invocation = buildHeadlessWorkerInvocation({ family, prompt: effectivePrompt, sessionId: task.sessionId, resume, mode, agent, model: effectiveModel ?? undefined, dbMcp: { role: dbMcpRole, home: deps.home, worktree: task.worktree } })
-        let workerTmpDir: string | undefined
-        const workerEnv = buildWorkerEnv(process.env, taskId, task.builder, secrets, { onTempDir: (dir) => { workerTmpDir = dir } })
         task.logFile = join(dirname(stateFile), "companion-worker-logs", `${taskId}.t${myTurn}`); task.logOffset = 0
         const failed = runTurn(task, (cb) => spawnWorker({
           cmd: invocation.cmd, args: invocation.args, cwd: task.worktree, env: { ...workerEnv, ...invocation.env }, tmpDir: workerTmpDir, logFile: task.logFile!, ...cb,

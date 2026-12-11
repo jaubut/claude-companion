@@ -107,7 +107,7 @@ function createWorkerRunTmpDir(env: NodeJS.ProcessEnv, opts: WorkerEnvOptions): 
   const fallback = join(opts.fallbackTmpDir ?? tmpdir(), "companion-workers")
   const tank = opts.tankDir ?? "/tank"
   const configured = env.COMPANION_WORKER_TMPDIR?.trim()
-  const preferred = configured || (existsSync(tank) ? join(tank, "tmp", "companion-workers") : null)
+  const preferred = (configured ? resolve(configured) : null) || (existsSync(tank) ? join(tank, "tmp", "companion-workers") : null)
   for (const root of new Set(preferred ? [preferred, fallback] : [fallback])) {
     if (!writableDirectory(root)) continue
     try {
