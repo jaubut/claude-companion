@@ -105,15 +105,34 @@ export async function ensureWorktree(
   return { ok: true, worktree, branch }
 }
 
-/** `git status --porcelain --ignored` of a worktree: changed, untracked and ignored paths (a render in out/, a .env copy:
- *  `git worktree remove` deletes ignored files without asking), or null when it can't be read (never "clean"). */
-export async function worktreeDirtyPaths(sh: ShFn, worktree: string): Promise<string[] | null> {
-  const res = await sh("git", ["-C", worktree, "status", "--porcelain", "--ignored"], { cwd: worktree, timeoutMs: 10_000 })
-  return res.ok ? res.out.split("\n").filter((l) => l.trim()) : null
+const REGENERABLE_IGNORED_DIRS = new Set(["node_modules", "target", "dist", ".astro", ".kimi-code", ".next", ".nuxt", ".turbo", ".vite"])
+
+function regenerableIgnoredPath(line: string): boolean {
+  if (!line.startsWith("!! ")) return false
+  const path = line.slice(3).replace(/\/+$/, "")
+  return path.split("/").some((part) => REGENERABLE_IGNORED_DIRS.has(part))
 }
 
-/** Removes a finished task's worktree and local branch only when nothing is lost: clean (ignored files
- *  included), and HEAD on a remote branch (or the head of its merged / closed PR). Never a dirty one; the note says why it was kept.
+/** Changed, untracked and non-regenerable ignored paths (a render in out/, a .env copy), or null when status fails.
+ *  Only ignored entries inside known build/dependency/agent-tooling directories are safe to omit. */
+export async function worktreeDirtyPaths(sh: ShFn, worktree: string): Promise<string[] | null> {
+  const res = await sh("git", ["-C", worktree, "status", "--porcelain", "--ignored"], { cwd: worktree, timeoutMs: 10_000 })
+  return res.ok ? res.out.split("\n").filter((l) => l.trim() && !regenerableIgnoredPath(l)) : null
+}
+
+export const DEFAULT_TERMINAL_WORKTREE_GRACE_MS = 24 * 60 * 60_000
+
+/** Completed tasks keep the existing immediate sweep; failed/interrupted PR-less tasks age out after the grace. */
+export function worktreeSweepDue(
+  t: { status: string; prUrl: string | null; completedAt: number | null; updatedAt: number }, now: number, graceMs: number,
+): boolean {
+  if (t.status !== "completed" && t.status !== "failed" && t.status !== "interrupted") return false
+  if (t.prUrl || t.status === "completed") return true
+  return now - (t.completedAt ?? t.updatedAt) >= graceMs
+}
+
+/** Removes a finished task's worktree and local branch only when nothing is lost: clean apart from regenerable ignored
+ *  directories, and HEAD on a remote branch (or the head of its merged / closed PR). Never a dirty one; the note says why it was kept.
  *  Records the branch the worktree was on in `t.branch`, so a resume recreates it there. Only dispatch/* branches are
  *  ever deleted: repoDir is the host's primary checkout, a PR's or the user's branch there is not the task's to drop. */
 export async function closeTaskWorktree(
@@ -131,7 +150,7 @@ export async function closeTaskWorktree(
   const pushed = await sh("git", ["-C", t.worktree, "branch", "-r", "--contains", "HEAD"], { cwd: t.worktree, timeoutMs: 10_000 })
   const head = prHead ? (await sh("git", ["-C", t.worktree, "rev-parse", "HEAD"], { cwd: t.worktree, timeoutMs: 10_000 })).out.trim() : ""
   if (!(pushed.ok && pushed.out.trim()) && !(prHead && head === prHead)) return { removed: false, note: `worktree kept: HEAD is not pushed to any remote branch (${t.worktree})` }
-  const rm = await sh("git", ["-C", t.repoDir, "worktree", "remove", t.worktree], { cwd: t.repoDir, timeoutMs: 20_000 })
+  const rm = await sh("git", ["-C", t.repoDir, "worktree", "remove", "--force", t.worktree], { cwd: t.repoDir, timeoutMs: 20_000 })
   if (!rm.ok) return { removed: false, note: `worktree kept: ${(rm.err || rm.out).trim().slice(0, 160)}` }
   const stale = t.branch !== branch && t.branch.startsWith("dispatch/") ? t.branch : null
   t.branch = branch

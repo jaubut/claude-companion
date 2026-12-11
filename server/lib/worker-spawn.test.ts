@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { detachedCommand } from "./worker-spawn"
+import { detachedCommand, spawnDetachedWorker } from "./worker-spawn"
+import { buildWorkerEnv } from "./worker-invocation"
 import { createWorkerSupervisor } from "./worker-supervisor"
 
 describe("detachedCommand", () => {
@@ -17,6 +18,45 @@ describe("detachedCommand", () => {
   })
 })
 
+describe("worker temporary directory lifecycle", () => {
+  test("exit removes only that run's directory, leaving a sibling run and the shared root intact", async () => {
+    const home = join(tmpdir(), `worker-tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    mkdirSync(home, { recursive: true })
+    const root = join(home, "worker-tmp")
+    const opts = { tankDir: join(home, "missing-tank"), fallbackTmpDir: join(home, "fallback") }
+    const invocationId = process.env.INVOCATION_ID
+    delete process.env.INVOCATION_ID
+    const workers: Array<ReturnType<typeof spawnDetachedWorker>> = []
+    const errors: string[] = []
+    try {
+      const firstEnv = buildWorkerEnv({ COMPANION_WORKER_TMPDIR: root }, "task-1", "builder-1", {}, opts)
+      const secondEnv = buildWorkerEnv({ COMPANION_WORKER_TMPDIR: root }, "task-1", "builder-1", {}, opts)
+      expect(firstEnv.TMPDIR).not.toBe(secondEnv.TMPDIR)
+      const run = (name: string, env: NodeJS.ProcessEnv, script: string): Promise<number | null> => new Promise((resolve) => {
+        workers.push(spawnDetachedWorker({
+          cmd: process.execPath, args: ["-e", script], cwd: home, env, tmpDir: env.TMPDIR, logFile: join(home, "logs", name),
+          onStdoutLine: () => {}, onStderrLine: (line) => errors.push(line), onExit: (code) => resolve(code),
+        }))
+      })
+      const first = run("first", firstEnv, "console.log(process.env.TMPDIR)")
+      const second = run("second", secondEnv, "setTimeout(() => {}, 1000)")
+      const firstCode = await first
+      expect(errors).toEqual([])
+      expect(firstCode).toBe(0)
+      expect(existsSync(firstEnv.TMPDIR!)).toBe(false)
+      expect(existsSync(secondEnv.TMPDIR!)).toBe(true)
+      expect(existsSync(root)).toBe(true)
+      expect(await second).toBe(0)
+      expect(existsSync(secondEnv.TMPDIR!)).toBe(false)
+      expect(existsSync(root)).toBe(true)
+    } finally {
+      if (invocationId !== undefined) process.env.INVOCATION_ID = invocationId
+      for (const worker of workers) worker.kill("SIGKILL")
+      rmSync(home, { recursive: true, force: true })
+    }
+  }, 10_000)
+})
+
 const groupAlive = (pgid: number): boolean => { try { process.kill(-pgid, 0); return true } catch { return false } }
 
 describe("a worker survives a Companion restart", () => {
@@ -28,6 +68,7 @@ describe("a worker survives a Companion restart", () => {
     const fake = join(home, "fake-claude")
     writeFileSync(fake, `#!/bin/sh
 sleep 300 &
+printf '%s' "$TMPDIR" > '${home}/worker-tmp-path'
 printf '%s\\n' '{"type":"system","subtype":"init","session_id":"sid-detach"}'
 n=0; while [ ! -e '${go}' ] && [ $n -lt 300 ]; do sleep 0.05; n=$((n+1)); done
 printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Fixed after the restart."}]}}'
@@ -64,6 +105,8 @@ setInterval(() => {}, 1_000)
       const record = JSON.parse(readFileSync(join(home, ".claude", "state", "companion-worker-tasks.json"), "utf8"))[0]
       pid = record.pid as number
       expect(record.logOffset).toBeGreaterThan(0)
+      const runTmpDir = readFileSync(join(home, "worker-tmp-path"), "utf8")
+      expect(existsSync(runTmpDir)).toBe(true)
 
       // The deploy's restart: systemd SIGTERMs the server.
       a.kill("SIGTERM")
@@ -98,6 +141,7 @@ setInterval(() => {}, 1_000)
       expect(groupAlive(pid)).toBe(false)
       expect(readdirSync(join(home, ".claude", "state", "companion-worker-logs"))).toEqual([])
       expect(existsSync(`${record.logFile}.out`)).toBe(false)
+      expect(existsSync(runTmpDir)).toBe(false)
     } finally {
       a?.kill("SIGKILL")
       if (pid > 1) try { process.kill(-pid, "SIGKILL") } catch { /* gone */ }

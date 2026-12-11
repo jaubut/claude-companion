@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import type { BuilderReport } from "./builder-jobs"
 import {
   type SpawnWorkerOpts,
@@ -140,6 +140,42 @@ describe("parseStreamJsonLine", () => {
     expect(env.CLAUDE_NO_AGENT_ENV).toBe("1")
     expect(env.COMPANION_HEADLESS).toBe("1")
     expect(env.COMPANION_ORIGIN).toBe("worker")
+    rmSync(env.TMPDIR!, { recursive: true, force: true })
+  })
+
+  test("buildWorkerEnv creates unique per-run temp dirs, falls back cleanly, and defaults Cargo only when available", () => {
+    const home = mkdtempSync(join(tmpdir(), "worker-env-"))
+    try {
+      const configuredRoot = join(home, "configured-tmp")
+      const base = { PATH: "/usr/bin", COMPANION_WORKER_TMPDIR: configuredRoot, COMPANION_CARGO_TARGET_DIR: join(home, "cargo-override") }
+      const opts = { tankDir: join(home, "missing-tank"), fallbackTmpDir: join(home, "fallback") }
+      const first = buildWorkerEnv(base, "task-1", "builder-1", {}, opts)
+      const second = buildWorkerEnv(base, "task-1", "builder-1", {}, opts)
+      expect(first.TMPDIR).not.toBe(second.TMPDIR)
+      expect(dirname(first.TMPDIR!)).toBe(configuredRoot)
+      expect(dirname(second.TMPDIR!)).toBe(configuredRoot)
+      expect(existsSync(first.TMPDIR!)).toBe(true)
+      expect(first.TEMP).toBe(first.TMPDIR)
+      expect(first.TMP).toBe(first.TMPDIR)
+      expect(first.CARGO_TARGET_DIR).toBe(base.COMPANION_CARGO_TARGET_DIR)
+      expect(first.RUSTC_WRAPPER).toBeUndefined()
+
+      const blocked = join(home, "not-a-directory")
+      writeFileSync(blocked, "x")
+      const fallback = buildWorkerEnv({ COMPANION_WORKER_TMPDIR: blocked }, "task-2", "builder-2", {}, opts)
+      expect(dirname(fallback.TMPDIR!)).toBe(join(opts.fallbackTmpDir, "companion-workers"))
+      expect(fallback.CARGO_TARGET_DIR).toBeUndefined()
+
+      const tankDir = join(home, "tank")
+      mkdirSync(tankDir)
+      const tank = buildWorkerEnv({}, "task-3", "builder-3", {}, { ...opts, tankDir })
+      expect(dirname(tank.TMPDIR!)).toBe(join(tankDir, "tmp", "companion-workers"))
+      expect(tank.CARGO_TARGET_DIR).toBe(join(tankDir, "cache", "cargo-target"))
+
+      const preserved = buildWorkerEnv({ CARGO_TARGET_DIR: "/existing/cargo" }, "task-4", "builder-4", {}, opts)
+      expect(preserved.CARGO_TARGET_DIR).toBe("/existing/cargo")
+      expect(preserved.RUSTC_WRAPPER).toBeUndefined()
+    } finally { rmSync(home, { recursive: true, force: true }) }
   })
 })
 
@@ -1870,7 +1906,7 @@ sleep 30 & wait $!
     const result = (text: string) => JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text })
     const assistant = (text: string) => JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } })
     // `gate`: a git / gh call (matched on its args) waits for the returned promise; `killOutput`: a line the worker prints on SIGTERM.
-    function harness(opts: { dirty?: string; pr?: { state: string; head: string }; gate?: (args: string[]) => Promise<void> | undefined; killOutput?: string } = {}) {
+    function harness(opts: { dirty?: string; pr?: { state: string; head: string }; gate?: (args: string[]) => Promise<void> | undefined; killOutput?: string; now?: () => number; terminalWorktreeGraceMs?: number } = {}) {
       const home = join(tmpdir(), `worker-sup-exit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
       mkdirSync(join(home, "claude-companion", ".git"), { recursive: true })
       const spawned: SpawnWorkerOpts[] = []
@@ -1878,7 +1914,7 @@ sleep 30 & wait $!
       const removed: string[] = []
       const state = { dirty: opts.dirty ?? "", pr: opts.pr ?? null, pushed: false }
       const sup = createWorkerSupervisor({
-        host: "mac", home, killGraceMs: 50, reapGraceMs: 30, now: () => Date.now(), uuid: () => "dddd1111-2222-4333-8444-555555555555", trust: () => {}, reportJob: () => {},
+        host: "mac", home, killGraceMs: 50, reapGraceMs: 30, terminalWorktreeGraceMs: opts.terminalWorktreeGraceMs, now: opts.now ?? (() => Date.now()), uuid: () => "dddd1111-2222-4333-8444-555555555555", trust: () => {}, reportJob: () => {},
         sh: async (cmd, args) => {
           const ok = (out: string) => ({ ok: true, out, err: "", code: 0 })
           await opts.gate?.(args)
@@ -2154,6 +2190,32 @@ sleep 30 & wait $!
         h.state.dirty = ""
         expect(await h.sup.sweepWorktrees()).toEqual(["pr-task"])
         expect(h.removed).toEqual([h.sup.getTask("pr-task")!.worktree])
+      } finally { rmSync(h.home, { recursive: true, force: true }) }
+    })
+
+    test("failed and interrupted PR-less worktrees sweep only after the grace, and only while genuinely clean", async () => {
+      let now = 1_700_000_000_000
+      const h = harness({ now: () => now, terminalWorktreeGraceMs: 100 })
+      try {
+        h.state.pushed = true
+        await h.sup.dispatchTask({ taskId: "failed-old", repo: "claude-companion", prompt: "Fix it" })
+        h.spawned[0]!.onExit(1, null)
+        await h.sup.dispatchTask({ taskId: "interrupted-old", repo: "claude-companion", prompt: "Fix it" })
+        const interrupting = h.sup.interruptTask("interrupted-old")
+        h.spawned[1]!.onExit(null, "SIGTERM")
+        expect((await interrupting).ok).toBe(true)
+        expect(h.sup.getTask("failed-old")!.status).toBe("failed")
+        expect(h.sup.getTask("interrupted-old")!.status).toBe("interrupted")
+
+        expect(await h.sup.sweepWorktrees()).toEqual([])
+        now += 100
+        h.state.dirty = "!! .env.local\n"
+        expect(await h.sup.sweepWorktrees()).toEqual([])
+        expect(existsSync(h.sup.getTask("failed-old")!.worktree)).toBe(true)
+        expect(existsSync(h.sup.getTask("interrupted-old")!.worktree)).toBe(true)
+
+        h.state.dirty = ""
+        expect(await h.sup.sweepWorktrees()).toEqual(["failed-old", "interrupted-old"])
       } finally { rmSync(h.home, { recursive: true, force: true }) }
     })
 

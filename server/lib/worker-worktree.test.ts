@@ -3,10 +3,26 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { realSh } from "./live-repo"
-import { closeTaskWorktree, ensureWorktree } from "./worker-worktree"
+import { closeTaskWorktree, ensureWorktree, worktreeDirtyPaths } from "./worker-worktree"
 
-// Real git: the auto-close must never delete an ignored render, and a closed task's follow-up resumes its pushed branch.
-test("a worktree holding an ignored file (out/v8.mp4) is kept; a closed one is recreated from origin/dispatch/<id> (PR #332 review)", async () => {
+test("worktreeDirtyPaths omits only regenerable ignored directories, including nested workspace packages", async () => {
+  const sh = async () => ({
+    ok: true,
+    out: [
+      "!! node_modules/", "!! client/node_modules/", "!! target/", "!! dist/", "!! .astro/", "!! .kimi-code/",
+      "!! web/.next/", "!! web/.nuxt/", "!! .turbo/cache/", "!! web/.vite/", "!! web/dist/assets/app.js",
+      "?? notes.txt", " M src/a.ts", "!! .env.local", "!! notes.local", "!! data/app.db", "!! node_modules-old/",
+    ].join("\n"),
+    err: "",
+    code: 0,
+  })
+  expect(await worktreeDirtyPaths(sh, "/worktree")).toEqual([
+    "?? notes.txt", " M src/a.ts", "!! .env.local", "!! notes.local", "!! data/app.db", "!! node_modules-old/",
+  ])
+})
+
+// Real git: the auto-close must never delete an ignored render, but can discard regenerable dependency output.
+test("a worktree holding an ignored render is kept; one with only node_modules closes and resumes from origin", async () => {
   const home = mkdtempSync(join(tmpdir(), "worker-wt-"))
   const git = async (cwd: string, ...args: string[]) => {
     const r = await realSh("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, timeoutMs: 20_000 })
@@ -18,7 +34,7 @@ test("a worktree holding an ignored file (out/v8.mp4) is kept; a closed one is r
     const repoDir = join(home, "repo")
     await git(home, "init", "-q", "--bare", "-b", "main", origin)
     await git(home, "clone", "-q", origin, repoDir)
-    writeFileSync(join(repoDir, ".gitignore"), "out/\n")
+    writeFileSync(join(repoDir, ".gitignore"), "out/\nnode_modules/\n")
     await git(repoDir, "add", ".gitignore")
     await git(repoDir, "commit", "-q", "-m", "init")
     await git(repoDir, "push", "-q", "origin", "HEAD:main")
@@ -31,9 +47,12 @@ test("a worktree holding an ignored file (out/v8.mp4) is kept; a closed one is r
     await git(wt.worktree, "push", "-q", "origin", wt.branch)
     mkdirSync(join(wt.worktree, "out"))
     writeFileSync(join(wt.worktree, "out", "v8.mp4"), "render")
+    mkdirSync(join(wt.worktree, "node_modules", "pkg"), { recursive: true })
+    writeFileSync(join(wt.worktree, "node_modules", "pkg", "index.js"), "module.exports = {}\n")
 
-    // Clean and pushed, but the ignored render is there: kept.
+    // Clean and pushed, but the ignored render is there: kept; node_modules alone is not dirty.
     const t = { worktree: wt.worktree, repoDir, branch: wt.branch }
+    expect(await worktreeDirtyPaths(realSh, wt.worktree)).toEqual(["!! out/"])
     expect(await closeTaskWorktree(realSh, t)).toEqual({ removed: false, note: `worktree kept: 1 uncommitted or ignored file(s) in ${wt.worktree}` })
     expect(existsSync(join(wt.worktree, "out", "v8.mp4"))).toBe(true)
 

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
@@ -93,14 +93,52 @@ export function parseAgentEnv(text: string): Record<string, string> {
   return out
 }
 
-/** Scrubbed worker env plus dispatch identity (`secrets` merged before the scrub so DB/Companion keys never pass). */
-export function buildWorkerEnv(baseEnv: NodeJS.ProcessEnv, taskId: string, builder: string, secrets: Record<string, string> = {}): NodeJS.ProcessEnv {
+function writableDirectory(dir: string): boolean {
+  try { mkdirSync(dir, { recursive: true, mode: 0o700 }); accessSync(dir, constants.W_OK); return true } catch { return false }
+}
+
+export interface WorkerEnvOptions {
+  onTempDir?(dir: string): void
+  tankDir?: string
+  fallbackTmpDir?: string
+}
+
+function createWorkerRunTmpDir(env: NodeJS.ProcessEnv, opts: WorkerEnvOptions): string {
+  const fallback = join(opts.fallbackTmpDir ?? tmpdir(), "companion-workers")
+  const tank = opts.tankDir ?? "/tank"
+  const configured = env.COMPANION_WORKER_TMPDIR?.trim()
+  const preferred = configured || (existsSync(tank) ? join(tank, "tmp", "companion-workers") : null)
+  for (const root of new Set(preferred ? [preferred, fallback] : [fallback])) {
+    if (!writableDirectory(root)) continue
+    try {
+      const dir = mkdtempSync(join(root, "run-"))
+      chmodSync(dir, 0o700)
+      return dir
+    } catch { /* try the fallback */ }
+  }
+  throw new Error("no writable worker temporary directory")
+}
+
+/** Scrubbed worker env plus dispatch identity and per-run disk defaults (`secrets` merged before the scrub). */
+export function buildWorkerEnv(
+  baseEnv: NodeJS.ProcessEnv, taskId: string, builder: string, secrets: Record<string, string> = {}, opts: WorkerEnvOptions = {},
+): NodeJS.ProcessEnv {
   const env = scrubAgentEnv({ ...baseEnv, ...secrets })
   env.DISPATCH_TASK_ID = taskId; env.DISPATCH_WORKER = "1"; env.DISPATCH_HEADLESS = "1"; env.COMPANION_TASK_ID = builder
   env.COMPANION_HEADLESS = "1"; env.COMPANION_ORIGIN = "worker"
   env.CLOUDSDK_CORE_DISABLE_PROMPTS = "1"
   env.CLAUDE_CODE_ENABLE_TASKS = "0"
   delete env.INVOCATION_ID
+  const runTmpDir = createWorkerRunTmpDir(env, opts)
+  env.TMPDIR = runTmpDir; env.TEMP = runTmpDir; env.TMP = runTmpDir
+  opts.onTempDir?.(runTmpDir)
+  if (!env.CARGO_TARGET_DIR) {
+    const configured = env.COMPANION_CARGO_TARGET_DIR?.trim()
+    const tankTarget = join(opts.tankDir ?? "/tank", "cache", "cargo-target")
+    if (configured) env.CARGO_TARGET_DIR = configured
+    else if (existsSync(opts.tankDir ?? "/tank") && writableDirectory(tankTarget)) env.CARGO_TARGET_DIR = tankTarget
+  }
+  // No RUSTC_WRAPPER default: Cargo works whether or not sccache is installed.
   return env
 }
 

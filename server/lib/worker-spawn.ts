@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { closeSync, fstatSync, mkdirSync, openSync, readSync, rmSync, statSync } from "node:fs"
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { defaultKillPid } from "./worker-pid"
 
@@ -10,13 +10,34 @@ export interface SpawnedWorkerHandle { pid: number; kill(sig: NodeJS.Signals): v
 
 export interface SpawnWorkerOpts {
   cmd: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv
+  /** This invocation's owned temporary directory, removed on exit; never its shared parent. */
+  tmpDir?: string
   /** Output to `<logFile>.out` / `.err` instead of pipes, so the worker outlives the server (spawnDetachedWorker); the pipe spawner ignores it. */
   logFile?: string
   onStdoutLine(line: string): void; onStderrLine(line: string): void; onExit(code: number | null, signal: NodeJS.Signals | null): void
 }
 
+function removeRunTmpDir(dir: string | undefined): void {
+  if (dir) try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+}
+
+function detachedWorkerTmpDir(logFile: string): string | undefined {
+  try { return readFileSync(`${logFile}.tmpdir`, "utf8").trim() || undefined } catch { return undefined }
+}
+
+export function cleanupDetachedWorkerFiles(logFile: string, tmpDir = detachedWorkerTmpDir(logFile)): void {
+  rmSync(`${logFile}.out`, { force: true }); rmSync(`${logFile}.err`, { force: true }); rmSync(`${logFile}.tmpdir`, { force: true })
+  removeRunTmpDir(tmpDir)
+}
+
 export function defaultSpawnWorker(opts: SpawnWorkerOpts): SpawnedWorkerHandle {
-  const child = spawn(opts.cmd, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+  let child: ReturnType<typeof spawn>
+  try {
+    child = spawn(opts.cmd, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+  } catch (err) {
+    removeRunTmpDir(opts.tmpDir)
+    throw err
+  }
   let outBuf = "", errBuf = ""
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
     outBuf += chunk; const lines = outBuf.split("\n"); outBuf = lines.pop() ?? ""
@@ -26,11 +47,14 @@ export function defaultSpawnWorker(opts: SpawnWorkerOpts): SpawnedWorkerHandle {
     errBuf += chunk; const lines = errBuf.split("\n"); errBuf = lines.pop() ?? ""
     for (const l of lines) if (l.trim()) opts.onStderrLine(l)
   })
-  child.on("error", (err) => { opts.onStderrLine(err.message); opts.onExit(1, null) })
+  child.on("error", (err) => {
+    opts.onStderrLine(err.message)
+    try { opts.onExit(1, null) } finally { removeRunTmpDir(opts.tmpDir) }
+  })
   child.on("close", (code, sig) => {
     if (outBuf.trim()) opts.onStdoutLine(outBuf)
     if (errBuf.trim()) opts.onStderrLine(errBuf)
-    opts.onExit(code, sig)
+    try { opts.onExit(code, sig) } finally { removeRunTmpDir(opts.tmpDir) }
   })
   return { pid: child.pid ?? 0, kill(sig: NodeJS.Signals) { if (child.pid) defaultKillPid(child.pid, sig) } }
 }
@@ -43,7 +67,7 @@ export function defaultSpawnWorker(opts: SpawnWorkerOpts): SpawnedWorkerHandle {
 const POLL_MS = 200
 
 type TurnCallbacks = Pick<SpawnWorkerOpts, "onStdoutLine" | "onStderrLine" | "onExit">
-interface FollowOpts extends TurnCallbacks { logFile: string; outFrom: number; errFrom: number }
+interface FollowOpts extends TurnCallbacks { logFile: string; outFrom: number; errFrom: number; tmpDir?: string }
 
 const SCOPE = ["--user", "--scope", "--quiet", "--collect", "--"]
 let scopeOk: boolean | null = null
@@ -88,7 +112,7 @@ function follow(pid: number, o: FollowOpts): { handle: SpawnedWorkerHandle; exit
     try { out.read(true); err.read(true) } catch { /* best effort */ }
     out.close(); err.close()
     defaultKillPid(pid, "SIGKILL")
-    try { o.onExit(code, sig) } finally { rmSync(`${o.logFile}.out`, { force: true }); rmSync(`${o.logFile}.err`, { force: true }) }
+    try { o.onExit(code, sig) } finally { cleanupDetachedWorkerFiles(o.logFile, o.tmpDir) }
   }
   return { handle: { pid, kill: (sig) => defaultKillPid(pid, sig), offset: out.offset }, exited }
 }
@@ -102,9 +126,10 @@ export function spawnDetachedWorker(opts: SpawnWorkerOpts): SpawnedWorkerHandle 
   const { cmd, args } = detachedCommand(opts.cmd, opts.args)
   let child: ReturnType<typeof spawn>
   try {
+    if (opts.tmpDir) writeFileSync(`${logFile}.tmpdir`, opts.tmpDir, { mode: 0o600 })
     child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ["ignore", fds[0]!, fds[1]!], detached: true })
   } catch (err) {
-    rmSync(`${logFile}.out`, { force: true }); rmSync(`${logFile}.err`, { force: true })
+    cleanupDetachedWorkerFiles(logFile, opts.tmpDir)
     throw err
   } finally {
     for (const fd of fds) closeSync(fd)
@@ -120,7 +145,7 @@ export function spawnDetachedWorker(opts: SpawnWorkerOpts): SpawnedWorkerHandle 
 export function attachDetachedWorker(o: TurnCallbacks & { logFile: string; outFrom: number; pid: number | null; alive(): boolean }): SpawnedWorkerHandle {
   let errFrom = 0
   if (o.pid !== null) try { errFrom = statSync(`${o.logFile}.err`).size } catch { /* none */ }
-  const f = follow(o.pid ?? 0, { ...o, errFrom })
+  const f = follow(o.pid ?? 0, { ...o, errFrom, tmpDir: detachedWorkerTmpDir(o.logFile) })
   const timer = setInterval(() => { if (o.pid === null || !o.alive()) { clearInterval(timer); f.exited(null, null) } }, POLL_MS)
   return f.handle
 }
