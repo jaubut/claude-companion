@@ -44,7 +44,7 @@ const REASON_MAX = 200
 const WAKE_REASON_MAX = 120
 /** Below the brain's 4,000-character delivery, with room for the first line's framing. */
 const SUMMARY_CHARS = 3_500
-const HUMAN_MERGE_PATH_RE = /(?:^|\/)(?:CLAUDE\.md|AGENTS\.md|\.claude\/|settings[^/]*\.json$|hooks\/|skills\/|rules\/|agents\/|commands\/|workflows\/|mods\/|output-styles\/|memory\/)/
+const HUMAN_MERGE_PATH_RE = /(?:^|\/)(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.claude\/|settings[^/]*\.json$|hooks\/|skills\/|rules\/|agents\/|commands\/|workflows\/|mods\/|output-styles\/|memory\/)/
 const PROD_SCHEMA_PATH_RE = /(?:^|\/)(?:db\/migrations\/|migrations\/|schema\.sql$|drizzle\/|prisma\/migrations\/)/
 const HOLD_LABEL_RE = /do-not-merge|dnm|(^|[^a-z])wip([^a-z]|$)/i
 const OPEN_DISPATCH_PRS_SQL = "SELECT id, text, origin, dispatch_pr_url FROM tasks WHERE done = 0 AND dispatch_pr_url LIKE 'https://github.com/%/pull/%' ORDER BY updated_at DESC LIMIT 30"
