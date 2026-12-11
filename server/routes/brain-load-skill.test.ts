@@ -72,12 +72,14 @@ describe("POST /hooks/brain/load-skill", () => {
     const valid = makeReq({ skillId: "cso" })
     const validRes = await route(valid, new URL(valid.url))
     expect(validRes?.status).toBe(200)
-    const json = (await validRes!.json()) as { ok: boolean; skillId: string; content: string }
+    const json = (await validRes!.json()) as { ok: boolean; skillId: string; output: string; content?: string }
     expect(json).toMatchObject({
       ok: true,
       skillId: "cso",
-      content: "# CSO Skill\nRun full OWASP + STRIDE review.",
+      output: "# Skill: Chief Security Officer (cso)\n\n# CSO Skill\nRun full OWASP + STRIDE review.",
     })
+    expect(json.content).toBeUndefined()
+    expect(json.output.split("# CSO Skill\nRun full OWASP + STRIDE review.")).toHaveLength(2)
   })
 })
 

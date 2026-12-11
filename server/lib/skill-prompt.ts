@@ -12,8 +12,8 @@ import { type SkillManifest, type SkillSelectionResult, estimateTokens } from ".
 export const STATIC_LOAD_SKILL_INSTRUCTIONS = [
   "## Dynamic Skill Directory & `load_skill` Meta-Tool",
   "",
-  "- Only core pinned skills and at most 5 turn-relevant dynamic skills are injected in full per turn.",
-  "- Un-injected skills are listed in the compact Available Skill Directory at the bottom of this prompt.",
+  "- Only core pinned skills and at most 5 explicitly invoked `/skill-id` skills are injected in full per turn.",
+  "- Un-injected skills are available through the runtime skill directory (Gemini's native `<skills>` index or the compact Available Skill Directory).",
   "- Whenever a user turn requires instructions from an un-injected skill in that directory, fetch its full `SKILL.md` on demand via the `load_skill` tool (`{ \"skillId\": \"<id>\" }`, or CLI `./bin/load-skill <id>` in headless Brain mode) before acting.",
   "- Never guess a skill's internal flags or workflow without loading it first.",
 ].join("\n")
@@ -80,19 +80,22 @@ export interface BuiltSystemPrompt {
  * Construct the Gemini 4 Implicit-Cache-Aligned System Prompt:
  *   1. Static Behavioral Rules (Prefix)
  *   2. Core Pinned Skills (`alwaysInclude = true`)
- *   3. Meta-Tool `load_skill` Available Directory
- *   4. Dynamic Turn-Selected Skills (Suffix, max 5)
+ *   3. Optional Meta-Tool `load_skill` Available Directory (omitted for Gemini's native index)
+ *   4. Explicitly Invoked Skills (Suffix, max 5)
  *
  * Explicit context caching APIs are never used; prefix invariance alone drives >= 95% discount implicit cache hits.
  */
 export function buildDynamicSystemPrompt(opts: {
   staticRules: string
   registry: DynamicSkillRegistry
-  currentInput: string
+  currentInput: string | null
   historySummary?: string[]
+  includeAvailableDirectory?: boolean
 }): BuiltSystemPrompt {
   const cleanStaticRules = normalizeStaticText(opts.staticRules)
-  const selection = opts.registry.selectSkillsForTurn(opts.currentInput, opts.historySummary ?? [])
+  const selection = opts.currentInput === null
+    ? opts.registry.getPinnedSkillSelection()
+    : opts.registry.selectSkillsForTurn(opts.currentInput, opts.historySummary ?? [])
 
   const prefixBlocks: string[] = [cleanStaticRules]
   if (selection.pinnedSkills.length > 0) {
@@ -102,7 +105,7 @@ export function buildDynamicSystemPrompt(opts: {
   const staticPrefix = prefixBlocks.join("\n\n")
 
   const suffixBlocks: string[] = []
-  if (selection.availableDirectory.length > 0) {
+  if (opts.includeAvailableDirectory !== false && selection.availableDirectory.length > 0) {
     const dirLines = selection.availableDirectory.map(
       (entry) => `- \`${entry.id}\` (${entry.name}): ${entry.description}`,
     )
@@ -134,7 +137,7 @@ export function buildDynamicSystemPrompt(opts: {
 
 /**
  * Construct the legacy unscoped baseline prompt (all skills statically injected in full)
- * used when `ENABLE_DYNAMIC_SKILLS=false` or when benchmarking token savings.
+ * when benchmarking token savings.
  */
 export function buildBaselineStaticSystemPrompt(opts: {
   staticRules: string

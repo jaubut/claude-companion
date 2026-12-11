@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10",
+  "generatedAt": "2026-12-11",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -1835,7 +1835,7 @@
         },
         {
           "path": "lib/brain-turn-harness.ts",
-          "lines": 351,
+          "lines": 364,
           "kind": "lib",
           "exports": [
             "getSharedSkillRegistry",
@@ -6215,7 +6215,7 @@
         },
         {
           "path": "lib/skill-prompt.ts",
-          "lines": 155,
+          "lines": 158,
           "kind": "lib",
           "exports": [
             "STATIC_LOAD_SKILL_INSTRUCTIONS",
@@ -6244,15 +6244,13 @@
         },
         {
           "path": "lib/skill-retrieval.ts",
-          "lines": 191,
+          "lines": 103,
           "kind": "lib",
           "exports": [
             "compactSkillDescription",
             "DynamicSkillRegistry"
           ],
-          "state": [
-            "STOPWORDS: Set"
-          ],
+          "state": [],
           "emits": [],
           "consumes": [],
           "endpoints": [],
@@ -6266,7 +6264,7 @@
         },
         {
           "path": "lib/skill-tools.ts",
-          "lines": 127,
+          "lines": 125,
           "kind": "lib",
           "exports": [
             "LoadSkillInput",
@@ -14601,12 +14599,6 @@
           ]
         },
         "STATIC_LOAD_SKILL_INSTRUCTIONS": {
-          "module": "lib/skill-prompt.ts",
-          "callers": [
-            "lib/brain-turn-harness.ts"
-          ]
-        },
-        "buildBaselineStaticSystemPrompt": {
           "module": "lib/skill-prompt.ts",
           "callers": [
             "lib/brain-turn-harness.ts"

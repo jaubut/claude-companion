@@ -68,7 +68,6 @@ export type LoadSkillExecutionResult =
       name: string
       category: string
       estimatedTokens: number
-      content: string
       output: string
     }
   | {
@@ -120,7 +119,6 @@ export function executeLoadSkill(
     name: found.name,
     category: found.category,
     estimatedTokens: found.estimatedTokens,
-    content: found.content,
     output: `# Skill: ${found.name} (${found.id})\n\n${found.content}`,
   }
 }

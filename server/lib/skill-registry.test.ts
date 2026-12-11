@@ -5,7 +5,9 @@ import { join } from "node:path"
 import { BRAIN_DIR, createHeadlessBrainRunner, type SpawnedPersistentWorkerHandle } from "../wiring/brain-headless"
 import type { SpawnWorkerOpts } from "./worker-supervisor"
 import { loadSkillManifests } from "./skill-loader"
+import { prepareBrainTurn } from "./brain-turn-harness"
 import {
+  STATIC_LOAD_SKILL_INSTRUCTIONS,
   buildBaselineStaticSystemPrompt,
   buildDynamicSystemPrompt,
   loadStaticBrainRules,
@@ -56,6 +58,42 @@ function buildSynthetic78SkillCatalogue(coreCount = 2): SkillManifest[] {
     )
   }
   return manifests
+}
+
+function makeSkill(id: string, opts: { alwaysInclude?: boolean; manualOnly?: boolean } = {}): SkillManifest {
+  return SkillManifestSchema.parse({
+    id,
+    name: id,
+    description: `Workflow for ${id}, status, deploys, frontend reviews, and calendar planning.`,
+    triggers: [`/${id}`, "status", "morning brief", "design audit"],
+    category: "general",
+    alwaysInclude: opts.alwaysInclude === true,
+    manualOnly: opts.manualOnly === true,
+    estimatedTokens: 100,
+    content: `# ${id}\nExplicit workflow instructions.`,
+  })
+}
+
+function prepareSkillTurn(userText: string, registry: DynamicSkillRegistry, opts: {
+  family?: "claude" | "gemini" | "kimi"
+  bootPrefixSent?: boolean
+  alreadyInjectedSkillIds?: ReadonlySet<string>
+  dynamicSkills?: boolean
+} = {}) {
+  return prepareBrainTurn({
+    userText,
+    family: opts.family ?? "claude",
+    bootPrefixSent: opts.bootPrefixSent ?? true,
+    legacyAgyBootPrefix: "[System]\n",
+    brainDir: BRAIN_DIR,
+    registry,
+    alreadyInjectedSkillIds: opts.alreadyInjectedSkillIds,
+    env: {
+      ENABLE_DYNAMIC_SKILLS: opts.dynamicSkills === false ? "false" : "true",
+      ENABLE_CONTEXT_PRUNING: "false",
+      ENABLE_ADAPTIVE_ROUTING: "false",
+    },
+  })
 }
 
 describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token Reduction", () => {
@@ -111,7 +149,7 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     const heavyTechnical = buildDynamicSystemPrompt({
       staticRules,
       registry,
-      currentInput: "manage git worktree 7, validate database schema 8, diagnose tailscale serve 9, audit swiftui view 10, regenerate architecture map 11, prepare client invoice 12",
+      currentInput: "/git-specialist-7 /db-specialist-8 /ops-specialist-9 /code-specialist-10 /arch-specialist-11 /gen-specialist-12",
     })
 
     expect(heavyTechnical.dynamicSkillCount).toBe(5)
@@ -132,18 +170,18 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     const turn1 = buildDynamicSystemPrompt({
       staticRules,
       registry,
-      currentInput: "manage git worktree 7 on Zettlab",
+      currentInput: "/git-specialist-7 on Zettlab",
     })
     const turn2 = buildDynamicSystemPrompt({
       staticRules,
       registry,
-      currentInput: "prepare client invoice 12 for Chantal",
+      currentInput: "/gen-specialist-12 for Chantal",
       historySummary: ["Turn 1 checked git worktree 7"],
     })
     const turn3 = buildDynamicSystemPrompt({
       staticRules,
       registry,
-      currentInput: "audit swiftui view 10 on iOS Companion",
+      currentInput: "/code-specialist-10 on iOS Companion",
       historySummary: ["Turn 1 checked git", "Turn 2 prepared invoice"],
     })
 
@@ -236,8 +274,9 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     expect(okRes.ok).toBe(true)
     if (okRes.ok) {
       expect(okRes.skillId).toBe(targetSkill.id)
-      expect(okRes.content).toBe(targetSkill.content)
-      expect(okRes.output).toContain(targetSkill.content)
+      expect(okRes.output).toBe(`# Skill: ${targetSkill.name} (${targetSkill.id})\n\n${targetSkill.content}`)
+      expect(okRes.output.split(targetSkill.content)).toHaveLength(2)
+      expect("content" in okRes).toBe(false)
     }
 
     // Slash-prefixed ID works cleanly
@@ -254,7 +293,7 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     expect(missing.output).toContain("[SKILL_NOT_FOUND]")
   })
 
-  test("HeadlessBrainRunner logs baseline vs ENABLE_DYNAMIC_SKILLS=true telemetry with >= 60% prompt token drop", async () => {
+  test("HeadlessBrainRunner logs zero disabled-path skills and only pinned skills without an explicit invocation", async () => {
     const manifests = buildSynthetic78SkillCatalogue(1)
     const registry = new DynamicSkillRegistry(manifests)
     const memDb = new Database(":memory:")
@@ -310,18 +349,136 @@ describe("Phase 1: DynamicSkillRegistry, Prefix-Invariant Prompt & >= 60% Token 
     const [baselineRow, upgradedRow] = metrics as [typeof metrics[0], typeof metrics[0]]
 
     expect(baselineRow.routeTier).toBe("baseline")
-    expect(baselineRow.injectedSkillCount).toBe(78)
+    expect(baselineRow.injectedSkillCount).toBe(0)
+    expect(baselineRow.promptTokens).toBeGreaterThan(0)
 
     expect(upgradedRow.routeTier).toBe("dynamic_skills_p1")
-    expect(upgradedRow.injectedSkillCount).toBeLessThanOrEqual(5 + 1)
+    expect(upgradedRow.injectedSkillCount).toBe(1)
     expect(upgradedRow.ttftMs).toBe(320)
-
-    const tokenDrop = (baselineRow.promptTokens - upgradedRow.promptTokens) / baselineRow.promptTokens
-    expect(tokenDrop).toBeGreaterThanOrEqual(0.6)
     memDb.close()
   })
 
-  test("respects manualOnly (disable-model-invocation: true): skips BM25 auto-inject and availableDirectory, allows explicit /id and load_skill", () => {
+  test("does not auto-inject skills for the ten production false-positive prompts", () => {
+    const registry = new DynamicSkillRegistry([
+      "analyze-video-url", "bookkeeper", "change", "cso", "diagnose-fullstack-deployment",
+      "freehand", "frontend-design", "landing-page", "project-schedule-to-calendar", "review",
+      "seo-audit", "status", "tls-dashboard-v2", "today",
+    ].map((id) => makeSkill(id)))
+    const prompts = [
+      "[boot] You were restarted. Read your memory note RES-3T6G first",
+      "[event worker-1] completed [rollover-abc123] status handoff",
+      "trace the known Q4 +$66.16 and Q1 -$0.52 FPZ-500 line 101/201 residuals",
+      "Analyze this Instagram reel and put its shots on my calendar as a gantt timeline",
+      "[event] deploy completed; frontend review finished and the landing page is live",
+      "[event] today change and landing-page work completed successfully",
+      "dispatch that two-line fix in tls-dashboard-v2",
+      "Check this out! https://microsoft.github.io/FreeHand/",
+      "[event] PR ready for review in jaubut/claude-companion#420",
+      "audit Companion's dynamic skill injector",
+    ]
+
+    for (const prompt of prompts) {
+      expect(registry.selectSkillsForTurn(prompt).dynamicSkills).toEqual([])
+    }
+  })
+
+  test("matches only complete slash commands at word boundaries and preserves pinned skills", () => {
+    const registry = new DynamicSkillRegistry([
+      makeSkill("analyze-video-url"), makeSkill("change"), makeSkill("seo-audit"), makeSkill("status"),
+    ])
+    const explicit = registry.selectSkillsForTurn('[turn u-1] Please run (/SEO-AUDIT) and "/analyze-video-url".')
+    expect(explicit.dynamicSkills.map((s) => s.id)).toEqual(["analyze-video-url", "seo-audit"])
+
+    const nonInvocations = [
+      "https://example.com/status", "/api/change", "server/routes/status.ts", "tls-dashboard-v2",
+      "prefix/seo-audit", "_/seo-audit", "-/seo-audit", "/status-update", "/seo-audit_extra",
+    ]
+    for (const input of nonInvocations) {
+      expect(registry.selectSkillsForTurn(input).dynamicSkills).toEqual([])
+    }
+
+    const withPinned = new DynamicSkillRegistry([makeSkill("core", { alwaysInclude: true }), makeSkill("status")])
+    const selected = withPinned.selectSkillsForTurn("Check status")
+    expect(selected.pinnedSkills.map((s) => s.id)).toEqual(["core"])
+    expect(selected.activeSkills.map((s) => s.id)).toEqual(["core"])
+    expect(selected.dynamicSkills).toEqual([])
+  })
+
+  test("matches explicit skills only in actual user turns, never operational wakes", () => {
+    const registry = new DynamicSkillRegistry([makeSkill("analyze-video-url"), makeSkill("seo-audit")])
+    const select = registry.selectSkillsForTurn.bind(registry)
+    let selectionCalls = 0
+    registry.selectSkillsForTurn = (input, history = []) => {
+      selectionCalls++
+      return select(input, history)
+    }
+    const wakes = [
+      "[boot] Read memory first\n[turn u-1] /seo-audit",
+      "[event e-1] completed /seo-audit",
+      "[event] completed /seo-audit",
+      "[rollover] summarize /seo-audit",
+      "[flush] save /seo-audit",
+    ]
+    for (const input of wakes) {
+      const prepared = prepareSkillTurn(input, registry)
+      expect(prepared.injectedSkillCount).toBe(0)
+      expect(prepared.newlyInjectedSkillIds).toEqual([])
+      expect(prepared.promptToSend).toBe(input)
+    }
+    expect(selectionCalls).toBe(0)
+
+    const userTurn = prepareSkillTurn("[turn u-1] Run /seo-audit", registry)
+    expect(userTurn.newlyInjectedSkillIds).toEqual(["seo-audit"])
+    expect(userTurn.injectedSkillCount).toBe(1)
+    const rawTurn = prepareSkillTurn("Run /analyze-video-url", registry)
+    expect(rawTurn.newlyInjectedSkillIds).toEqual(["analyze-video-url"])
+
+    const mixed = prepareSkillTurn("[event e-1] ignore /seo-audit\n[turn u-2] run /analyze-video-url", registry)
+    expect(mixed.newlyInjectedSkillIds).toEqual(["analyze-video-url"])
+  })
+
+  test("omits Gemini's duplicate skill directory but retains on-demand load instructions", () => {
+    const registry = new DynamicSkillRegistry([makeSkill("seo-audit")])
+    const gemini = prepareSkillTurn("[turn u-1] hello", registry, { family: "gemini", bootPrefixSent: false })
+    expect(gemini.promptToSend).not.toContain("## Available Skill Directory")
+    expect(gemini.promptToSend).toContain(STATIC_LOAD_SKILL_INSTRUCTIONS)
+    expect(gemini.promptToSend).toContain("./bin/load-skill <id>")
+
+    const claude = prepareSkillTurn("[turn u-1] hello", registry, { bootPrefixSent: false })
+    expect(claude.promptToSend).toContain("## Available Skill Directory")
+  })
+
+  test("disabled dynamic skills do not enumerate or concatenate the baseline catalogue", () => {
+    const registry = new DynamicSkillRegistry([makeSkill("seo-audit")])
+    registry.getAllSkills = () => { throw new Error("disabled path enumerated the skill catalogue") }
+    const input = "[turn u-1] /seo-audit"
+    const prepared = prepareSkillTurn(input, registry, { bootPrefixSent: false, dynamicSkills: false })
+    expect(prepared.promptToSend).toBe(input)
+    expect(prepared.injectedSkillCount).toBe(0)
+    expect(prepared.estimatedPromptTokens).toBe(estimateTokens(input))
+    expect(prepared.promptToSend).not.toContain("Explicit workflow instructions")
+  })
+
+  test("subsequent turns report only post-dedup skill and prompt-token deltas", () => {
+    const registry = new DynamicSkillRegistry([makeSkill("analyze-video-url"), makeSkill("seo-audit")])
+    const input = "[turn u-2] /seo-audit and /analyze-video-url"
+    const prepared = prepareSkillTurn(input, registry, { alreadyInjectedSkillIds: new Set(["seo-audit"]) })
+    expect(prepared.injectedSkillCount).toBe(1)
+    expect(prepared.newlyInjectedSkillIds).toEqual(["analyze-video-url"])
+    expect(prepared.estimatedPromptTokens).toBe(estimateTokens(prepared.promptToSend))
+    expect(prepared.promptToSend).toContain("# analyze-video-url")
+    expect(prepared.promptToSend).not.toContain("# seo-audit")
+
+    const noDelta = prepareSkillTurn(input, registry, {
+      alreadyInjectedSkillIds: new Set(["seo-audit", "analyze-video-url"]),
+    })
+    expect(noDelta.injectedSkillCount).toBe(0)
+    expect(noDelta.newlyInjectedSkillIds).toEqual([])
+    expect(noDelta.promptToSend).toBe(input)
+    expect(noDelta.estimatedPromptTokens).toBe(estimateTokens(input))
+  })
+
+  test("respects manualOnly: skips implicit injection and availableDirectory, allows explicit /id and load_skill", () => {
     const autoSkill = SkillManifestSchema.parse({
       id: "today",
       name: "today",
