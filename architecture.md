@@ -141,13 +141,13 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `wiring/github-webhook.ts` | 220 | lib | 6 |  |
 | `lib/resolver-work.ts` | 219 | lib | 5 |  |
 | `routes/canvas-event-log.ts` | 219 | route-host | 6 | routes: 3 |
+| `lib/merge-gate.ts` | 218 | lib | 8 |  |
 | `wiring/brain-lead.ts` | 218 | lib | 10 | state: runtimeLeadStarting: Set |
 | `lib/key-gate.ts` | 217 | lib | 11 |  |
 | `lib/question-driver.ts` | 217 | lib | 9 |  |
 | `lib/trip-store.ts` | 217 | lib | 13 |  |
 | `lib/dialogs.ts` | 216 | lib | 7 |  |
 | `lib/brain-trace.ts` | 215 | lib | 14 | state: TERMINAL: Set |
-| `lib/merge-gate.ts` | 213 | lib | 8 |  |
 | `routes/canvas.ts` | 212 | lib | 2 |  |
 | `lib/board-page-capture.ts` | 211 | lib | 7 |  |
 | `lib/tasks-agent-load.ts` | 211 | lib | 16 |  |

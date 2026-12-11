@@ -4150,7 +4150,7 @@
         },
         {
           "path": "lib/merge-gate.ts",
-          "lines": 213,
+          "lines": 218,
           "kind": "lib",
           "exports": [
             "GATE_BUDGET_MS",
