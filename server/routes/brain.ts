@@ -45,7 +45,7 @@ import { type DeployResult, autoDeploy, isDeployRepo } from "../wiring/auto-depl
 //   POST /hooks/brain/task-cancel         → bin/task-cancel: {task, reason} → {ok, cancelled, from, pr?, prState?, note?} (queued, blocked, failed tasks the brain proposed)
 //   POST /hooks/brain/deploy              → bin/deploy: {repo, reason} → {ok, result, from, to} (claude-companion | claude-config, ff-only)
 //   POST /hooks/brain/media               → bin/media: {url} → {ok, kind, meta, palette, transcript, frames, contactSheet} | {ok:false, error, reason}
-//   POST /hooks/brain/load-skill          → bin/load-skill: {skillId} → {ok, skillId, content, output}
+//   POST /hooks/brain/load-skill          → bin/load-skill: {skillId} → {ok, skillId, output}
 //   POST /api/brain/stream                → SSE stream (`thinking_delta` | `tool_start` | `tool_result_summary` | `text_delta` | `done`)
 // /api/* is Bearer-gated by companion-server.ts; checked here too. The propose
 // hook is loopback only (a tailscale-serve hop is refused), and must carry the

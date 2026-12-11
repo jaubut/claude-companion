@@ -143,7 +143,7 @@ describe("agents-home shared resolver & consumers", () => {
       expect(turnSel.dynamicSkills.map((s) => s.id)).toContain("canary")
       const loadedSkill = runBrainLoadSkill({ skillId: "cso" }, registry)
       expect(loadedSkill.ok).toBe(true)
-      if (loadedSkill.ok) expect(loadedSkill.content).toContain("# CSO")
+      if (loadedSkill.ok) expect(loadedSkill.output).toContain("# CSO")
 
       // Rules loader + static Brain rules load global + symlinked rules without path-scoped bloat
       expect(defaultRulesDir(env, home)).toBe(join(agents, "rules"))

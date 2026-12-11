@@ -24,7 +24,6 @@ import { getSessionSummarySync } from "./session-summaries"
 import { defaultSkillsDir, loadSkillManifests } from "./skill-loader"
 import {
   STATIC_LOAD_SKILL_INSTRUCTIONS,
-  buildBaselineStaticSystemPrompt,
   buildDynamicSystemPrompt,
   loadStaticBrainRules,
   renderFullSkillBlock,
@@ -129,6 +128,28 @@ export function sanitizeGemini4GenerationConfig(
   return out
 }
 
+const CONTROL_WAKE_RE = /^\[(?:boot|rollover|flush)\]/
+const DELIVERY_ENVELOPE_RE = /^\[(event(?:\s[^\]]*)?|turn(?:\s[^\]]*)?)\]/
+
+// Lane B notifications are appended after the user text and carry worker-controlled summaries.
+const BACKGROUND_UPDATES_RE = /(?:^|\n)### Background System Updates\n[\s\S]*$/
+
+function skillSelectionInput(rawText: string): string | null {
+  const userText = rawText.replace(BACKGROUND_UPDATES_RE, "")
+  const trimmed = userText.trimStart()
+  if (CONTROL_WAKE_RE.test(trimmed)) return null
+  if (!DELIVERY_ENVELOPE_RE.test(trimmed)) return userText
+
+  const userLines: string[] = []
+  let inUserTurn = false
+  for (const line of userText.split("\n")) {
+    const envelope = DELIVERY_ENVELOPE_RE.exec(line)
+    if (envelope) inUserTurn = envelope[1]?.startsWith("turn") ?? false
+    if (inUserTurn) userLines.push(line)
+  }
+  return userLines.length > 0 ? userLines.join("\n") : null
+}
+
 export interface PreparedBrainTurn {
   promptToSend: string
   injectedSkillCount: number
@@ -154,7 +175,6 @@ export function prepareBrainTurn(opts: {
   env?: Record<string, string | undefined>
 }): PreparedBrainTurn {
   const flags = getFeatureFlags(opts.env)
-  const registry = opts.registry ?? getSharedSkillRegistry(defaultSkillsDir(opts.env))
   // Queued `[event <id>]` lines are already marked delivered: never strip them from a mixed `[turn <id>]` batch.
   // On Gemini Turn 1, AGY_BOOT_PREFIX already carries BRAIN_A2UI_RULES, so drop the duplicate copy from bootSeed().
   const effectiveUserText =
@@ -179,15 +199,10 @@ export function prepareBrainTurn(opts: {
     const promptToSend = opts.family === "gemini" && !opts.bootPrefixSent
       ? `${opts.legacyAgyBootPrefix}${baseText}`
       : baseText
-    const staticRules = loadStaticBrainRules(opts.brainDir)
-    const baseline = buildBaselineStaticSystemPrompt({
-      staticRules,
-      skills: registry.getAllSkills(),
-    })
     return {
       promptToSend,
-      injectedSkillCount: baseline.injectedSkillCount,
-      estimatedPromptTokens: baseline.totalPromptTokens + estimateTokens(baseText),
+      injectedSkillCount: 0,
+      estimatedPromptTokens: estimateTokens(promptToSend),
       newlyInjectedSkillIds: [],
       routeTier: adaptive?.tier ?? (flags.ENABLE_CONTEXT_PRUNING ? "context_pruning_p2" : "baseline"),
       ...(adaptive
@@ -200,6 +215,7 @@ export function prepareBrainTurn(opts: {
     }
   }
 
+  const registry = opts.registry ?? getSharedSkillRegistry(defaultSkillsDir(opts.env))
   const baseStatic = loadStaticBrainRules(opts.brainDir)
   // `agy` runs with `cwd: BRAIN_DIR` and already loads `AGENTS.md` + `CLAUDE.md` natively into its system prompt;
   // do not duplicate ~5.6K tokens of those files inside Turn 1's stdin user message.
@@ -212,8 +228,9 @@ export function prepareBrainTurn(opts: {
   const built = buildDynamicSystemPrompt({
     staticRules,
     registry,
-    currentInput: effectiveUserText,
+    currentInput: skillSelectionInput(effectiveUserText),
     historySummary: cleanHistory,
+    includeAvailableDirectory: opts.family !== "gemini",
   })
   const fallbackTier = flags.ENABLE_CONTEXT_PRUNING ? "dynamic_p1_pruned_p2" : "dynamic_skills_p1"
 
@@ -246,8 +263,8 @@ export function prepareBrainTurn(opts: {
 
   return {
     promptToSend,
-    injectedSkillCount: built.injectedSkillCount,
-    estimatedPromptTokens: nativeCwdTokens + built.totalPromptTokens + estimateTokens(effectiveUserText),
+    injectedSkillCount: deltaSkills.length,
+    estimatedPromptTokens: estimateTokens(promptToSend),
     newlyInjectedSkillIds: deltaSkills.map((s) => s.id),
     routeTier: adaptive?.tier ?? fallbackTier,
     ...(adaptive
