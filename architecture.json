@@ -7931,7 +7931,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 456,
+          "lines": 494,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -7950,6 +7950,7 @@
             "workerAgentStatus",
             "scrubAgentEnv",
             "parseAgentEnv",
+            "WorkerEnvOptions",
             "buildWorkerEnv",
             "defaultLoadAgentSecrets",
             "resolveWorkerFamily",
@@ -8151,11 +8152,12 @@
         },
         {
           "path": "lib/worker-spawn.ts",
-          "lines": 127,
+          "lines": 152,
           "kind": "lib",
           "exports": [
             "SpawnedWorkerHandle",
             "SpawnWorkerOpts",
+            "cleanupDetachedWorkerFiles",
             "defaultSpawnWorker",
             "detachedCommand",
             "spawnDetachedWorker",
@@ -8208,7 +8210,7 @@
         },
         {
           "path": "lib/worker-supervisor.ts",
-          "lines": 594,
+          "lines": 600,
           "kind": "lib",
           "exports": [
             "DispatchTaskInput",
@@ -8356,7 +8358,7 @@
         },
         {
           "path": "lib/worker-worktree.ts",
-          "lines": 153,
+          "lines": 172,
           "kind": "lib",
           "exports": [
             "defaultResolveRepoDir",
@@ -8365,10 +8367,14 @@
             "parseTarget",
             "ensureWorktree",
             "worktreeDirtyPaths",
+            "DEFAULT_TERMINAL_WORKTREE_GRACE_MS",
+            "worktreeSweepDue",
             "closeTaskWorktree",
             "finishedPrHead"
           ],
-          "state": [],
+          "state": [
+            "REGENERABLE_IGNORED_DIRS: Set"
+          ],
           "emits": [],
           "consumes": [],
           "endpoints": [],
@@ -19067,6 +19073,12 @@
             "lib/worker-turns.ts"
           ]
         },
+        "DEFAULT_TERMINAL_WORKTREE_GRACE_MS": {
+          "module": "lib/worker-worktree.ts",
+          "callers": [
+            "lib/worker-supervisor.ts"
+          ]
+        },
         "createReceiptOutbox": {
           "module": "lib/worker-receipt-outbox.ts",
           "callers": [
@@ -19102,6 +19114,12 @@
           "callers": [
             "lib/worker-supervisor.ts",
             "lib/worker-task.ts"
+          ]
+        },
+        "cleanupDetachedWorkerFiles": {
+          "module": "lib/worker-spawn.ts",
+          "callers": [
+            "lib/worker-supervisor.ts"
           ]
         },
         "restoreTask": {
@@ -19204,6 +19222,12 @@
         },
         "composeWorkerPrompt": {
           "module": "lib/field-guide.ts",
+          "callers": [
+            "lib/worker-supervisor.ts"
+          ]
+        },
+        "worktreeSweepDue": {
+          "module": "lib/worker-worktree.ts",
           "callers": [
             "lib/worker-supervisor.ts"
           ]

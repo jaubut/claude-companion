@@ -12,14 +12,14 @@ import {
   applyProgressEvent, buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs, buildHeadlessKimiArgs, progressOf,
   buildHeadlessWorkerInvocation, buildWorkerEnv, defaultLoadAgentSecrets, modelFitsFamily, normalizeAgyCliModelFlag, parseStreamJsonLine, resolveWorkerFamily, workerDbMcpRole,
 } from "./worker-invocation"
-import { type SpawnWorkerOpts, type SpawnedWorkerHandle, attachDetachedWorker, defaultSpawnWorker, spawnDetachedWorker } from "./worker-spawn"
+import { type SpawnWorkerOpts, type SpawnedWorkerHandle, attachDetachedWorker, cleanupDetachedWorkerFiles, defaultSpawnWorker, spawnDetachedWorker } from "./worker-spawn"
 import { defaultGetParentPid, defaultGetPidIdentity, defaultIsPidAlive, defaultKillPid } from "./worker-pid"
 import { createReceiptOutbox } from "./worker-receipt-outbox"
 import { type PersistedTaskRecord, type WorkerReceipt, type WorkerTurn, loadTaskRecords, saveTaskRecords, workerReceiptFile, workerStateFile } from "./worker-task-store"
 import { closeTurn, dispatchTurns, openTurn, refreshResult } from "./worker-turns"
 import { type InternalTask, type SupervisedTaskSnapshot, clearTimers, findTask, notifyWaiters, restoreTask, toSnapshot } from "./worker-task"
 import { watchTurn } from "./worker-turn-watch"
-import { cloneRepo, closeTaskWorktree, parseTarget, defaultResolveRepoDir, ensureWorktree, finishedPrHead, worktreeDirtyPaths } from "./worker-worktree"
+import { DEFAULT_TERMINAL_WORKTREE_GRACE_MS, cloneRepo, closeTaskWorktree, parseTarget, defaultResolveRepoDir, ensureWorktree, finishedPrHead, worktreeDirtyPaths, worktreeSweepDue } from "./worker-worktree"
 
 export {
   ALLOWED_FAMILIES, ALLOWED_MODES, REPO_NAME_RE, SAFE_IDENTIFIER_RE, TASK_ID_RE, WORKER_SHIP_RULE, WORKER_TURN_RULE,
@@ -47,7 +47,7 @@ export type ClaimStatus = "verified" | `claim_refused:${string}` | "pending" | "
 
 export interface WorkerSupervisorDeps {
   host: string; home: string; now(): number; uuid(): string; sh: ShFn; trust(dir: string): void; reportJob(report: BuilderReport): void
-  stateFile?: string; receiptFile?: string; killGraceMs?: number; reapGraceMs?: number; resolveRepoDir?(repo: string, home: string): string | null; spawnWorker?(opts: SpawnWorkerOpts): SpawnedWorkerHandle
+  stateFile?: string; receiptFile?: string; killGraceMs?: number; reapGraceMs?: number; terminalWorktreeGraceMs?: number; resolveRepoDir?(repo: string, home: string): string | null; spawnWorker?(opts: SpawnWorkerOpts): SpawnedWorkerHandle
   isPidAlive?(pid: number): boolean; killPid?(pid: number, sig: NodeJS.Signals): void; getPidIdentity?(pid: number): string | null
   /** This supervisor's process (default process.pid) and a pid's parent: a worker still parented to another live Companion is its, never reaped here. */
   selfPid?: number; getParentPid?(pid: number): number | null
@@ -92,6 +92,7 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
   const foreignRecords: PersistedTaskRecord[] = []
   const killGraceMs = Math.max(50, deps.killGraceMs ?? 3_000)
   const reapGraceMs = Math.max(1, deps.reapGraceMs ?? DEFAULT_REAP_GRACE_MS)
+  const terminalWorktreeGraceMs = Math.max(0, deps.terminalWorktreeGraceMs ?? DEFAULT_TERMINAL_WORKTREE_GRACE_MS)
   const outbox = createReceiptOutbox(deps.receiptFile ?? workerReceiptFile(deps.home), deps.now, deps.onReceipt)
 
   function syncTaskSession(t: InternalTask): void {
@@ -131,7 +132,7 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         else { if (!savedIdentity) survivingPid = rawPid; attach = false }
         dirty = true
       } else if (rawPid !== null) dirty = true
-      if (!attach && typeof r.logFile === "string" && r.logFile) { rmSync(`${r.logFile}.out`, { force: true }); rmSync(`${r.logFile}.err`, { force: true }) }
+      if (!attach && typeof r.logFile === "string" && r.logFile) cleanupDetachedWorkerFiles(r.logFile)
       if (wasRunning) dirty = true
       const taskRecord = restoreTask(r, now, attach, survivingPid, survivingIdentity)
       tasks.set(r.taskId, taskRecord)
@@ -450,6 +451,8 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const builder = `builder-${deps.host.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-${repoSlug}-${taskId}`
         // Use `:` separator on turn 2+ (`:` is forbidden in TASK_ID_RE so it can never collide with another taskId).
         const myJobId = myTurn === 1 ? taskId : `${taskId}:t${myTurn}`
+        let workerTmpDir: string | undefined, workerEnv: NodeJS.ProcessEnv
+        try { workerEnv = buildWorkerEnv(process.env, taskId, existing?.builder ?? builder, secrets, { onTempDir: (dir) => { workerTmpDir = dir } }) } catch (err) { return { ok: false, status: 500, error: err instanceof Error ? err.message : "worker_env_failed" } }
 
         const task: InternalTask = existing ?? {
           taskId, repo, repoDir, title, builder, family, model: effectiveModel, branch: wt.branch, worktree: wt.worktree, sessionId,
@@ -479,8 +482,11 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const invocation = buildHeadlessWorkerInvocation({ family, prompt: effectivePrompt, sessionId: task.sessionId, resume, mode, agent, model: effectiveModel ?? undefined, dbMcp: { role: dbMcpRole, home: deps.home, worktree: task.worktree } })
         task.logFile = join(dirname(stateFile), "companion-worker-logs", `${taskId}.t${myTurn}`); task.logOffset = 0
         const failed = runTurn(task, (cb) => spawnWorker({
-          cmd: invocation.cmd, args: invocation.args, cwd: task.worktree, env: { ...buildWorkerEnv(process.env, taskId, task.builder, secrets), ...invocation.env }, logFile: task.logFile!, ...cb,
-        }), { timeoutS: input.timeoutS, cleanup: invocation.cleanup })
+          cmd: invocation.cmd, args: invocation.args, cwd: task.worktree, env: { ...workerEnv, ...invocation.env }, tmpDir: workerTmpDir, logFile: task.logFile!, ...cb,
+        }), { timeoutS: input.timeoutS, cleanup: () => {
+          invocation.cleanup?.()
+          if (workerTmpDir) try { rmSync(workerTmpDir, { recursive: true, force: true }) } catch { /* best effort */ }
+        } })
         if (failed) return { ok: false, status: 500, error: failed }
         return { ok: true, task: toSnapshot(task), claim: claimStatus }
       } finally {
@@ -568,11 +574,11 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
       return t ? { task: toSnapshot(t), turns: t.turns.map((x) => ({ ...x })) } : null
     },
 
-    /** Closes the worktree of every finished task whose PR is merged or closed, or that completed with no PR; never a dirty or live one (gh outside the reservation). */
+    /** Closes finished PR tasks and PR-less completed tasks; failed/interrupted ones only after the grace. Never dirty or live. */
     async sweepWorktrees(): Promise<string[]> {
       const closed: string[] = []
       for (const t of [...tasks.values()]) {
-        if (t.status === "running" || t.handle || (t.pid !== null && isPidAlive(t.pid)) || !existsSync(t.worktree) || (!t.prUrl && t.status !== "completed")) continue
+        if (t.status === "running" || t.handle || (t.pid !== null && isPidAlive(t.pid)) || !existsSync(t.worktree) || !worktreeSweepDue(t, deps.now(), terminalWorktreeGraceMs)) continue
         const pr = t.prUrl ? await finishedPrHead(deps.sh, t.prUrl, t.repoDir).catch(() => null) : null
         if (t.prUrl && !pr) continue
         const out = await withReservation(t, async () => (await closeTaskWorktree(deps.sh, t, pr?.head ?? null)).removed).catch(() => false)

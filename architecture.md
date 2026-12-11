@@ -15,13 +15,13 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/agy-feed.ts` | 1275 ⚠ 1275 > cap 600 | lib | 37 | state: pendingToolsBySession: Map, let cachedRecentAgyConversations, offsets: Map, raisedAgyQuestions: Map, let timer, activeAgyProcs: Set |
 | `lib/sessions.ts` | 659 ⚠ 659 > cap 600 | lib | 26 | state: sessions: Map, archived: Map, headlessIds: Set, listeners: Set, let pidDeadAdopter, let pruneTimer, let titleResolver, resolvingTitle: Set |
 | `lib/discover.ts` | 614 ⚠ 614 > cap 600 | lib | 18 | state: let firstDone, let firstExpected, let resolveFirst |
+| `lib/worker-supervisor.ts` | 600 | lib | 5 |  |
 | `lib/auto-compact.ts` | 599 | lib | 18 |  |
 | `wiring/brain.ts` | 598 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
 | `lib/a2ui-actions.ts` | 597 | lib | 1 | state: inFlightActions: Map |
 | `lib/a2ui-macros.ts` | 596 | lib | 14 |  |
 | `lib/dispatch-tasks.ts` | 596 | lib | 55 |  |
 | `wiring/brain-stuck-events.ts` | 595 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
-| `lib/worker-supervisor.ts` | 594 | lib | 5 |  |
 | `lib/tasks-agent.ts` | 592 | lib | 39 |  |
 | `wiring/brain-headless.ts` | 590 | lib | 9 |  |
 | `lib/activity.ts` | 586 | lib | 17 | state: activityListeners: Set, sessionKeyOf: WeakMap, let lastSessions, let pruneTimer, let pollTimer, progress: WeakMap, agentStatusByKey: Map |
@@ -39,12 +39,12 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |
 | `wiring/triage.ts` | 502 | lib | 11 | state: let liveResolver, let live, prCacheDrop: WeakMap |
 | `lib/brain-stream.ts` | 501 | lib | 19 |  |
+| `lib/worker-invocation.ts` | 494 | lib | 46 |  |
 | `lib/canvas.ts` | 485 | lib | 31 | state: BLOCKING: Set |
 | `lib/auto-judge.ts` | 480 | lib | 15 | state: ALWAYS_SAFE_TOOLS: Set |
 | `lib/voice-memo.ts` | 477 | lib | 27 | state: let tdb |
 | `lib/canvas-event-snapshot.ts` | 459 | lib | 14 | state: laneSubscribers: Map, pendingSnapshots: Map |
 | `lib/command-list.ts` | 459 | lib | 21 |  |
-| `lib/worker-invocation.ts` | 456 | lib | 45 |  |
 | `lib/dashboard-reads.ts` | 448 | lib | 19 |  |
 | `lib/questions.ts` | 446 | lib | 30 | state: pending: Map, expiryTimers: Map, handlers: Set, expiryHandlers: Set, resolvedHandlers: Set, parkedAnswers: Map, parkTimers: Map, answeredAtByKey: Map, recentlyAnswered: Map, recentlyFellThrough: Map |
 | `lib/submit-confirm.ts` | 446 | lib | 21 | state: watches: Set, paneLocks: Map |
@@ -181,6 +181,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/builder-jobs.ts` | 174 | lib | 11 | state: EVENTS: Set |
 | `lib/body-alert.ts` | 173 | lib | 13 |  |
 | `lib/receipt-capture.ts` | 173 | lib | 13 |  |
+| `lib/worker-worktree.ts` | 172 | lib | 10 | state: REGENERABLE_IGNORED_DIRS: Set |
 | `wiring/brain-task-cancel.ts` | 172 | lib | 5 |  |
 | `lib/triage-store.ts` | 171 | lib | 9 |  |
 | `lib/jev-route-log.ts` | 168 | lib | 15 |  |
@@ -192,9 +193,9 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/project-catalog.ts` | 156 | lib | 12 | state: GENERIC_TAIL: Set |
 | `lib/repo-rework.ts` | 155 | lib | 8 |  |
 | `lib/terminal-bridge.ts` | 153 | lib | 17 |  |
-| `lib/worker-worktree.ts` | 153 | lib | 8 |  |
 | `lib/board-mcp.ts` | 152 | lib | 4 |  |
 | `lib/tasks-agent-row.ts` | 152 | lib | 16 |  |
+| `lib/worker-spawn.ts` | 152 | lib | 7 | state: let scopeOk |
 | `lib/artifacts.ts` | 151 | lib | 5 | state: BARE_STOP: Set |
 | `lib/mytask-triage.ts` | 150 | lib | 11 |  |
 | `lib/resolver-prompt.ts` | 150 | lib | 7 |  |
@@ -222,7 +223,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/records-expiry.ts` | 128 | lib | 8 |  |
 | `wiring/brain-pr-update-branch.ts` | 128 | lib | 2 |  |
 | `lib/hook-common.ts` | 127 | lib | 9 |  |
-| `lib/worker-spawn.ts` | 127 | lib | 6 | state: let scopeOk |
 | `lib/link-media-extract.ts` | 126 | lib | 5 |  |
 | `routes/my-tasks.ts` | 126 | route-host | 6 | route: * /api/tasks/mine |
 | `lib/skill-tools.ts` | 125 | lib | 5 |  |

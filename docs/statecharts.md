@@ -56,7 +56,7 @@ stateDiagram-v2
 - **Synchronous reservation before `await`:** `inFlightDispatches` and `inFlightWorktrees` are claimed synchronously at the top of `dispatchTask()` and `interruptTask()`; concurrent dispatches return `409 task_already_running`.
 - **Claim-bound resume:** A task with `prLinkBound === true` refuses follow-up dispatches without the matching `handoffClaim` (`409 claim_required`) before mutating state or touching git.
 - **PR link precedes `completed`:** When a bound worker reports a `prUrl`, `deps.linkPr` runs *before* `status` flips to `completed`, ensuring `await_task` callers and the PR shepherd observe the linked task origin immediately.
-- **No-PR worktree hygiene:** A `completed` turn with no `prUrl` checks `worktreeDirtyPaths`: clean worktrees close under `withReservation`; dirty worktrees stay on disk and append a warning to the outbox receipt.
+- **No-PR worktree hygiene:** A `completed` turn with no `prUrl` checks `worktreeDirtyPaths`: clean worktrees close under `withReservation`; dirty worktrees stay on disk and append a warning to the outbox receipt. Sweeps also close PR-less `failed` / `interrupted` worktrees after 24 hours, using the same cleanliness and pushed-HEAD guards; only known regenerable ignored directories are exempt.
 
 ---
 
