@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09",
+  "generatedAt": "2026-12-10",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -150,7 +150,7 @@
         },
         {
           "path": "lib/a2ui-actions.ts",
-          "lines": 566,
+          "lines": 597,
           "kind": "lib",
           "exports": [
             "handleA2UIAction"
@@ -167,12 +167,16 @@
             "lib/a2ui-macros.ts",
             "lib/a2ui-pr-state.ts",
             "lib/brain.ts",
+            "lib/dashboard-client.ts",
             "lib/orchestrator-chat.ts",
+            "lib/pr-review-ledger.ts",
+            "lib/tls-sqld.ts",
             "lib/outbound.ts",
             "lib/triage-pr.ts",
             "wiring/auto-deploy.ts",
             "wiring/brain-pr-close.ts",
             "wiring/brain-pr-merge.ts",
+            "wiring/dispatch.ts",
             "wiring/orchestrator.ts",
             "wiring/outbound.ts"
           ],
@@ -227,7 +231,7 @@
         },
         {
           "path": "lib/a2ui-pr-state.ts",
-          "lines": 128,
+          "lines": 130,
           "kind": "lib",
           "exports": [
             "GhCheck",
@@ -4762,6 +4766,23 @@
           "kind": "lib",
           "exports": [
             "PollBackoff"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/pr-gate-retry.ts",
+          "lines": 90,
+          "kind": "lib",
+          "exports": [
+            "createPrGateRetry"
           ],
           "state": [],
           "emits": [],
@@ -10329,7 +10350,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 520,
+          "lines": 595,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -10360,6 +10381,8 @@
             "lib/dashboard-dispatch.ts",
             "lib/log.ts",
             "lib/orchestrator-chat.ts",
+            "lib/pr-gate-retry.ts",
+            "lib/pr-review-ledger.ts",
             "lib/secret-redact.ts",
             "lib/triage-pr.ts",
             "lib/tls-sqld.ts",
@@ -12332,6 +12355,80 @@
             "lib/a2ui-actions.ts"
           ]
         },
+        "markLiveSqld": {
+          "module": "lib/dashboard-client.ts",
+          "callers": [
+            "lib/a2ui-actions.ts",
+            "lib/a2ui-macros.ts",
+            "lib/tls-sqld.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
+        "ExecFn": {
+          "module": "lib/tls-sqld.ts",
+          "callers": [
+            "lib/a2ui-actions.ts",
+            "lib/a2ui-macros.ts",
+            "lib/body-investigate-engine.ts",
+            "lib/body-sqlite.ts",
+            "lib/dispatch-poller.ts",
+            "lib/dispatch-tasks.ts",
+            "lib/merge-gate.ts",
+            "lib/my-tasks.ts",
+            "lib/mytask-triage.ts",
+            "lib/pr-review-ledger.ts",
+            "lib/tasks-agent-chat.ts",
+            "lib/tasks-agent-row.ts",
+            "lib/tasks-agent-testdb.test-util.ts",
+            "lib/tasks-agent.ts",
+            "lib/triage-pr.ts",
+            "lib/worker-pr-link.ts",
+            "routes/brain.ts",
+            "routes/my-tasks.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-park.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/resolver-dry-run.ts"
+          ]
+        },
+        "dispatchWiring": {
+          "module": "wiring/dispatch.ts",
+          "callers": [
+            "lib/a2ui-actions.ts",
+            "lib/a2ui-macros.ts",
+            "routes/hooks.ts#POST /hooks/dispatch-event",
+            "routes/orchestrator.ts",
+            "wiring/auto-deploy.ts",
+            "wiring/body-agent.ts",
+            "wiring/brain-handoff.ts",
+            "wiring/brain-pr-close.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts",
+            "wiring/brain-stuck-events.ts",
+            "wiring/brain-task-cancel.ts",
+            "wiring/brain-todo.ts",
+            "wiring/brain.ts",
+            "wiring/front-door.ts",
+            "wiring/orchestrator.ts",
+            "wiring/proposals.ts",
+            "wiring/repo-view.ts",
+            "wiring/triage.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
         "OutboundRecord": {
           "module": "lib/outbound.ts",
           "callers": [
@@ -12415,6 +12512,25 @@
             "wiring/resolver-dry-run.ts",
             "wiring/triage.ts",
             "wiring/worker-mcp.ts"
+          ]
+        },
+        "headReview": {
+          "module": "lib/pr-review-ledger.ts",
+          "callers": [
+            "lib/a2ui-actions.ts",
+            "lib/a2ui-macros.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-stuck-events.ts"
+          ]
+        },
+        "hasLedgerApproval": {
+          "module": "lib/pr-review-ledger.ts",
+          "callers": [
+            "lib/a2ui-actions.ts",
+            "lib/a2ui-macros.ts",
+            "wiring/brain-pr-merge.ts",
+            "wiring/brain-pr-resolve-conflicts.ts",
+            "wiring/brain-pr-update-branch.ts"
           ]
         },
         "mergeAgentPr": {
@@ -12771,77 +12887,6 @@
             "wiring/brain-task-cancel.ts"
           ]
         },
-        "markLiveSqld": {
-          "module": "lib/dashboard-client.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "lib/tls-sqld.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/worker-mcp.ts"
-          ]
-        },
-        "ExecFn": {
-          "module": "lib/tls-sqld.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "lib/body-investigate-engine.ts",
-            "lib/body-sqlite.ts",
-            "lib/dispatch-poller.ts",
-            "lib/dispatch-tasks.ts",
-            "lib/merge-gate.ts",
-            "lib/my-tasks.ts",
-            "lib/mytask-triage.ts",
-            "lib/pr-review-ledger.ts",
-            "lib/tasks-agent-chat.ts",
-            "lib/tasks-agent-row.ts",
-            "lib/tasks-agent-testdb.test-util.ts",
-            "lib/tasks-agent.ts",
-            "lib/triage-pr.ts",
-            "lib/worker-pr-link.ts",
-            "routes/brain.ts",
-            "routes/my-tasks.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-park.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/resolver-dry-run.ts"
-          ]
-        },
-        "dispatchWiring": {
-          "module": "wiring/dispatch.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "routes/hooks.ts#POST /hooks/dispatch-event",
-            "routes/orchestrator.ts",
-            "wiring/auto-deploy.ts",
-            "wiring/body-agent.ts",
-            "wiring/brain-handoff.ts",
-            "wiring/brain-pr-close.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts",
-            "wiring/brain-stuck-events.ts",
-            "wiring/brain-task-cancel.ts",
-            "wiring/brain-todo.ts",
-            "wiring/brain.ts",
-            "wiring/front-door.ts",
-            "wiring/orchestrator.ts",
-            "wiring/proposals.ts",
-            "wiring/repo-view.ts",
-            "wiring/triage.ts",
-            "wiring/worker-mcp.ts"
-          ]
-        },
         "GhFn": {
           "module": "lib/triage-pr.ts",
           "callers": [
@@ -12858,22 +12903,6 @@
             "wiring/repo-view.ts",
             "wiring/resolver.ts",
             "wiring/triage.ts"
-          ]
-        },
-        "headReview": {
-          "module": "lib/pr-review-ledger.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "wiring/brain-pr-merge.ts"
-          ]
-        },
-        "hasLedgerApproval": {
-          "module": "lib/pr-review-ledger.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "wiring/brain-pr-merge.ts",
-            "wiring/brain-pr-resolve-conflicts.ts",
-            "wiring/brain-pr-update-branch.ts"
           ]
         },
         "DeployResult": {
@@ -22166,6 +22195,12 @@
           "module": "lib/native-tool-executor.ts",
           "callers": [
             "wiring/brain-propose.ts"
+          ]
+        },
+        "createPrGateRetry": {
+          "module": "lib/pr-gate-retry.ts",
+          "callers": [
+            "wiring/brain-stuck-events.ts"
           ]
         },
         "dashboardListDispatchTasks": {

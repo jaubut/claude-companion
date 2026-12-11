@@ -1,6 +1,6 @@
 {
   "generator": "archmap featuremap",
-  "generatedAt": "2026-12-09",
+  "generatedAt": "2026-12-10",
   "repo": "claude-companion",
   "hubMin": 20,
   "sharedMin": 3,
@@ -2111,6 +2111,7 @@
         "server/lib/pane-mirror.ts",
         "server/lib/pipeline.ts",
         "server/lib/poll-backoff.ts",
+        "server/lib/pr-gate-retry.ts",
         "server/lib/pr-review-ledger.ts",
         "server/lib/project-catalog.ts",
         "server/lib/pty-manager.ts",

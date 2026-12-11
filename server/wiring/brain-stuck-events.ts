@@ -15,6 +15,8 @@ import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardListDispatchTasks } from "../lib/dashboard-dispatch"
 import { companionLog } from "../lib/log"
 import { appendTurn, findA2UITurn } from "../lib/orchestrator-chat"
+import { createPrGateRetry } from "../lib/pr-gate-retry"
+import { headReview } from "../lib/pr-review-ledger"
 import { redactSecrets } from "../lib/secret-redact"
 import { type GhFn, realGh } from "../lib/triage-pr"
 import type { ExecFn } from "../lib/tls-sqld"
@@ -35,6 +37,7 @@ export const GREEN_POLL_MS = 3 * 60_000
 const CURSOR_KEY = "stuck-events-cursor"
 const SEEN_KEY = "stuck-events-seen"
 const GREEN_SEEN_KEY = "green-pr-wake-seen"
+const GATE_RETRY_KEY = "pr-gate-retry-v1"
 const COOLDOWN_MS = 6 * 60 * 60_000
 const GREEN_SEEN_TTL_MS = 7 * 24 * 60 * 60_000
 const REASON_MAX = 200
@@ -76,7 +79,9 @@ export interface StuckEventsDeps {
   cooldownMs?: number
   getSeen?: () => Record<string, number>
   setSeen?: (seen: Record<string, number>) => void
-  onStuckRow?: (m: Record<string, unknown>) => Promise<void> | void
+  onStuckRow?: (m: Record<string, unknown>) => Promise<"untrack" | void> | "untrack" | void
+  getGateRetries?: () => string | null
+  setGateRetries?: (raw: string) => void
   gh?: GhFn
   watchGreenPrs?: boolean
   greenPollMs?: number
@@ -168,6 +173,27 @@ export function createStuckEvents(deps: StuckEventsDeps) {
   const memGreenSeen: Record<string, number> = {}
   /** Cached `(canonUrl#headSha)` pairs already inspected while green (including routine and tainted PRs). */
   const inspectedGreenHeads = new Set<string>()
+  /** Bounded, expiring card candidates revalidated serially by the existing sweep. */
+  const gateRetries = createPrGateRetry({ load: deps.getGateRetries, save: deps.setGateRetries })
+
+  async function callGateRow(m: Record<string, unknown>, now: number): Promise<void> {
+    if (!deps.onStuckRow) return
+    try {
+      const outcome = await deps.onStuckRow(m)
+      const url = typeof m.url === "string" ? m.url : ""
+      if (outcome === "untrack" && PR_URL.test(url)) gateRetries.untrack(url, now)
+    } catch (err) {
+      deps.log(`[stuck-events] onStuckRow failed: ${(err as Error)?.message ?? err}`)
+    }
+  }
+
+  async function runGateRow(m: Record<string, unknown>, now: number): Promise<void> {
+    const url = typeof m.url === "string" ? m.url : ""
+    if (deps.onStuckRow && PR_GATE_CARD_KINDS.has(String(m.kind ?? "")) && PR_URL.test(url)) {
+      gateRetries.track(url, m, now, GREEN_SEEN_TTL_MS)
+    }
+    await callGateRow(m, now)
+  }
 
   const loadSeen = (): Record<string, number> => (deps.getSeen ? deps.getSeen() : memSeen)
   const saveSeen = (seen: Record<string, number>): void => {
@@ -395,13 +421,7 @@ export function createStuckEvents(deps: StuckEventsDeps) {
         if (line) {
           if (!isDuplicate(r.meta!, now)) {
             deps.event(line)
-            if (deps.onStuckRow) {
-              try {
-                await deps.onStuckRow(r.meta!)
-              } catch (err) {
-                deps.log(`[stuck-events] onStuckRow failed: ${(err as Error)?.message ?? err}`)
-              }
-            }
+            await runGateRow(r.meta!, now)
           }
         } else if (r.meta?.stuck_key || !r.meta) {
           if (r.meta?.kind !== "loop-round-3") deps.log(`[stuck-events] row ${r.id} skipped`)
@@ -409,6 +429,7 @@ export function createStuckEvents(deps: StuckEventsDeps) {
         deps.setCursor(r.id)
       }
       await checkGreenPrWakes(now)
+      await gateRetries.retry(now, greenPollMs, (m) => callGateRow(m, now))
     } catch (err) {
       // An unhandled rejection exits the server, so nothing here may escape.
       deps.log(`[stuck-events] tick failed: ${(err as Error)?.message ?? err}`)
@@ -435,18 +456,19 @@ function readSeenKv(key = SEEN_KEY): Record<string, number> {
 
 const PR_GATE_CARD_KINDS = new Set(["stuck-parked", "loop-budget", "loop-stop"])
 const PARSED_PR_URL_RE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/
+const liveStuckEventsExec: ExecFn = markLiveSqld((sql, args) => dispatchWiring.exec(sql, args))
 
-/** Auto-emit or update an A2UI PrGateCard for green stuck/parked PRs (skipping red or tainted PRs). */
+/** Auto-emit or update an A2UI PrGateCard for green, approved stuck/parked PRs (skipping red, tainted, pending, or changes-requested PRs). */
 export async function emitStuckPrGateCard(
   m: Record<string, unknown>,
   opts: { gh?: GhFn; exec?: ExecFn; engine?: A2UIEngineDeps; log?: (line: string) => void } = {},
-): Promise<void> {
+): Promise<"untrack" | void> {
   const log = opts.log ?? companionLog
   try {
     const kind = String(m.kind ?? "")
     if (!PR_GATE_CARD_KINDS.has(kind)) return
     const rawReason = String(m.reason ?? "")
-    if (/tainted \(/i.test(rawReason)) return
+    if (/tainted \(/i.test(rawReason)) return "untrack"
     const urlMatch = PARSED_PR_URL_RE.exec(String(m.url ?? ""))
     if (!urlMatch) return
     const fullRepo = urlMatch[1]!
@@ -462,35 +484,86 @@ export async function emitStuckPrGateCard(
         .slice(0, REASON_MAX),
     )
     const deployRepo = repo === "claude-companion" || repo === "claude-config" ? repo : null
+    const exec = opts.exec ?? liveStuckEventsExec
     const hydrated = await hydratePrGateData(
       { repo: fullRepo, pr: prNum, deployRepo, reason: sanitizedReason },
       opts.gh ?? realGh,
-      opts.exec,
+      exec,
     )
-    if (!hydrated.ok || hydrated.pr.state !== "open" || hydrated.pr.ciState !== "green") return
+    if (!hydrated.ok) return
+    if (hydrated.pr.state !== "open") return "untrack"
+    if (hydrated.pr.ciState !== "green") return
 
     const surfaceId = prSurfaceId(fullRepo, prNum)
     const find = opts.engine?.findTurn ?? findA2UITurn
     const existing = find(surfaceId)
+    let existingPr: Record<string, unknown> | null = null
+    let canUpdate = false
+    let mergeDisabled = false
     if (existing?.card?.kind === "a2ui") {
       const model = getSurfaceDataModel(existing.card)
-      const existingPr = (model.pr && typeof model.pr === "object" ? model.pr : null) as Record<string, unknown> | null
+      existingPr = (model.pr && typeof model.pr === "object" ? model.pr : null) as Record<string, unknown> | null
       const existingState = existingPr?.state
-      if (existingPr?.repo === fullRepo && existingPr?.number === prNum && (!existingState || existingState === "open")) {
-        const createMsg = existing.card.messages?.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)
-        const hasReasonComp = Boolean(createMsg?.createSurface.components.some((c) => c.id === "reason_text"))
-        if (!hasReasonComp && hydrated.pr.reason) {
-          updateSurfaceComponents(
-            surfaceId,
-            [
-              { id: "col", component: "Column", children: ["header_row", "meta_row", "url_text", "reason_text", "divider", "actions_row"] },
-              { id: "reason_text", component: "Text", text: { "@path": "/pr/reason" }, variant: "body" },
-            ],
-            opts.engine,
-          )
-        }
-        const updated = updateSurfaceData(surfaceId, "/pr", hydrated.pr, opts.engine)
-        if (updated.ok) return
+      canUpdate = existingPr?.repo === fullRepo && existingPr?.number === prNum && (!existingState || existingState === "open")
+      const createMsg = existing.card.messages?.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)
+      mergeDisabled = createMsg?.createSurface.components.some((c) => c.id === "merge_btn" && c.disabled === true) ?? false
+    }
+    const setMergeDisabled = (disabled: boolean): void => {
+      updateSurfaceComponents(
+        surfaceId,
+        [{ id: "merge_btn", component: "Button", label: disabled ? "Review required" : "Merge PR", variant: "primary", action: { name: "pr.merge", context: { repo: fullRepo, pr: prNum } }, disabled }],
+        opts.engine,
+      )
+    }
+    const revoke = (pr: typeof hydrated.pr): void => {
+      if (!canUpdate || existingPr?.headSha !== pr.headSha) return
+      if (existingPr?.reviewState === pr.reviewState && mergeDisabled) return
+      updateSurfaceData(surfaceId, "/pr", pr, opts.engine)
+      setMergeDisabled(true)
+      mergeDisabled = true
+    }
+
+    if (hydrated.pr.reviewState === "changes_requested") {
+      revoke(hydrated.pr)
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review changes_requested`)
+      return
+    }
+    let review
+    try {
+      review = await headReview(exec, hydrated.pr.url, hydrated.pr.headSha)
+    } catch {
+      revoke({ ...hydrated.pr, reviewState: "pending" })
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review ledger unavailable`)
+      return
+    }
+    if (review?.verdict === "CHANGES") {
+      revoke({ ...hydrated.pr, reviewState: "changes_requested" })
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review CHANGES on current head`)
+      return
+    }
+    if (hydrated.pr.reviewState !== "approved") {
+      revoke(hydrated.pr)
+      log(`[stuck-events] pr gate card skipped: ${fullRepo}#${prNum} review pending`)
+      return
+    }
+
+    if (existing?.card?.kind === "a2ui" && canUpdate) {
+      const createMsg = existing.card.messages?.find((msg): msg is A2UICreateSurfaceMessage => "createSurface" in msg)
+      const hasReasonComp = Boolean(createMsg?.createSurface.components.some((c) => c.id === "reason_text"))
+      if (!hasReasonComp && hydrated.pr.reason) {
+        updateSurfaceComponents(
+          surfaceId,
+          [
+            { id: "col", component: "Column", children: ["header_row", "meta_row", "url_text", "reason_text", "divider", "actions_row"] },
+            { id: "reason_text", component: "Text", text: { "@path": "/pr/reason" }, variant: "body" },
+          ],
+          opts.engine,
+        )
+      }
+      const dataChanged = JSON.stringify(existingPr) !== JSON.stringify(hydrated.pr)
+      if (!dataChanged || updateSurfaceData(surfaceId, "/pr", hydrated.pr, opts.engine).ok) {
+        if (mergeDisabled) setMergeDisabled(false)
+        return
       }
     }
     const built = buildPrGateSurface(hydrated.pr, surfaceId)
@@ -502,7 +575,7 @@ export async function emitStuckPrGateCard(
 }
 
 const stuckEvents = createStuckEvents({
-  exec: markLiveSqld((sql, args) => dispatchWiring.exec(sql, args)),
+  exec: liveStuckEventsExec,
   event: (text) => orchEmit(appendTurn("orchestrator", text, null, BRAIN_THREAD)),
   getCursor: () => getKv(CURSOR_KEY),
   setCursor: (id) => setKv(CURSOR_KEY, id),
@@ -510,6 +583,8 @@ const stuckEvents = createStuckEvents({
   setSeen: (seen) => setKv(SEEN_KEY, JSON.stringify(seen)),
   getGreenSeen: () => readSeenKv(GREEN_SEEN_KEY),
   setGreenSeen: (seen) => setKv(GREEN_SEEN_KEY, JSON.stringify(seen)),
+  getGateRetries: () => getKv(GATE_RETRY_KEY),
+  setGateRetries: (raw) => setKv(GATE_RETRY_KEY, raw),
   gh: realGh,
   watchGreenPrs: true,
   log: companionLog,

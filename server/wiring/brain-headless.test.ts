@@ -241,6 +241,8 @@ describe("brain family and Gemini 4 resolution", () => {
     expect(args.slice(-2)).toEqual(["--", "render card"])
     expect(AGY_BOOT_PREFIX).toContain("./bin/ui email --to <addr>")
     expect(AGY_BOOT_PREFIX).toContain("./bin/ui pr --repo <owner/name> --pr <n>")
+    expect(AGY_BOOT_PREFIX).toContain("never justifies posting `./bin/ui pr`")
+    expect(AGY_BOOT_PREFIX).toContain("every reviewer verdict on head is `APPROVE`")
     expect(AGY_BOOT_PREFIX).toContain("NEVER call `schedule` or `sleep`")
     expect(AGY_BOOT_PREFIX).toContain("Delegate repo file grepping/archaeology to headless builders (`bin/worker dispatch`)")
   })
