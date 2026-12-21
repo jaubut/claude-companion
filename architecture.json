@@ -2737,7 +2737,7 @@
         },
         {
           "path": "lib/desk-runner.ts",
-          "lines": 465,
+          "lines": 468,
           "kind": "lib",
           "exports": [
             "DESK_PANE_PREFIX",
@@ -3540,7 +3540,7 @@
         },
         {
           "path": "lib/jev-model-router.ts",
-          "lines": 297,
+          "lines": 299,
           "kind": "lib",
           "exports": [
             "JEV_ROUTER_TIMEOUT_MS",
@@ -3568,6 +3568,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/brain-model.ts",
             "lib/jev.ts",
             "lib/worker-invocation.ts"
           ],
@@ -4410,7 +4411,7 @@
         },
         {
           "path": "lib/orchestrator-brain.ts",
-          "lines": 404,
+          "lines": 409,
           "kind": "lib",
           "exports": [
             "BrainDecision",
@@ -5099,13 +5100,14 @@
         },
         {
           "path": "lib/readonly-claude.ts",
-          "lines": 323,
+          "lines": 420,
           "kind": "lib",
           "exports": [
             "ReadonlySpec",
             "SECRET_PATHS",
             "BASE_DISALLOWED",
             "buildAgyReadonlySettings",
+            "formatAgyReadonlyStdin",
             "buildAgyReadonlyArgs",
             "wrapAgyReadonlySandbox",
             "readonlyArgs",
@@ -8293,7 +8295,7 @@
         },
         {
           "path": "lib/worker-task.ts",
-          "lines": 97,
+          "lines": 102,
           "kind": "lib",
           "exports": [
             "SupervisedTaskSnapshot",
@@ -10137,7 +10139,7 @@
         },
         {
           "path": "wiring/brain-lead.ts",
-          "lines": 330,
+          "lines": 353,
           "kind": "lib",
           "exports": [
             "DEFAULT_LEAD_MODEL",
@@ -15341,8 +15343,6 @@
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/desk-runner.ts",
-            "lib/orchestrator-brain.ts",
-            "lib/readonly-claude.ts",
             "lib/worker-supervisor.ts",
             "wiring/brain-headless.ts"
           ]
@@ -16046,6 +16046,14 @@
             "lib/jev-model-router.ts"
           ]
         },
+        "isBrainModelPinned": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "lib/jev-model-router.ts",
+            "routes/model.ts",
+            "wiring/brain-headless.ts"
+          ]
+        },
         "Intent": {
           "module": "lib/jev-router.ts",
           "callers": [
@@ -16462,6 +16470,22 @@
             "lib/orchestrator-brain.ts",
             "lib/readonly-claude.ts",
             "lib/receipt-sonnet.ts"
+          ]
+        },
+        "buildPersistentGeminiArgs": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/orchestrator-brain.ts",
+            "lib/readonly-claude.ts",
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "formatGeminiStreamInput": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/orchestrator-brain.ts",
+            "lib/readonly-claude.ts",
+            "wiring/brain-headless.ts"
           ]
         },
         "RESERVED_CHANNELS": {
@@ -20729,13 +20753,6 @@
             "wiring/brain-headless.ts"
           ]
         },
-        "isBrainModelPinned": {
-          "module": "lib/brain-model.ts",
-          "callers": [
-            "routes/model.ts",
-            "wiring/brain-headless.ts"
-          ]
-        },
         "getAgyBrainModel": {
           "module": "lib/agy-feed.ts",
           "callers": [
@@ -22149,12 +22166,6 @@
             "wiring/brain.ts"
           ]
         },
-        "buildPersistentGeminiArgs": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "wiring/brain-headless.ts"
-          ]
-        },
         "prepareBrainTurn": {
           "module": "lib/brain-turn-harness.ts",
           "callers": [
@@ -22163,12 +22174,6 @@
         },
         "shouldSwitchWarmAgyModel": {
           "module": "lib/adaptive-routing.ts",
-          "callers": [
-            "wiring/brain-headless.ts"
-          ]
-        },
-        "formatGeminiStreamInput": {
-          "module": "lib/worker-invocation.ts",
           "callers": [
             "wiring/brain-headless.ts"
           ]

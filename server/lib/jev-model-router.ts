@@ -1,3 +1,4 @@
+import { isBrainModelPinned } from "./brain-model"
 import { type JevOpts, type JevOutcome, type JevQuestion, systemOne } from "./jev"
 import { DEFAULT_GEMINI_BRAIN_MODEL, type WorkerFamily, resolveWorkerFamily } from "./worker-invocation"
 
@@ -277,11 +278,12 @@ export async function decideBrainTurnModel(
   }
   const norm = configuredModel.trim().toLowerCase()
   const isLegacyClaude = /^(?:claude(?:[- ]|$)|(?:opus|sonnet|haiku|fable)(?:\b|$))/.test(norm)
-  const isUnpinnedDefault = !norm || norm === "auto" || isLegacyClaude || norm === DEFAULT_GEMINI_BRAIN_MODEL
-  // Honor explicit user pins (including flagship pins like gemini-4-neon-xhigh / gemini-helium-xhigh / kimi-code/k3.1-pro)
+  const explicitAuto = !norm || norm === "auto" || isLegacyClaude
+  const pinned = opts.pinned !== undefined ? opts.pinned : (!explicitAuto && isBrainModelPinned())
+  // Honor explicit user pins (via opts.pinned / KV brain_model_explicit_pin, or flagship pins like gemini-4-neon-xhigh / gemini-helium-xhigh / kimi-code/k3.1-pro)
   // and never downgrade them via Jev or when Jev is disabled.
-  if (opts.pinned === true || (opts.pinned !== false && !isUnpinnedDefault)) {
-    const pinnedModel = !norm || norm === "auto" || isLegacyClaude ? DEFAULT_GEMINI_BRAIN_MODEL : configuredModel.trim()
+  if (pinned || (opts.pinned !== false && !explicitAuto && norm !== DEFAULT_GEMINI_BRAIN_MODEL)) {
+    const pinnedModel = explicitAuto ? DEFAULT_GEMINI_BRAIN_MODEL : configuredModel.trim()
     return { model: pinnedModel, reason: "pinned_custom", source: "code", jevMs: 0 }
   }
   const enabled = opts.enabled ?? (process.env.NODE_ENV !== "test" && process.env.COMPANION_JEV_MODEL_ROUTER?.trim() !== "0")

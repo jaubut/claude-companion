@@ -2095,6 +2095,30 @@ sleep 30 & wait $!
         expect(followSpawn.args).not.toContain("--conversation")
         expect(followSpawn.args).not.toContain("legacy-default-sid")
         followSpawn.onExit(0, null)
+
+        // Attached surviving legacy untyped Claude worker stays "claude" while alive; subsequent Gemini follow-up starts fresh (never agy --conversation <claude-uuid>)
+        const { restoreTask } = await import("./worker-task")
+        const attachedLegacy = restoreTask({
+          taskId: "legacy-attached-1", repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
+          title: "Surviving Claude", builder: "b", model: null, branch: "dispatch/legacy-attached-1",
+          worktree: legacyWt, sessionId: "claude-live-uuid", status: "running", turnCount: 1,
+          step: "Working", pct: 50, result: "", prUrl: null, error: null,
+          startedAt: 1, updatedAt: 1, completedAt: null, sessionStarted: true,
+        }, Date.now(), true, 4242, "id-4242")
+        expect(attachedLegacy.family).toBe("claude")
+        expect(attachedLegacy.sessionId).toBe("claude-live-uuid")
+        expect(attachedLegacy.sessionStarted).toBe(true)
+
+        const detachedLegacy = restoreTask({
+          taskId: "legacy-detached-1", repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
+          title: "Detached Claude", builder: "b", model: null, branch: "dispatch/legacy-detached-1",
+          worktree: legacyWt, sessionId: "claude-dead-uuid", status: "completed", turnCount: 1,
+          step: "Done", pct: 100, result: "ok", prUrl: null, error: null,
+          startedAt: 1, updatedAt: 1, completedAt: 2, sessionStarted: true,
+        }, Date.now(), false, null, null)
+        expect(detachedLegacy.family).toBe("gemini")
+        expect(detachedLegacy.sessionStarted).toBe(false)
+        expect(detachedLegacy.sessionId).not.toBe("claude-dead-uuid")
       } finally { rmSync(h.home, { recursive: true, force: true }) }
     })
 

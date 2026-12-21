@@ -1,14 +1,15 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs"
-import { homedir } from "node:os"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseCliResult } from "./cli-json"
 import { resolveClaudeBin } from "./receipt-sonnet"
-import { agyBin, agyWorkerSettings, buildHeadlessGeminiArgs, parseStreamJsonLine } from "./worker-invocation"
+import { agyBin, agyWorkerSettings, buildPersistentGeminiArgs, formatGeminiStreamInput, parseStreamJsonLine } from "./worker-invocation"
 
 // One hardened, read-only headless runner (shared by the Body investigator,
 // resolver, and the front door's quick_look). Defaults to Gemini (`agy`) with
-// translated agy-native permissions + Linux bwrap read-only OS sandbox; keeps
-// the legacy `claude -p` path only when an explicit legacy Claude model is set.
+// translated agy-native permissions + OS sandbox (`bwrap` on Linux,
+// `sandbox-exec` on macOS) and stdin prompt delivery; keeps the legacy
+// `claude -p` path only when an explicit legacy Claude model is set.
 
 export interface ReadonlySpec {
   model: string
@@ -36,10 +37,24 @@ export const BASE_DISALLOWED: readonly string[] = [
   "Bash(git *--output*)",
 ]
 
+const AGY_READ_TOOLS = [
+  "read_file",
+  "view_file",
+  "grep_search",
+  "search_file_content",
+  "glob",
+  "find_by_name",
+  "list_dir",
+] as const
+
 const AGY_MUTATING_DENY: readonly string[] = [
   "write_file(*)",
   "edit_file(*)",
   "mcp(*)",
+  "call_mcp_tool(*)",
+  "list_resources(*)",
+  "read_resource(*)",
+  "read_url_content(*)",
   "invoke_subagent(*)",
   "define_subagent(*)",
   "manage_subagents(*)",
@@ -53,16 +68,27 @@ const AGY_MUTATING_DENY: readonly string[] = [
 
 const AGY_MUTATING_COMMAND_DENY: readonly string[] = [
   "command(rm *)",
+  "run_command(rm *)",
   "command(mv *)",
+  "run_command(mv *)",
   "command(cp *)",
+  "run_command(cp *)",
   "command(chmod *)",
+  "run_command(chmod *)",
   "command(chown *)",
+  "run_command(chown *)",
   "command(tee *)",
+  "run_command(tee *)",
   "command(dd *)",
+  "run_command(dd *)",
   "command(git commit*)",
+  "run_command(git commit*)",
   "command(git push*)",
+  "run_command(git push*)",
   "command(git reset*)",
+  "run_command(git reset*)",
   "command(git checkout*)",
+  "run_command(git checkout*)",
 ]
 
 function expandHomePath(p: string, home: string): string {
@@ -71,6 +97,15 @@ function expandHomePath(p: string, home: string): string {
 
 function dedup(items: readonly string[]): string[] {
   return [...new Set(items.filter(Boolean))]
+}
+
+/** Normalize Claude `Bash(cmd:*)` colon wildcards to agy `cmd *` patterns. */
+function normalizeClaudeBashPattern(pattern: string): string {
+  return pattern.replace(/:(\*)$/, " $1")
+}
+
+function readAliasRules(pathPattern: string): string[] {
+  return AGY_READ_TOOLS.map((tool) => `${tool}(${pathPattern})`)
 }
 
 /** Translate a Claude-style ReadonlySpec into strict `agy`-native permission settings JSON. */
@@ -89,35 +124,48 @@ export function buildAgyReadonlySettings(
   } catch {
     workerDeny = ["mcp(*)"]
   }
-  const secretReads = [
-    ...workerDeny,
-    "read_file(.env)",
-    "read_file(.env.*)",
-    "read_file(**/.env)",
-    "read_file(**/.env.*)",
-    `read_file(${join(home, ".claude-companion", "*")})`,
-    `read_file(${join(home, ".ssh", "*")})`,
-    `read_file(${join(home, ".config", "*")})`,
-    `read_file(${join(home, ".netrc")})`,
-    "read_file(**/*.pem)",
-    "read_file(**/*.key)",
-    "read_file(**/*.p8)",
-    "read_file(**/*.p12)",
-    "read_file(**/*credentials*)",
-    ...(opts.cwd ? [`read_file(${join(opts.cwd, ".env")})`, `read_file(${join(opts.cwd, ".env.*")})`] : []),
-  ]
+  const workerReadPaths = workerDeny
+    .map((rule) => /^read_file\((.+)\)$/.exec(rule)?.[1] ?? null)
+    .filter((p): p is string => !!p)
+
+  const secretPathPatterns = dedup([
+    ...workerReadPaths,
+    ".env",
+    ".env.*",
+    "**/.env",
+    "**/.env.*",
+    join(home, ".claude-companion", "*"),
+    join(home, ".ssh", "*"),
+    join(home, ".config", "*"),
+    join(home, ".netrc"),
+    "**/*.pem",
+    "**/*.key",
+    "**/*.p8",
+    "**/*.p12",
+    "**/*credentials*",
+    ...(opts.cwd ? [join(opts.cwd, ".env"), join(opts.cwd, ".env.*")] : []),
+  ])
 
   const allow: string[] = []
-  const deny: string[] = [...AGY_MUTATING_DENY, ...secretReads]
+  const deny: string[] = [
+    ...AGY_MUTATING_DENY,
+    ...workerDeny,
+    ...secretPathPatterns.flatMap(readAliasRules),
+  ]
 
-  if (!allowRead) deny.push("read_file(*)")
+  if (!allowRead) {
+    deny.push(...AGY_READ_TOOLS.map((tool) => `${tool}(*)`))
+  }
   if (!allowBash) {
     deny.push("run_command(*)", "command(*)")
   } else {
     deny.push(...AGY_MUTATING_COMMAND_DENY)
     for (const rule of spec.allowed) {
       const m = /^Bash\((.+)\)$/.exec(rule)
-      if (m) allow.push(`command(${m[1]!})`)
+      if (m) {
+        const norm = normalizeClaudeBashPattern(m[1]!)
+        allow.push(`command(${norm})`, `run_command(${norm})`)
+      }
     }
   }
 
@@ -125,12 +173,15 @@ export function buildAgyReadonlySettings(
     const readMatch = /^Read\((.+)\)$/.exec(rule)
     if (readMatch) {
       const target = readMatch[1]!
-      deny.push(`read_file(${expandHomePath(target, home)})`)
-      if (target.startsWith("~/")) deny.push(`read_file(${target})`)
+      deny.push(...readAliasRules(expandHomePath(target, home)))
+      if (target.startsWith("~/")) deny.push(...readAliasRules(target))
       continue
     }
     const bashMatch = /^Bash\((.+)\)$/.exec(rule)
-    if (bashMatch) deny.push(`command(${bashMatch[1]!})`)
+    if (bashMatch) {
+      const norm = normalizeClaudeBashPattern(bashMatch[1]!)
+      deny.push(`command(${norm})`, `run_command(${norm})`)
+    }
   }
 
   const permissions = allow.length > 0
@@ -139,27 +190,28 @@ export function buildAgyReadonlySettings(
   return JSON.stringify({ disableSlashCommands: true, disableAllHooks: true, permissions })
 }
 
-/** Build the `agy` CLI argv for a read-only run. Never forwards Claude's `--add-dir` roots (`spec.addDirs`). */
+/** Format the prompt + system instruction as an `agy --input-format stream-json` stdin payload. */
+export function formatAgyReadonlyStdin(prompt: string, spec: Pick<ReadonlySpec, "system">): string {
+  return formatGeminiStreamInput(`[System: ${spec.system}]\n\n${prompt}`)
+}
+
+/** Build the `agy` CLI argv for a read-only run using stdin prompt delivery (`--print= --input-format stream-json`). Never forwards Claude's `--add-dir` roots (`spec.addDirs`). */
 export function buildAgyReadonlyArgs(
   bin: string,
-  prompt: string,
+  _prompt: string,
   spec: ReadonlySpec,
-  opts: { home?: string; cwd?: string; onTempDir?: (dir: string) => void } = {},
+  opts: { home?: string; cwd?: string } = {},
 ): string[] {
   const settings = buildAgyReadonlySettings(spec, opts)
-  const args = buildHeadlessGeminiArgs({
-    prompt: `[System: ${spec.system}]\n\n${prompt}`,
-    sessionId: "",
-    resume: false,
+  const args = buildPersistentGeminiArgs({
     mode: "plan",
     model: spec.model,
     settings,
-    onTempDir: opts.onTempDir,
   })
   return [bin, "--disable-slash-commands", ...args]
 }
 
-/** Wrap a read-only `agy` argv in a Linux `bwrap` OS sandbox (root FS read-only, secret dirs/files masked). */
+/** Wrap a read-only `agy` argv in an OS sandbox (`bwrap` on Linux, `sandbox-exec` on macOS): root FS read-only, secret dirs/files masked, valid `--chdir`. */
 export function wrapAgyReadonlySandbox(
   argv: string[],
   opts: {
@@ -173,14 +225,58 @@ export function wrapAgyReadonlySandbox(
   } = {},
 ): string[] {
   const platform = opts.platform ?? process.platform
-  if (platform !== "linux") return argv
-  const bwrap = opts.bwrapBin !== undefined ? opts.bwrapBin : Bun.which("bwrap")
-  if (!bwrap) return argv
-
   const home = opts.home ?? (process.env.HOME || homedir())
   const env = opts.env ?? process.env
   const exists = opts.exists ?? existsSync
   const listDir = opts.readdir ?? ((p: string) => { try { return readdirSync(p) } catch { return [] } })
+
+  const maskedDirs = [
+    join(home, ".claude-companion"),
+    join(home, ".ssh"),
+    join(home, ".aws"),
+    join(home, ".gnupg"),
+    join(home, ".config", "tls-agent"),
+    join(home, ".config", "gh"),
+    join(home, ".codex"),
+  ]
+  const maskedFiles = [
+    join(home, ".claude", ".credentials.json"),
+    join(home, ".netrc"),
+  ]
+  if (opts.cwd && exists(opts.cwd)) {
+    for (const entry of listDir(opts.cwd)) {
+      if (entry === ".env" || entry.startsWith(".env.")) maskedFiles.push(join(opts.cwd, entry))
+    }
+  }
+
+  if (platform === "darwin") {
+    const q = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+    const readDenies = [
+      ...maskedDirs.map((d) => `(subpath "${q(d)}")`),
+      ...dedup(maskedFiles).map((f) => `(literal "${q(f)}")`),
+      ...(opts.cwd ? [`(literal "${q(join(opts.cwd, ".env"))}")`, `(regex #"^${q(opts.cwd)}/\\.env\\..*$")`] : []),
+    ]
+    const writeAllows = dedup([
+      "/tmp",
+      "/private/tmp",
+      "/private/var/folders",
+      "/dev",
+      join(home, ".gemini"),
+      env.TMPDIR ?? "",
+    ]).map((d) => `(subpath "${q(d)}")`)
+    const profile = [
+      "(version 1)",
+      "(allow default)",
+      `(deny file-read* ${readDenies.join(" ")})`,
+      `(deny file-write* (subpath "/"))`,
+      `(allow file-write* ${writeAllows.join(" ")})`,
+    ].join("\n")
+    return ["sandbox-exec", "-p", profile, ...argv]
+  }
+
+  if (platform !== "linux") return argv
+  const bwrap = opts.bwrapBin !== undefined ? opts.bwrapBin : Bun.which("bwrap")
+  if (!bwrap) return argv
 
   const prefix: string[] = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
   const writableDirs = dedup([
@@ -193,30 +289,21 @@ export function wrapAgyReadonlySandbox(
     if (exists(dir)) prefix.push("--bind", dir, dir)
   }
 
-  const maskedDirs = [
-    join(home, ".claude-companion"),
-    join(home, ".ssh"),
-    join(home, ".aws"),
-    join(home, ".gnupg"),
-    join(home, ".config", "tls-agent"),
-    join(home, ".config", "gh"),
-    join(home, ".codex"),
-  ]
   for (const dir of maskedDirs) {
     if (exists(dir)) prefix.push("--tmpfs", dir)
   }
 
-  const maskedFiles = [
-    join(home, ".claude", ".credentials.json"),
-    join(home, ".netrc"),
-  ]
-  if (opts.cwd && exists(opts.cwd)) {
-    for (const entry of listDir(opts.cwd)) {
-      if (entry === ".env" || entry.startsWith(".env.")) maskedFiles.push(join(opts.cwd, entry))
-    }
-  }
   for (const file of dedup(maskedFiles)) {
     if (exists(file)) prefix.push("--ro-bind", "/dev/null", file)
+  }
+
+  // Ensure cwd is always present inside the mount namespace (never wiped by --tmpfs over ~/.claude-companion)
+  if (opts.cwd) {
+    const companionDir = join(home, ".claude-companion")
+    if (opts.cwd === companionDir || opts.cwd.startsWith(`${companionDir}/`)) {
+      prefix.push("--dir", opts.cwd)
+    }
+    prefix.push("--chdir", opts.cwd)
   }
 
   return [...prefix, "--", ...argv]
@@ -251,7 +338,7 @@ export function readonlyEnv(env: Record<string, string | undefined> = process.en
   return out
 }
 
-/** The one empty, stable cwd (the CLI leaves an empty ~/.claude/projects/<cwd>/memory per distinct cwd). */
+/** The legacy default cwd path (for Claude-mode compat; Gemini runs allocate an isolated empty temp cwd outside ~/.claude-companion). */
 export function readonlyCwd(home: string = process.env.HOME || homedir()): string {
   return join(home, ".claude-companion", "investigate")
 }
@@ -284,24 +371,34 @@ export async function runReadonlyClaude(prompt: string, spec: ReadonlySpec, opts
   const useClaude = isLegacyClaudeModel(spec.model)
   const bin = useClaude ? resolveClaudeBin() : agyBin()
   if (!bin) return { ok: false, error: useClaude ? "claude binary not found" : "agy binary not found" }
-  let tempDir: string | null = null
+  let emptyCwd: string | null = null
   let proc: ReturnType<typeof Bun.spawn>
   try {
-    const cwd = opts.cwd ?? readonlyCwd()
-    mkdirSync(cwd, { recursive: true })
     const env = { ...readonlyEnv(), DISPATCH_HEADLESS: "1" }
     if (useClaude) {
+      const cwd = opts.cwd ?? readonlyCwd()
+      mkdirSync(cwd, { recursive: true })
       proc = Bun.spawn(readonlyArgs(bin, spec), { cwd, env, stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe" })
     } else {
-      const agyArgv = buildAgyReadonlyArgs(bin, prompt, spec, {
-        cwd,
-        onTempDir: (d) => { tempDir = d },
-      })
+      // Allocate an isolated empty temp cwd outside ~/.claude-companion when no repo cwd is given
+      // (or when caller passed the legacy ~/.claude-companion/investigate default) so --tmpfs ~/.claude-companion never wipes cwd.
+      const defaultLegacy = readonlyCwd()
+      const useTempCwd = !opts.cwd || opts.cwd === defaultLegacy || opts.cwd.startsWith(`${join(process.env.HOME || homedir(), ".claude-companion")}/`)
+      const cwd = useTempCwd ? (emptyCwd = mkdtempSync(join(tmpdir(), "companion-readonly-"))) : opts.cwd!
+      if (emptyCwd) chmodSync(emptyCwd, 0o700)
+      else mkdirSync(cwd, { recursive: true })
+      const agyArgv = buildAgyReadonlyArgs(bin, prompt, spec, { cwd })
       const sandboxedArgv = wrapAgyReadonlySandbox(agyArgv, { cwd, env })
-      proc = Bun.spawn(sandboxedArgv, { cwd, env, stdout: "pipe", stderr: "pipe" })
+      proc = Bun.spawn(sandboxedArgv, {
+        cwd,
+        env,
+        stdin: new Blob([formatAgyReadonlyStdin(prompt, spec)]),
+        stdout: "pipe",
+        stderr: "pipe",
+      })
     }
   } catch {
-    if (tempDir) try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    if (emptyCwd) try { rmSync(emptyCwd, { recursive: true, force: true }) } catch { /* best-effort */ }
     return { ok: false, error: "spawn failed" }
   }
   let timedOut = false
@@ -317,6 +414,6 @@ export async function runReadonlyClaude(prompt: string, spec: ReadonlySpec, opts
     return { ok: false, error: `${useClaude ? "claude" : "agy"} run crashed` }
   } finally {
     clearTimeout(timer)
-    if (tempDir) try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+    if (emptyCwd) try { rmSync(emptyCwd, { recursive: true, force: true }) } catch { /* best-effort */ }
   }
 }

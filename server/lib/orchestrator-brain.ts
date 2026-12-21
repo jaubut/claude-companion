@@ -8,7 +8,7 @@ import type { Turn } from "./orchestrator-chat"
 import { db } from "./orchestrator-db"
 import { parseCliResult } from "./cli-json"
 import { buildDeterministicColdSummary, getSessionSummarySync, upsertSessionSummary } from "./session-summaries"
-import { agyBin, buildHeadlessGeminiArgs, parseStreamJsonLine } from "./worker-invocation"
+import { agyBin, buildPersistentGeminiArgs, formatGeminiStreamInput, parseStreamJsonLine } from "./worker-invocation"
 
 // Orchestrator brain (PRJ-OR1T). Decides whether to answer a user message inline
 // (chat) or propose dispatching a worker Claude (proposal). Phase 3 tiers the
@@ -126,6 +126,13 @@ export function history(turns: Turn[], env: Record<string, string | undefined> =
 
 export const AGY_NO_TOOLS_DENY: readonly string[] = [
   "read_file(*)",
+  "view_file(*)",
+  "grep_search(*)",
+  "search_file_content(*)",
+  "glob(*)",
+  "find_by_name(*)",
+  "list_dir(*)",
+  "read_url_content(*)",
   "write_file(*)",
   "edit_file(*)",
   "run_command(*)",
@@ -187,22 +194,21 @@ export async function runModelOnce(model: string, prompt: string, deps: RunModel
   const spawnFn = deps.spawn ?? Bun.spawn
   const timeoutMs = deps.timeoutMs ?? CALL_TIMEOUT_MS
   if (!isLegacyClaudeCliModel(model)) {
-    let tempDir: string | null = null
     let emptyCwd: string | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
     try {
       emptyCwd = mkdtempSync(join(tmpdir(), "cc-agy-brain-call-"))
       chmodSync(emptyCwd, 0o700)
-      const args = buildHeadlessGeminiArgs({
-        prompt: `[System: ${NO_TOOLS_SYSTEM}]\n\n${prompt}`,
-        sessionId: "",
-        resume: false,
+      // Deliver prompt via stdin (--print= --input-format stream-json) so arbitrary >90 KB prompts
+      // never need temp-file read_file indirection while read_file(*) is denied.
+      const args = buildPersistentGeminiArgs({
         mode: "plan",
         model,
         settings: agyBrainCallSettings(),
-        onTempDir: (d) => { tempDir = d },
       })
+      const stdinPayload = formatGeminiStreamInput(`[System: ${NO_TOOLS_SYSTEM}]\n\n${prompt}`)
       const proc = spawnFn([deps.agyPath ?? agyBin(), "--disable-slash-commands", ...args], {
+        stdin: new Blob([stdinPayload]),
         stdout: "pipe",
         stderr: "pipe",
         cwd: emptyCwd,
@@ -219,7 +225,6 @@ export async function runModelOnce(model: string, prompt: string, deps: RunModel
       return null
     } finally {
       if (timer) clearTimeout(timer)
-      if (tempDir) try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
       if (emptyCwd) try { rmSync(emptyCwd, { recursive: true, force: true }) } catch { /* best-effort */ }
     }
   }

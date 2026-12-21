@@ -257,6 +257,18 @@ describe("Jev brain per-turn model router", () => {
       expect(dec.reason).toBe("planning_turn")
       expect(dec.source).toBe("jev")
     }
+
+    // When KV explicitly pins DEFAULT_GEMINI_BRAIN_MODEL, omitting opts.pinned respects isBrainModelPinned()
+    const { setKv } = await import("./brain-store")
+    setKv("brain_model", "gemini-4-carbon-low")
+    setKv("brain_model_explicit_pin", "1")
+    try {
+      const pinnedFromKv = await decideBrainTurnModel("Design a new architecture", "gemini-4-carbon-low", { enabled: true, jev: mockJev })
+      expect(pinnedFromKv).toEqual({ model: "gemini-4-carbon-low", reason: "pinned_custom", source: "code", jevMs: 0 })
+    } finally {
+      setKv("brain_model", "auto")
+      setKv("brain_model_explicit_pin", "")
+    }
   })
 
   test("routes routine merge requests and short confirmations to gemini-4-carbon-low, and planning turns to gemini-4-neon-xhigh", () => {

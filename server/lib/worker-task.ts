@@ -36,7 +36,12 @@ export function restoreTask(r: ReturnType<typeof loadTaskRecords>[number], now: 
   const wasRunning = r.status === "running" && !attached
   const turnCount = typeof r.turnCount === "number" && r.turnCount > 0 ? Math.floor(r.turnCount) : 1
   const legacyUntyped = !r.family?.trim() && !r.model?.trim()
-  const loadedFamily = legacyUntyped ? "gemini" : (resolveWorkerFamily({ family: r.family, model: r.model ?? undefined }) ?? "gemini")
+  // Keep an attached surviving legacy untyped Claude worker classified as "claude" while its live process finishes,
+  // so any subsequent Gemini dispatch triggers a clean family switch (fresh conversation, never agy --conversation <claude-uuid>).
+  // Once detached/reloaded offline, migrate to "gemini" and reset sessionStarted + sessionId immediately.
+  const loadedFamily = legacyUntyped
+    ? (attached ? "claude" : "gemini")
+    : (resolveWorkerFamily({ family: r.family, model: r.model ?? undefined }) ?? "gemini")
   const migratedFromLegacyClaude = legacyUntyped && !attached
   // The restart killed the process, but a turn that already ended completed (its `result` event came) delivered its report.
   const { turns, reported } = restoreTurns(r, wasRunning, now)

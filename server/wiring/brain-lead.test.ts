@@ -116,15 +116,20 @@ describe("the last round's three checks", () => {
   test("the clone's .claude and .git are read-only as whole folders, so neither can be moved or filled", () => {
     expect(leadSettings([], "/h/leads/r").sandbox.filesystem).toEqual({ denyWrite: ["/h/leads/r/.claude", "/h/leads/r/.git"], denyRead: ["/h/.claude-companion/handoff-claim.keys"] })
   })
-  test("a lead can't read handoff-claim.keys (agy-native read_file + command denies), and missing denies force respawn instead of in-place refresh", () => {
+  test("a lead can't read handoff-claim.keys (agy-native read aliases + command denies), and missing denies force respawn instead of in-place refresh", () => {
     const deny = leadSettings([], "/h/leads/r").permissions.deny
-    expect(deny).toContain("read_file(/h/.claude-companion/handoff-claim.keys)")
-    expect(deny).toContain("read_file(/h/.claude-companion/*)")
-    expect(deny).toContain("read_file(**/.env)")
-    expect(deny).toContain("read_file(**/.env.*)")
+    for (const alias of ["read_file", "view_file", "grep_search", "search_file_content", "list_dir"]) {
+      expect(deny).toContain(`${alias}(/h/.claude-companion/handoff-claim.keys)`)
+      expect(deny).toContain(`${alias}(/h/.claude-companion/auth.token)`)
+      expect(deny).toContain(`${alias}(**/.env)`)
+      expect(deny).toContain(`${alias}(**/.env.*)`)
+    }
     expect(deny).toContain("command(*handoff-claim*)")
     expect(deny).toContain("write_file(*)")
     expect(deny).toContain("edit_file(*)")
+    // Must not blanket-deny ~/.claude-companion/brain/bin
+    expect(deny).not.toContain("read_file(/h/.claude-companion)")
+    expect(deny).not.toContain("read_file(/h/.claude-companion/*)")
     const h = mkdtempSync(join(tmpdir(), "lead-iso-keys-")), dir = leadDir("r", h), none = () => [] as string[]
     mkdirSync(join(dir, ".claude"), { recursive: true })
     const file = join(dir, ".claude/settings.local.json")
@@ -201,15 +206,19 @@ describe("brain ↔ lead relay and sandbox exemptions", () => {
     expect(refreshed.permissions.allow).toContain("command(~/claude-companion/brain/bin/pr-update-branch *)")
   })
 
-  test("leadSandboxPrefix wraps agy in bwrap (Linux) or sandbox-exec (macOS) masking handoff-claim.keys", () => {
+  test("leadSandboxPrefix masks handoff-claim.keys while preserving brain/bin visibility and macOS /private/var/folders + TMPDIR writes", () => {
     const linux = leadSandboxPrefix("/h", {
       platform: "linux",
       env: { TMPDIR: "/tmp" },
-      exists: (p) => ["/h/.gemini", "/tmp", "/h/.claude-companion", "/h/.ssh"].includes(p),
+      exists: (p) => ["/h/.gemini", "/tmp", "/h/.claude-companion", "/h/.claude-companion/brain/bin", "/h/.ssh"].includes(p),
     })
     expect(linux.slice(0, 8)).toEqual(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"])
-    expect(linux.join(" ")).toContain("--tmpfs /h/.claude-companion")
-    expect(linux.join(" ")).toContain("--tmpfs /h/.ssh")
+    const linuxJoined = linux.join(" ")
+    expect(linuxJoined).toContain("--tmpfs /h/.claude-companion")
+    // brain/bin under ~/.claude-companion is explicitly re-bound read-only after --tmpfs
+    expect(linuxJoined).toContain("--ro-bind /h/.claude-companion/brain/bin /h/.claude-companion/brain/bin")
+    expect(linuxJoined.indexOf("--ro-bind /h/.claude-companion/brain/bin")).toBeGreaterThan(linuxJoined.indexOf("--tmpfs /h/.claude-companion"))
+    expect(linuxJoined).toContain("--tmpfs /h/.ssh")
     expect(linux.at(-1)).toBe("--")
 
     const cmd = buildInner("/h/leads/r", "gemini", { COMPANION_TASK_ID: "lead-r" }, leadArgs("lead-r"), linux)
@@ -225,12 +234,18 @@ describe("brain ↔ lead relay and sandbox exemptions", () => {
     })
     expect(fileOnly.join(" ")).toContain("--ro-bind /dev/null /h/.claude-companion/handoff-claim.keys")
 
-    // macOS uses sandbox-exec profile blocking reads of ~/.claude-companion and handoff-claim.keys
-    const mac = leadSandboxPrefix("/Users/j", { platform: "darwin" })
+    // macOS uses sandbox-exec profile blocking secrets, re-allowing brain/bin, and allowing /private/var/folders + TMPDIR writes
+    const mac = leadSandboxPrefix("/Users/j", {
+      platform: "darwin",
+      env: { TMPDIR: "/private/var/folders/xx/yy/T" },
+    })
     expect(mac[0]).toBe("sandbox-exec")
     expect(mac[1]).toBe("-p")
     expect(mac[2]).toContain('/Users/j/.claude-companion/handoff-claim.keys')
+    expect(mac[2]).toContain('(allow file-read* (subpath "/Users/j/.claude-companion/brain/bin") (subpath "/Users/j/claude-companion/brain/bin"))')
     expect(mac[2]).toContain('(deny file-write* (subpath "/"))')
+    expect(mac[2]).toContain('(subpath "/private/var/folders")')
+    expect(mac[2]).toContain('(subpath "/private/var/folders/xx/yy/T")')
   })
 
   test("maybeRelaySendMessageToBrain relays actionable lead messages, drops routine ACKs, and hides internal events from chat bubbles", () => {

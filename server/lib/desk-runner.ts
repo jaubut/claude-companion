@@ -370,6 +370,9 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     // A conversation Companion takes over (ended terminal, resume): a desk row, idle.
     adopt(s: Pick<Session, "agent" | "sessionId" | "cwd"> & { title?: string }): Session | null {
       if ((s.agent !== "claude" && s.agent !== "codex" && s.agent !== "gemini") || !s.sessionId) return null
+      if (s.agent === "gemini" && !fresh.has(s.sessionId) && !agyConversations.has(s.sessionId)) {
+        agyConversations.set(s.sessionId, s.sessionId)
+      }
       const row = announce(s.sessionId, s.agent, s.cwd, leases.has(s.sessionId))
       if (s.title) rows.set(s.sessionId, { ...rows.get(s.sessionId)!, title: s.title })
       persist()

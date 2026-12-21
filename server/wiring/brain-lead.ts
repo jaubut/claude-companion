@@ -89,20 +89,27 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
     `${join(home, "claude-companion/brain/bin/sessions")} *`,
     `${join(home, "claude-companion/brain/bin/pr-update-branch")} *`,
   ]
-  const agySecretReads = [
-    `read_file(${claimKeys})`,
-    `read_file(${join(home, ".claude-companion")})`,
-    `read_file(${join(home, ".claude-companion", "*")})`,
-    `read_file(${join(home, ".config", "tls-agent")})`,
-    `read_file(${join(home, ".ssh")})`,
-    `read_file(${join(home, ".aws")})`,
-    `read_file(${join(home, ".gnupg")})`,
-    `read_file(${join(home, ".claude", ".credentials.json")})`,
-    `read_file(${join(home, ".codex")})`,
-    "read_file(**/.env)",
-    "read_file(**/.env.*)",
-    "read_file(/proc)",
+  const secretPaths = [
+    claimKeys,
+    join(home, ".claude-companion", "auth.token"),
+    join(home, ".claude-companion", ".env"),
+    join(home, ".claude-companion", ".env.*"),
+    join(home, ".claude-companion", "*.db*"),
+    join(home, ".claude-companion", "*.secret"),
+    join(home, ".claude-companion", "*.keys"),
+    join(home, ".claude-companion", "*credentials*"),
+    join(home, ".config", "tls-agent"),
+    join(home, ".ssh"),
+    join(home, ".aws"),
+    join(home, ".gnupg"),
+    join(home, ".claude", ".credentials.json"),
+    join(home, ".codex"),
+    "**/.env",
+    "**/.env.*",
+    "/proc",
   ]
+  const readTools = ["read_file", "view_file", "grep_search", "search_file_content", "glob", "find_by_name", "list_dir"]
+  const agySecretReads = secretPaths.flatMap((p) => readTools.map((t) => `${t}(${p})`))
   return {
     model: DEFAULT_LEAD_MODEL,
     disableSlashCommands: true,
@@ -123,10 +130,12 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
 /**
  * OS-level sandbox wrapper for a Gemini (`agy`) repo lead.
  * - Linux (`bwrap`): mounts `/` read-only (blocking writes to `.claude`, `.git`, `brain/`, and outside `~/leads/<repo>`),
- *   exposes writable binds only for `~/.gemini` + `/tmp` + `$XDG_RUNTIME_DIR`, and masks `~/.claude-companion`
- *   (including `handoff-claim.keys`) and host secret roots via `--tmpfs` / `--ro-bind /dev/null`.
- * - macOS (`sandbox-exec`): seatbelt profile denying reads of `~/.claude-companion` / `handoff-claim.keys`
- *   and writes outside `/tmp` / `~/.gemini`.
+ *   exposes writable binds only for `~/.gemini` + `/tmp` + `$XDG_RUNTIME_DIR`, masks `~/.claude-companion` secrets
+ *   via `--tmpfs` (explicitly re-binding `~/.claude-companion/brain/bin` read-only if present while keeping
+ *   `~/claude-companion/brain/bin` executable), and masks host secret dirs/files.
+ * - macOS (`sandbox-exec`): seatbelt profile denying reads of `~/.claude-companion` secrets (`handoff-claim.keys`, etc.),
+ *   explicitly allowing `brain/bin` reads/execs, and allowing writes to `/tmp`, `/private/tmp`, `/private/var/folders`,
+ *   `env.TMPDIR`, `/dev`, and `~/.gemini`.
  */
 export function leadSandboxPrefix(
   home = homedir(),
@@ -140,16 +149,27 @@ export function leadSandboxPrefix(
   const env = opts.env ?? process.env
   const exists = opts.exists ?? existsSync
   const companionDir = join(home, ".claude-companion")
+  const companionBrainBin = join(companionDir, "brain", "bin")
+  const repoBrainBin = join(home, "claude-companion", "brain", "bin")
   const claimKeys = join(companionDir, "handoff-claim.keys")
 
   if (platform === "darwin") {
     const q = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+    const writeAllows = [...new Set([
+      "/tmp",
+      "/private/tmp",
+      "/private/var/folders",
+      "/dev",
+      join(home, ".gemini"),
+      env.TMPDIR ?? "",
+    ].filter(Boolean))].map((d) => `(subpath "${q(d)}")`)
     const profile = [
       "(version 1)",
       "(allow default)",
       `(deny file-read* (subpath "${q(companionDir)}") (literal "${q(claimKeys)}"))`,
+      `(allow file-read* (subpath "${q(companionBrainBin)}") (subpath "${q(repoBrainBin)}"))`,
       `(deny file-write* (subpath "/"))`,
-      `(allow file-write* (subpath "/tmp") (subpath "/private/tmp") (subpath "/dev") (subpath "${q(join(home, ".gemini"))}"))`,
+      `(allow file-write* ${writeAllows.join(" ")})`,
     ].join("\n")
     return ["sandbox-exec", "-p", profile]
   }
@@ -160,10 +180,13 @@ export function leadSandboxPrefix(
     if (exists(d)) prefix.push("--bind", d, d)
   }
 
-  // Mask ~/.claude-companion via --tmpfs when the dir exists (hides handoff-claim.keys, auth.token, .env);
-  // if only claimKeys exists, mask it explicitly with /dev/null.
+  // Mask ~/.claude-companion via --tmpfs when the dir exists (hides handoff-claim.keys, auth.token, .env, *.db, *.secret),
+  // then explicitly re-bind ~/.claude-companion/brain/bin read-only if present (~/claude-companion/brain/bin is already on --ro-bind / /).
   if (exists(companionDir)) {
     prefix.push("--tmpfs", companionDir)
+    if (exists(companionBrainBin)) {
+      prefix.push("--ro-bind", companionBrainBin, companionBrainBin)
+    }
   } else if (exists(claimKeys)) {
     prefix.push("--ro-bind", "/dev/null", claimKeys)
   }

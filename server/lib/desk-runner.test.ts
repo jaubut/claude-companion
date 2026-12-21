@@ -262,3 +262,16 @@ test("legacy Claude desk row switched to a Gemini model routes through agy (neve
   expect(h.spawned[1]!.opts.args[h.spawned[1]!.opts.args.indexOf("--conversation") + 1]).toBe("agy-desk-conv-1")
   h.spawned[1]!.opts.onExit(0, null)
 })
+
+test("adopted Gemini desk session seeds agyConversations so the next turn resumes its existing conversation id", async () => {
+  const h = harness()
+  const adopted = h.runner.adopt({ agent: "gemini", sessionId: "agy-adopted-conv-99", cwd: "/repo" })
+  expect(adopted).toMatchObject({ herdrPane: "headless:desk:agy-adopted-conv-99", agentStatus: "idle" })
+  const r = h.runner.send({ sid: "agy-adopted-conv-99", agent: "gemini", cwd: "/repo", text: "continue where we left off" })
+  expect(r).toEqual({ ok: true, queued: false })
+  await tick()
+  expect(h.spawned).toHaveLength(1)
+  expect(h.spawned[0]!.opts.cmd).toMatch(/(^|\/)agy$/)
+  expect(h.spawned[0]!.opts.args[h.spawned[0]!.opts.args.indexOf("--conversation") + 1]).toBe("agy-adopted-conv-99")
+  h.spawned[0]!.opts.onExit(0, null)
+})
