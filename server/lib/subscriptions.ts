@@ -1,21 +1,19 @@
-// AI subscriptions' plan usage for the phone widget: Claude, ChatGPT (Codex), Gemini, Kimi.
+// AI subscriptions' plan usage for the phone widget: ChatGPT (Codex), Gemini, Kimi.
 // Contract: docs/subscriptions-api.md. Every source is local and free — nothing
 // here calls a model or an account API:
-//   - claude:  the gauge's account limits (lib/gauge.ts, live) + the plan from
-//              ~/.claude.json oauthAccount (no secrets in that block's fields we read).
 //   - chatgpt: the newest `rate_limits` a Codex rollout logged (~/.codex/sessions,
 //              located through ~/.codex/state_5.sqlite).
 //   - gemini:  `agy usage` refreshes Antigravity's account quotas without a model call.
 //   - kimi:    no non-interactive local source yet → explicitly "unknown".
-// File reads are cached CACHE_MS.
+// Claude was retired from active subscriptions. File reads are cached CACHE_MS.
 
-import { existsSync, readFileSync, openSync, readSync, fstatSync, closeSync } from "node:fs"
+import { existsSync, openSync, readSync, fstatSync, closeSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import type { GaugeAccount } from "./gauge"
 
-type Provider = "claude" | "chatgpt" | "gemini" | "kimi"
+type Provider = "chatgpt" | "gemini" | "kimi"
 type WindowLabel = "5h" | "weekly" | "daily" | "monthly"
 type SubStatus = "ok" | "near" | "limited" | "unknown"
 
@@ -59,36 +57,6 @@ function labelForMinutes(min: number): WindowLabel | null {
   if (min === 10080) return "weekly"
   if (min >= 40320 && min <= 44640) return "monthly"
   return null
-}
-
-// ---- Claude ----
-
-// oauthAccount.organizationRateLimitTier "default_claude_max_20x" → "Max 20x";
-// else organizationType "claude_pro" → "Pro".
-export function claudePlan(oauthAccount: unknown): string | null {
-  if (!oauthAccount || typeof oauthAccount !== "object") return null
-  const o = oauthAccount as Record<string, unknown>
-  const tier = typeof o.organizationRateLimitTier === "string" ? o.organizationRateLimitTier : ""
-  const m = /max_(\d+x)/.exec(tier)
-  if (m) return `Max ${m[1]}`
-  const type = typeof o.organizationType === "string" ? o.organizationType.replace(/^claude_/, "") : ""
-  return type ? type[0]!.toUpperCase() + type.slice(1) : null
-}
-
-const CLAUDE_KINDS: Record<string, WindowLabel> = { five_hour: "5h", seven_day: "weekly" }
-
-export function claudeSubscription(account: GaugeAccount | null, plan: string | null, now: number): Subscription {
-  const windows: SubWindow[] = []
-  for (const l of account?.limits ?? []) {
-    const label = CLAUDE_KINDS[l.kind]
-    if (label && l.percentUsed !== null) windows.push(rolled({ label, usedPct: l.percentUsed, resetsAt: l.resetsAt }, now))
-  }
-  // Older mods report only the flat fields.
-  if (account && windows.length === 0) {
-    if (account.fiveHourPercent !== null) windows.push(rolled({ label: "5h", usedPct: account.fiveHourPercent, resetsAt: account.fiveHourResetsAt }, now))
-    if (account.sevenDayPercent !== null) windows.push({ label: "weekly", usedPct: account.sevenDayPercent, resetsAt: null })
-  }
-  return { provider: "claude", plan, windows, status: statusOf(windows), updatedAt: account && windows.length ? iso(account.at) : null }
 }
 
 // ---- ChatGPT / Codex ----
@@ -235,20 +203,13 @@ export async function refreshAntigravityUsage(
 
 // ---- assembly + cache ----
 
-let cache: { at: number; claudePlan: string | null; chatgpt: CodexRead | null } | null = null
+let cache: { at: number; chatgpt: CodexRead | null } | null = null
 
-function readClaudePlan(home: string): string | null {
-  try {
-    return claudePlan((JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")) as Record<string, unknown>).oauthAccount)
-  } catch { return null }
-}
-
-export function subscriptions(account: GaugeAccount | null, now = Date.now(), home = homedir()): Subscription[] {
+export function subscriptions(_account: GaugeAccount | null = null, now = Date.now(), home = homedir()): Subscription[] {
   if (!cache || now - cache.at >= CACHE_MS) {
-    cache = { at: now, claudePlan: readClaudePlan(home), chatgpt: readCodex(home) }
+    cache = { at: now, chatgpt: readCodex(home) }
   }
   return [
-    claudeSubscription(account, cache.claudePlan, now),
     chatgptSubscription(cache.chatgpt, now),
     agyCache?.subscription ?? { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
     { provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null },

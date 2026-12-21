@@ -1,6 +1,6 @@
 {
   "generator": "archmap featuremap",
-  "generatedAt": "2026-12-11",
+  "generatedAt": "2026-12-21",
   "repo": "claude-companion",
   "hubMin": 20,
   "sharedMin": 3,
@@ -2803,7 +2803,8 @@
         "server/lib/dashboard-client.ts",
         "server/lib/log.ts",
         "server/lib/sessions.ts",
-        "server/lib/tls-sqld.ts"
+        "server/lib/tls-sqld.ts",
+        "server/lib/worker-invocation.ts"
       ]
     },
     {
@@ -3357,6 +3358,7 @@
         "server/lib/log.ts",
         "server/lib/sessions.ts",
         "server/lib/tls-sqld.ts",
+        "server/lib/worker-invocation.ts",
         "server/state.ts"
       ]
     },

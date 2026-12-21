@@ -14,7 +14,7 @@ import { orchEmit } from "./orchestrator"
 // Live Tasks agent (PRJ-CT4M WP5): Notes DB, companion.db, the read-only Google
 // Calendar, Haiku for subtask drafts, Opus for the chat tool.
 
-const SPLIT_MODEL = process.env.COMPANION_TASKS_SPLIT_MODEL || "claude-haiku-4-5"
+const SPLIT_MODEL = process.env.COMPANION_TASKS_SPLIT_MODEL || "gemini-4-carbon-low"
 const calendar = createCalendarBusy({ log: companionLog })
 
 export const tasksAgent = createTasksAgent({

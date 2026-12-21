@@ -45,10 +45,12 @@ export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   "claude-haiku-4-5": p(1, 1.25, 0.1, 5),
   "claude-3-5-haiku": p(0.8, 1, 0.08, 4),
   // Gemini / Antigravity list-price estimates ($/MTok)
+  "gemini-helium": p(2.5, 2.5, 0.25, 15),
   "gemini-4-hydrogen": p(4, 4, 0.4, 20),
   "gemini-4-carbon": p(2.5, 2.5, 0.25, 15),
   "gemini-4-argon": p(1.25, 1.25, 0.125, 7.5),
   "gemini-4-neon": p(1.25, 1.25, 0.125, 7.5),
+  "gemini-pro-orchestrator-neon": p(2.5, 2.5, 0.25, 15),
   "gemini-pro-orchestrator": p(2.5, 2.5, 0.25, 15),
   "gemini-3.8-flash": p(0.3, 0.3, 0.03, 2.5),
   "gemini-3.1-pro": p(2, 2, 0.2, 12),

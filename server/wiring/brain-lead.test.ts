@@ -19,15 +19,18 @@ const { folderTrusted } = await import("../lib/spawn-session")
 
 const NAME = "lead-claude-companion"
 
-test("a lead has no file-editing tools: LEAD.md's \"you never edit code\" is enforced where the CLI can", () => {
-  const off = leadArgs("lead-x").slice(leadArgs("lead-x").indexOf("--disallowedTools") + 1)
-  expect(off).toEqual(expect.arrayContaining(["Edit", "Write", "MultiEdit", "NotebookEdit", "EnterPlanMode", "ExitPlanMode"]))
+test("a lead has no file-editing tools: LEAD.md's \"you never edit code\" is enforced in leadSettings and passed via --settings", () => {
+  const args = leadArgs("lead-x")
+  expect(args).toEqual(["--model", "gemini-4-carbon-high", "--mode", "auto", "--remote-control", "--settings", ".claude/settings.local.json"])
+  const deny = leadSettings([], "/h/leads/r").permissions.deny
+  expect(deny).toEqual(expect.arrayContaining(["Edit", "Write", "MultiEdit", "NotebookEdit", "EnterPlanMode", "ExitPlanMode", "write_file(*)", "edit_file(*)"]))
 })
 
-test("a lead registers as its name: --remote-control only titles the bridge, --name is what ListAgents and SendMessage see", () => {
+test("a lead defaults to Gemini (gemini-4-carbon-high) with --remote-control and --settings", () => {
   const args = leadArgs(NAME)
-  expect(args[args.indexOf("--name") + 1]).toBe(NAME)
-  expect(args[args.indexOf("--remote-control") + 1]).toBe(NAME)
+  expect(args[args.indexOf("--model") + 1]).toBe("gemini-4-carbon-high")
+  expect(args).toContain("--remote-control")
+  expect(args[args.indexOf("--settings") + 1]).toBe(".claude/settings.local.json")
 })
 
 describe("a lead's own clone", () => {
@@ -171,7 +174,7 @@ describe("brain ↔ lead relay and sandbox exemptions", () => {
     writeFileSync(file, JSON.stringify(prev, null, 2))
     expect(leadIsolated("r", h, none)).toBe(true)
     const refreshed = JSON.parse(readFileSync(file, "utf8"))
-    expect(refreshed.model).toBe("claude-sonnet-5-5")
+    expect(refreshed.model).toBe("gemini-4-carbon-high")
     expect(refreshed.permissions.allow).toContain("Bash(~/claude-companion/brain/bin/pr-update-branch:*)")
   })
 

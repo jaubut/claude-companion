@@ -19,8 +19,8 @@ describe("argv", () => {
     const allowAt = a.indexOf("--allowedTools"), denyAt = a.indexOf("--disallowedTools")
     expect(a.slice(allowAt + 1, denyAt)).toEqual([...QUICK_LOOK_ALLOWED])
     expect(a.slice(denyAt + 1)).toEqual([...QUICK_LOOK_DISALLOWED])
-    expect(quickLookModel({})).toBe("sonnet")
-    expect(quickLookModel({ COMPANION_QUICKLOOK_MODEL: "haiku" })).toBe("haiku")
+    expect(quickLookModel({})).toBe("gemini-4-carbon-low")
+    expect(quickLookModel({ COMPANION_QUICKLOOK_MODEL: "gemini-helium-low" })).toBe("gemini-helium-low")
   })
 
   test("allowlist: reads + read-only network GETs only", () => {

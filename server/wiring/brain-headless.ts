@@ -232,12 +232,10 @@ export function createHeadlessBrainRunner(hooks: {
       const dir = tempPromptDir; tempPromptDir = null
       try { rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
     }
-    const cmd = family === "gemini" ? agyBin() : family === "kimi" ? kimiBin() : "claude"
-    const args = family === "gemini"
-      ? buildHeadlessGeminiArgs({ prompt, sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings(), onTempDir: (d) => { tempPromptDir = d } })
-      : family === "kimi"
-        ? buildHeadlessKimiArgs({ prompt, sessionId: kimiConversationId, resume: !!kimiConversationId, mode: "auto", model: turnModel, agentFile: join(BRAIN_DIR, "kimi-agent.md"), onTempDir: (d) => { tempPromptDir = d } })
-        : buildBrainClaudeArgs({ prompt, sessionId: currentSessionId, resume: sessionStarted, mode: "auto", model: turnModel, mcpConfig: mcpConfig || undefined })
+    const cmd = family === "kimi" ? kimiBin() : agyBin()
+    const args = family === "kimi"
+      ? buildHeadlessKimiArgs({ prompt, sessionId: kimiConversationId, resume: !!kimiConversationId, mode: "auto", model: turnModel, agentFile: join(BRAIN_DIR, "kimi-agent.md"), onTempDir: (d) => { tempPromptDir = d } })
+      : buildHeadlessGeminiArgs({ prompt, sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings(), onTempDir: (d) => { tempPromptDir = d } })
     acc.resetBlocks()
     lastTurnReply = ""
     turnInFlight = true
@@ -434,9 +432,9 @@ export function createHeadlessBrainRunner(hooks: {
       const prevFamily = sessionModel ? brainFamilyForModel(sessionModel) : null
       const nextModel = resolveBrainSessionModel(m, hooks.env)
       const nextFamily = brainFamilyForModel(nextModel)
-      setKv("brain_model", m)
-      setKv("brain_model_explicit_effort", /(?:-x?high|\(x?high\))$/i.test(m) ? "1" : "")
-      setKv("brain_model_explicit_argon", /argon/i.test(m) ? "1" : "")
+      setKv("brain_model", nextModel)
+      setKv("brain_model_explicit_effort", /(?:-x?high|\(x?high\))$/i.test(nextModel) ? "1" : "")
+      setKv("brain_model_explicit_argon", /argon/i.test(nextModel) ? "1" : "")
       sessionModel = nextModel
       if (prevModel && prevModel !== nextModel && !isBusy()) stopWarmAgy("stop")
       if (prevFamily && prevFamily !== nextFamily) {
@@ -465,11 +463,7 @@ export function createHeadlessBrainRunner(hooks: {
       const family = brainFamilyForModel(sessionModel)
       const savedAgyConv = resume ? (getKv("agy_conversation_id") || "").trim() : ""
       const savedKimiConv = resume ? (getKv("kimi_conversation_id") || "").trim() : ""
-      const hasResumeTranscript = family === "gemini"
-        ? !!savedAgyConv
-        : family === "kimi"
-          ? !!savedKimiConv
-          : !!resume && existsSync(transcriptPath(BRAIN_DIR, resume))
+      const hasResumeTranscript = family === "kimi" ? !!savedKimiConv : !!savedAgyConv
       sessionInjectedSkills.clear()
       if (!hasResumeTranscript) {
         purgeStaleBrainSessions()

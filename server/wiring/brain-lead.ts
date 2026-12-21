@@ -13,8 +13,10 @@ import { defaultResolveRepoDir } from "../lib/worker-worktree"
 // Repo leads (docs/brain-api.md § Repo leads): one persistent `lead-<repo>` tmux
 // session per repo, one pane, following brain/LEAD.md. The server only starts it.
 
-/** `--name` is what the session registers as, so what SendMessage reaches; `--remote-control` only titles the bridge. Plan mode is off: nobody answers ExitPlanMode's approval in a lead's pane. No file-editing tools: a lead never edits code, and they ignore the Bash sandbox. */
-export const leadArgs = (name: string): string[] => ["--name", name, "--remote-control", name, "--model", "claude-sonnet-5-5", "--permission-mode", "auto", "--disallowedTools", "EnterPlanMode", "ExitPlanMode", "Edit", "Write", "MultiEdit", "NotebookEdit"]
+export const DEFAULT_LEAD_MODEL = "gemini-4-carbon-high"
+
+/** Launch args for a Gemini (`agy`) repo lead: read-only file denies live in `.claude/settings.local.json`, passed via `--settings`. */
+export const leadArgs = (_name: string): string[] => ["--model", DEFAULT_LEAD_MODEL, "--mode", "auto", "--remote-control", "--settings", ".claude/settings.local.json"]
 
 /** A lead works in its own clone: the sandbox limits its Bash to this tree, so the live checkout and brain/ stay out of reach. */
 export const leadDir = (repo: string, home = process.env.HOME || homedir()): string => join(home, "leads", repo)
@@ -31,7 +33,7 @@ interface LeadSettings {
   sandbox: { enabled: boolean; allowUnsandboxedCommands: boolean; failIfUnavailable: boolean; excludedCommands: string[]; filesystem: { denyWrite: string[]; denyRead: string[] } }
 }
 
-const NO_FILE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit", "EnterPlanMode", "ExitPlanMode"]
+const NO_FILE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit", "EnterPlanMode", "ExitPlanMode", "write_file(*)", "edit_file(*)"]
 
 /**
  * Project settings, unlike launch args, survive a resume (`claude --resume` with no args), and the sandbox
@@ -62,7 +64,7 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
     `${join(home, "claude-companion/brain/bin/pr-update-branch")} *`,
   ]
   return {
-    model: "claude-sonnet-5-5",
+    model: DEFAULT_LEAD_MODEL,
     permissions: { allow, deny: [...NO_FILE_TOOLS, ...new Set(commands), `Read(${claimKeys})`] },
     sandbox: {
       enabled: true,
@@ -114,7 +116,7 @@ export function leadIsolated(repo: string, home = homedir(), excluded: (home: st
       !expected.sandbox.filesystem.denyWrite.every((p) => dw.includes(p)) ||
       !Array.isArray(deny) ||
       // The Read() denies are added in place below: a lead from before them is refreshed, not respawned.
-      !expected.permissions.deny.every((d) => d.startsWith("Read(") || deny.includes(d))
+      !expected.permissions.deny.every((d) => d.startsWith("Read(") || d === "write_file(*)" || d === "edit_file(*)" || deny.includes(d))
     ) {
       return false
     }
@@ -165,7 +167,7 @@ export const brainLead: BrainLead = {
       }
       const out = await prepareLeadDir(repo, homedir(), realSh, (dir) => { ensureFolderTrusted(dir); return folderTrusted(dir) })
       if (!out.ok) return { ok: false, name, state: "down", error: out.error }
-      const spawned = await spawnInTmuxDetached(out.dir, "claude", { COMPANION_TASK_ID: name }, realDetachedDeps, { name, args: leadArgs(name) })
+      const spawned = await spawnInTmuxDetached(out.dir, "gemini", { COMPANION_TASK_ID: name }, realDetachedDeps, { name, args: leadArgs(name) })
       return spawned.ok ? { ok: true, name, state: "started" } : { ok: false, name, state: "down", error: spawned.error }
     } catch (err) {
       return { ok: false, name, state: "down", error: (err as Error)?.message ?? String(err) }

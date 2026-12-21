@@ -117,10 +117,11 @@ function resolveFamily(labels: readonly string[], title: string, body: string): 
   const set = new Set(labels)
   if (set.has("agent:codex") || set.has("codex")) return "codex"
   if (set.has("agent:gemini") || set.has("gemini")) return "gemini"
+  if (set.has("agent:kimi") || set.has("kimi")) return "kimi"
   if (set.has("agent:claude") || set.has("claude")) return "claude"
-  const tag = /\[agent:(claude|codex|gemini)\]/i.exec(`${title}\n${body.slice(0, 1000)}`)
+  const tag = /\[agent:(claude|codex|gemini|kimi)\]/i.exec(`${title}\n${body.slice(0, 1000)}`)
   if (tag) return tag[1]!.toLowerCase() as WorkerFamily
-  return "claude"
+  return "gemini"
 }
 
 function resolveModel(labels: readonly string[], family: WorkerFamily): string | null {

@@ -75,6 +75,15 @@ describe("github-webhook lib", () => {
       expect(prompt).toContain("Closes #1")
       expect(prompt).toContain("uv venv --python 3.12")
     }
+
+    const defaultIssue = parseGithubWebhookEvent("issues", {
+      action: "opened",
+      sender: { login: "jaubut" },
+      repository: { full_name: "jaubut/ndi-tx-enclosure", name: "ndi-tx-enclosure", owner: { login: "jaubut" } },
+      issue: { number: 9, state: "open", title: "Default agent test", body: "", labels: [] },
+    })
+    expect(defaultIssue.kind).toBe("dispatch")
+    if (defaultIssue.kind === "dispatch") expect(defaultIssue.req.family).toBe("gemini")
   })
 
   test("parseGithubWebhookEvent ignores skip labels, closed issues, PRs, and foreign owners", () => {

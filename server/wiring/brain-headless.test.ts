@@ -98,21 +98,31 @@ describe("headless brain fresh spawn", () => {
   })
 })
 
-describe("brain family and Gemini 4 resolution", () => {
-  test("classifies Gemini 4 and Orchestrator models as gemini, Claude models as claude", () => {
+describe("brain family and Gemini 4 / Helium resolution", () => {
+  test("classifies Gemini 4, Gemini Helium, Orchestrator (Carbon/Neon), and legacy Claude models as gemini; Kimi as kimi", () => {
     expect(brainFamilyForModel("gemini-4-carbon-high")).toBe("gemini")
     expect(brainFamilyForModel("Gemini 4 Carbon (High)")).toBe("gemini")
     expect(brainFamilyForModel("Gemini 4 Argon (Medium)")).toBe("gemini")
+    expect(brainFamilyForModel("gemini-helium-xhigh")).toBe("gemini")
+    expect(brainFamilyForModel("gemini-helium-high")).toBe("gemini")
+    expect(brainFamilyForModel("gemini-helium-medium")).toBe("gemini")
+    expect(brainFamilyForModel("gemini-helium-low")).toBe("gemini")
+    expect(brainFamilyForModel("Gemini Helium (XHigh)")).toBe("gemini")
+    expect(brainFamilyForModel("Gemini Helium")).toBe("gemini")
     expect(brainFamilyForModel("gemini-pro-orchestrator")).toBe("gemini")
+    expect(brainFamilyForModel("gemini-pro-orchestrator-neon")).toBe("gemini")
+    expect(brainFamilyForModel("Orchestrator (Neon)")).toBe("gemini")
     expect(brainFamilyForModel("orchestrator")).toBe("gemini")
-    expect(brainFamilyForModel("claude-opus-5-5")).toBe("claude")
-    expect(brainFamilyForModel("claude-sonnet-5-5")).toBe("claude")
+    // Retired Claude models always fall back to gemini so Brain never spawns claude
+    expect(brainFamilyForModel("claude-opus-5-5")).toBe("gemini")
+    expect(brainFamilyForModel("claude-sonnet-5-5")).toBe("gemini")
+    expect(brainFamilyForModel("auto")).toBe("gemini")
     expect(brainFamilyForModel("kimi-for-coding")).toBe("kimi")
     expect(brainFamilyForModel("kimi-code/kimi-for-coding")).toBe("kimi")
     expect(brainFamilyForModel("k3.1-pro-highspeed")).toBe("kimi")
   })
 
-  test("resolves default model from picker, COMPANION_BRAIN_DEFAULT_MODEL, COMPANION_BRAIN_EFFORT_DEFAULT, or COMPANION_BRAIN_FAMILY=gemini (gemini-4-carbon-low default)", () => {
+  test("resolves default model from picker, env overrides, and auto-migrates legacy Claude KV values to gemini-4-carbon-low", () => {
     expect(DEFAULT_GEMINI_WORKER_MODEL).toBe("gemini-4-carbon-high")
     expect(DEFAULT_GEMINI_BRAIN_MODEL).toBe("gemini-4-carbon-low")
     expect(resolveBrainEffortDefault({})).toBe("low")
@@ -124,18 +134,30 @@ describe("brain family and Gemini 4 resolution", () => {
     expect(resolveBrainSessionModel("gemini-4-argon-low", {})).toBe("gemini-4-argon-low")
     expect(resolveBrainSessionModel("gemini-4-argon", {})).toBe("gemini-4-argon-low")
     expect(resolveBrainSessionModel("gemini-4-carbon", {})).toBe("gemini-4-carbon-low")
+    expect(resolveBrainSessionModel("gemini-helium", {})).toBe("gemini-helium-low")
+    expect(resolveBrainSessionModel("Gemini Helium", { COMPANION_BRAIN_EFFORT_DEFAULT: "high" })).toBe("gemini-helium-high")
+    expect(resolveBrainSessionModel("gemini-helium-xhigh", {})).toBe("gemini-helium-xhigh")
+    expect(resolveBrainSessionModel("gemini-4-helium-xhigh", {})).toBe("gemini-helium-xhigh")
+    expect(resolveBrainSessionModel("gemini-pro-orchestrator-neon", {})).toBe("gemini-pro-orchestrator-neon")
     expect(resolveBrainSessionModel("gemini-4-argon", { COMPANION_BRAIN_EFFORT_DEFAULT: "medium" })).toBe("gemini-4-argon-medium")
     expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_DEFAULT_MODEL: "gemini-4-carbon-medium" })).toBe("gemini-4-carbon-medium")
     expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "gemini" })).toBe("gemini-4-carbon-low")
     expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "gemini", COMPANION_BRAIN_EFFORT_DEFAULT: "medium" })).toBe("gemini-4-carbon-medium")
-    // Setting COMPANION_BRAIN_EFFORT_DEFAULT alone must never switch a Claude Brain onto Gemini
-    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_EFFORT_DEFAULT: "high" })).toBe("claude-opus-5-5")
-    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "claude", COMPANION_BRAIN_EFFORT_DEFAULT: "low" })).toBe("claude-opus-5-5")
-    expect(resolveBrainSessionModel("auto", {})).toBe("claude-opus-5-5")
+    // Legacy Claude defaults/env values never resolve to Claude — always default to Gemini
+    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_EFFORT_DEFAULT: "high" })).toBe("gemini-4-carbon-high")
+    expect(resolveBrainSessionModel("auto", { COMPANION_BRAIN_FAMILY: "claude", COMPANION_BRAIN_EFFORT_DEFAULT: "low" })).toBe("gemini-4-carbon-low")
+    expect(resolveBrainSessionModel("auto", {})).toBe("gemini-4-carbon-low")
+    for (const legacy of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-fable-5-1", "opus", "sonnet", "haiku", "fable", ""]) {
+      expect(resolveBrainSessionModel(legacy, {})).toBe("gemini-4-carbon-low")
+    }
 
-    // Legacy KV Argon values migrate to Carbon and legacy high values downgrade to -low unless explicitly pinned
+    // Legacy KV Claude & Argon values migrate cleanly to Gemini
     setKv("brain_model_explicit_argon", "")
     setKv("brain_model_explicit_effort", "")
+    for (const legacy of ["claude-opus-5-5", "auto", "sonnet", "opus", "haiku", "fable", ""]) {
+      setKv("brain_model", legacy)
+      expect(getBrainModel({})).toBe("gemini-4-carbon-low")
+    }
     setKv("brain_model", "gemini-4-argon-high")
     expect(getBrainModel({})).toBe("gemini-4-carbon-low")
     setKv("brain_model", "gemini-4-argon-low")
@@ -149,10 +171,12 @@ describe("brain family and Gemini 4 resolution", () => {
     setKv("brain_model_explicit_effort", "1")
     expect(getBrainModel({})).toBe("Gemini 4 Carbon (High)")
 
-    // Explicit user pin after migration preserves Argon
+    // Explicit user pin after migration preserves Argon & Helium
     const pinRunner = createHeadlessBrainRunner({ noteActivity: () => {}, onStop: async () => {} })
     pinRunner.setModel("Gemini 4 Argon (High)")
     expect(getBrainModel({})).toBe("Gemini 4 Argon (High)")
+    pinRunner.setModel("gemini-helium-xhigh")
+    expect(getBrainModel({})).toBe("gemini-helium-xhigh")
     pinRunner.setModel("Gemini 4 Carbon (Low)")
     expect(getBrainModel({})).toBe("Gemini 4 Carbon (Low)")
 
@@ -161,7 +185,22 @@ describe("brain family and Gemini 4 resolution", () => {
     setKv("brain_model", "auto")
   })
 
-  test("normalizes Gemini 4 Argon/Carbon low, medium, and high CLI model flags cleanly while keeping bare worker models at -high", () => {
+  test("normalizes Gemini 4, Gemini Helium (no -4- prefix), and Orchestrator (Neon) CLI model flags cleanly", () => {
+    expect(normalizeAgyCliModelFlag("gemini-helium-xhigh")).toBe("gemini-helium-xhigh")
+    expect(normalizeAgyCliModelFlag("gemini-helium-high")).toBe("gemini-helium-high")
+    expect(normalizeAgyCliModelFlag("gemini-helium-medium")).toBe("gemini-helium-medium")
+    expect(normalizeAgyCliModelFlag("gemini-helium-low")).toBe("gemini-helium-low")
+    expect(normalizeAgyCliModelFlag("Gemini Helium (XHigh)")).toBe("gemini-helium-xhigh")
+    expect(normalizeAgyCliModelFlag("Gemini Helium (High)")).toBe("gemini-helium-high")
+    expect(normalizeAgyCliModelFlag("Gemini Helium (Medium)")).toBe("gemini-helium-medium")
+    expect(normalizeAgyCliModelFlag("Gemini Helium (Low)")).toBe("gemini-helium-low")
+    expect(normalizeAgyCliModelFlag("gemini-4-helium-xhigh")).toBe("gemini-helium-xhigh")
+    expect(normalizeAgyCliModelFlag("gemini-4-helium-low")).toBe("gemini-helium-low")
+    expect(normalizeAgyCliModelFlag("gemini-helium")).toBe("gemini-helium-high")
+    expect(normalizeAgyCliModelFlag("Gemini Helium")).toBe("gemini-helium-high")
+    expect(normalizeAgyCliModelFlag("helium")).toBe("gemini-helium-high")
+    expect(normalizeAgyCliModelFlag("gemini-pro-orchestrator-neon")).toBe("gemini-pro-orchestrator-neon")
+    expect(normalizeAgyCliModelFlag("Orchestrator (Neon)")).toBe("gemini-pro-orchestrator-neon")
     expect(normalizeAgyCliModelFlag("gemini-4-argon-low")).toBe("gemini-4-argon-low")
     expect(normalizeAgyCliModelFlag("Gemini 4 Argon (Low)")).toBe("gemini-4-argon-low")
     expect(normalizeAgyCliModelFlag("gemini-4-argon-medium")).toBe("gemini-4-argon-medium")

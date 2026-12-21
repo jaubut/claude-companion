@@ -2,7 +2,7 @@ import { test, expect } from "bun:test"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { DETACHED_COLS, DETACHED_ROWS, buildInner, detachedNewSessionArgs, detachedSpawnArgv, ensureFolderTrusted, homeSpawnCwd, spawnInTmuxDetached } from "./spawn-session"
+import { DEFAULT_SPAWN_AGENT, DETACHED_COLS, DETACHED_ROWS, buildInner, detachedNewSessionArgs, detachedSpawnArgv, ensureFolderTrusted, homeSpawnCwd, spawnInTmuxDetached } from "./spawn-session"
 import type { DetachedDeps } from "./tmux-spawn-confirm"
 
 // The inner command tmux runs. Both spawn paths build it here — the Mac one
@@ -11,7 +11,9 @@ import type { DetachedDeps } from "./tmux-spawn-confirm"
 
 const CWD = "/Users/jeremieaubut/claude-companion"
 
-test("no env keeps the command byte-identical to the pre-Phase-8 form", () => {
+test("no env keeps the command byte-identical to the pre-Phase-8 form and defaults to gemini (agy)", () => {
+  expect(DEFAULT_SPAWN_AGENT).toBe("gemini")
+  expect(buildInner(CWD, "gemini")).toBe(`cd '${CWD}' && agy`)
   expect(buildInner(CWD, "claude")).toBe(`cd '${CWD}' && claude`)
   expect(buildInner(CWD, "codex", {})).toBe(`cd '${CWD}' && codex`)
 })

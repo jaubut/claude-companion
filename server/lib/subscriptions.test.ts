@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import type { GaugeAccount } from "./gauge"
-import { chatgptSubscription, claudePlan, claudeSubscription, parseAntigravityUsage, parseCodexRollout, refreshAntigravityUsage, resetSubscriptionsCache, subscriptions, type Subscription } from "./subscriptions"
+import { chatgptSubscription, parseAntigravityUsage, parseCodexRollout, refreshAntigravityUsage, resetSubscriptionsCache, subscriptions, type Subscription } from "./subscriptions"
 
 // Parsers run on captured fixtures (docs/fixtures/subscriptions/); the
 // assembled shape is checked against the iOS contract fixture.
@@ -15,42 +15,6 @@ const NOW = Date.parse("2026-11-17T10:30:00Z")
 
 const account = (limits: GaugeAccount["limits"], at = NOW - 60_000): GaugeAccount =>
   ({ fiveHourPercent: null, fiveHourResetsAt: null, sevenDayPercent: null, limits, at })
-
-describe("claude", () => {
-  test("plan from oauthAccount (captured)", () => {
-    expect(claudePlan(JSON.parse(fixture("claude-oauth-account.json")))).toBe("Max 20x")
-    expect(claudePlan({ organizationType: "claude_pro", organizationRateLimitTier: "default_claude_pro" })).toBe("Pro")
-    expect(claudePlan(null)).toBeNull()
-  })
-
-  test("gauge limits → 5h + weekly; other kinds skipped", () => {
-    const s = claudeSubscription(account([
-      { kind: "five_hour", percentUsed: 82, resetsAt: "2026-11-17T14:00:00Z" },
-      { kind: "seven_day", percentUsed: 64, resetsAt: "2026-11-20T13:00:00Z" },
-      { kind: "seven_day_opus", percentUsed: 99, resetsAt: null },
-    ]), "Max 20x", NOW)
-    expect(s).toEqual({
-      provider: "claude", plan: "Max 20x", status: "near", updatedAt: "2026-11-17T10:29:00.000Z",
-      windows: [{ label: "5h", usedPct: 82, resetsAt: "2026-11-17T14:00:00Z" }, { label: "weekly", usedPct: 64, resetsAt: "2026-11-20T13:00:00Z" }],
-    })
-  })
-
-  test("a passed reset rolls the window to 0", () => {
-    const s = claudeSubscription(account([{ kind: "five_hour", percentUsed: 100, resetsAt: "2026-11-17T10:00:00Z" }]), null, NOW)
-    expect(s.windows).toEqual([{ label: "5h", usedPct: 0, resetsAt: null }])
-    expect(s.status).toBe("ok")
-  })
-
-  test("out-of-range gauge `at` → updatedAt null, no throw", () => {
-    const s = claudeSubscription(account([{ kind: "five_hour", percentUsed: 10, resetsAt: null }], 1e17), null, NOW)
-    expect(s.updatedAt).toBeNull()
-    expect(s.status).toBe("ok")
-  })
-
-  test("no gauge report → unknown, plan kept", () => {
-    expect(claudeSubscription(null, "Max 20x", NOW)).toEqual({ provider: "claude", plan: "Max 20x", windows: [], status: "unknown", updatedAt: null })
-  })
-})
 
 describe("chatgpt (codex rollout)", () => {
   const chatgpt = (text: string, now = NOW): Subscription => chatgptSubscription(parseCodexRollout(text), now)
@@ -142,7 +106,7 @@ describe("antigravity", () => {
 })
 
 describe("subscriptions()", () => {
-  test("reads a fake home: state db → rollout; claude.json plan; gemini and kimi unknown; matches the contract shape", () => {
+  test("reads a fake home: state db → rollout; gemini and kimi unknown; claude card retired; matches the contract shape", () => {
     resetSubscriptionsCache()
     const home = mkdtempSync(join(tmpdir(), "subs-"))
     mkdirSync(join(home, ".codex"))
@@ -155,13 +119,15 @@ describe("subscriptions()", () => {
     writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount: JSON.parse(fixture("claude-oauth-account.json")) }))
 
     const subs = subscriptions(account([{ kind: "seven_day", percentUsed: 64, resetsAt: "2026-11-20T13:00:00Z" }]), NOW, home)
-    expect(subs.map((s) => [s.provider, s.plan, s.status])).toEqual([["claude", "Max 20x", "ok"], ["chatgpt", "Pro Lite", "ok"], ["gemini", null, "unknown"], ["kimi", null, "unknown"]])
+    expect(subs.map((s) => [s.provider, s.plan, s.status])).toEqual([["chatgpt", "Pro Lite", "ok"], ["gemini", null, "unknown"], ["kimi", null, "unknown"]])
+    expect(subs.some((s) => (s.provider as string) === "claude")).toBe(false)
 
     // Cached: the rollout is not re-read within CACHE_MS.
     writeFileSync(rollout, "")
-    expect(subscriptions(null, NOW + 60_000, home)[1]!.plan).toBe("Pro Lite")
+    expect(subscriptions(null, NOW + 60_000, home)[0]!.plan).toBe("Pro Lite")
 
     const contract = JSON.parse(readFileSync(join(import.meta.dir, "../../contracts/subscriptions/api.json"), "utf8")) as { ok: true; subscriptions: Subscription[] }
+    expect(contract.subscriptions.map((s) => s.provider)).toEqual(["chatgpt", "gemini", "kimi"])
     const keys = (s: Subscription): string[] => Object.keys(s).sort()
     for (const s of contract.subscriptions) expect(keys(s)).toEqual(keys(subs[0]!))
     expect(Object.keys(contract.subscriptions[0]!.windows[0]!).sort()).toEqual(Object.keys(subs[0]!.windows[0]!).sort())

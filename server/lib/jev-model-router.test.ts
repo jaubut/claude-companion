@@ -217,31 +217,31 @@ describe("Jev worker model router", () => {
 })
 
 describe("Jev brain per-turn model router", () => {
-  test("fast-paths [flush] and [rollover] control turns to claude-sonnet-5-5 in 0ms", async () => {
+  test("fast-paths [flush] and [rollover] control turns to gemini-4-carbon-low in 0ms", async () => {
     const flush = await decideBrainTurnModel("[flush] Save memory to STATE.md before compact.", "claude-opus-5-5", { enabled: true })
-    expect(flush).toEqual({ model: "claude-sonnet-5-5", reason: "control_turn", source: "code", jevMs: 0 })
+    expect(flush).toEqual({ model: "gemini-4-carbon-low", reason: "control_turn", source: "code", jevMs: 0 })
 
     const rollover = await decideBrainTurnModel("[rollover] Summarize open work.", "auto", { enabled: true })
-    expect(rollover).toEqual({ model: "claude-sonnet-5-5", reason: "control_turn", source: "code", jevMs: 0 })
+    expect(rollover).toEqual({ model: "gemini-4-carbon-low", reason: "control_turn", source: "code", jevMs: 0 })
   })
 
-  test("honors pinned custom models like claude-fable-5-1 without calling Jev", async () => {
-    const pinned = await decideBrainTurnModel("Design a new architecture", "claude-fable-5-1", { enabled: true })
-    expect(pinned).toEqual({ model: "claude-fable-5-1", reason: "pinned_custom", source: "code", jevMs: 0 })
+  test("honors pinned custom non-Claude models like gemini-helium-xhigh without calling Jev", async () => {
+    const pinned = await decideBrainTurnModel("Design a new architecture", "gemini-helium-xhigh", { enabled: true })
+    expect(pinned).toEqual({ model: "gemini-helium-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
   })
 
-  test("routes routine merge requests and short confirmations to claude-sonnet-5-5, and planning turns to claude-opus-5-5", () => {
-    const mergeTurn = pickBrainTurnModelFromOutcome(brainJev(0.08, 0.94), "claude-opus-5-5")
+  test("routes routine merge requests and short confirmations to gemini-4-carbon-low, and planning turns to gemini-4-neon-xhigh", () => {
+    const mergeTurn = pickBrainTurnModelFromOutcome(brainJev(0.08, 0.94), "gemini-4-carbon-low")
     expect(mergeTurn).toEqual({
-      model: "claude-sonnet-5-5",
+      model: "gemini-4-carbon-low",
       reason: "routine_turn",
       source: "jev",
       jevMs: 140,
     })
 
-    const planTurn = pickBrainTurnModelFromOutcome(brainJev(0.89, 0.05), "claude-opus-5-5")
+    const planTurn = pickBrainTurnModelFromOutcome(brainJev(0.89, 0.05), "gemini-4-carbon-low")
     expect(planTurn).toEqual({
-      model: "claude-opus-5-5",
+      model: "gemini-4-neon-xhigh",
       reason: "planning_turn",
       source: "jev",
       jevMs: 140,

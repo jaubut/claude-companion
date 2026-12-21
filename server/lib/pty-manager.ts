@@ -2,7 +2,7 @@
 
 export interface ApprovalRequest {
   id: string
-  agent?: "claude" | "codex" | "kimi"
+  agent?: "claude" | "codex" | "kimi" | "gemini"
   sessionId: string
   tool: string
   input: Record<string, unknown>

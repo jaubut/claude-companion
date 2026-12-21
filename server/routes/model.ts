@@ -10,35 +10,34 @@ import { AGY_BRAIN_TASK_ID, getAgyBrainModel, setAgyBrainModel } from "../lib/ag
 import { getBrainModel, setBrainModel } from "../wiring/brain"
 import { workerSupervisor } from "../wiring/worker-mcp"
 import { isDeskRow } from "../lib/desk-runner"
+import { DEFAULT_GEMINI_BRAIN_MODEL, DEFAULT_GEMINI_WORKER_MODEL } from "../lib/worker-invocation"
 import { deskRunner } from "../wiring/desk-deliver"
 
 interface HeadlessModelEntry {
   id: string
-  family: "claude" | "codex" | "gemini" | "kimi"
+  family: "codex" | "gemini" | "kimi"
   text: string
   aliases: string[]
 }
 
 const HEADLESS_MODELS: HeadlessModelEntry[] = [
-  { id: "auto", family: "claude", text: "Auto (Jev Router) · Opus for planning & complex work, Sonnet for routine", aliases: ["auto", "jev"] },
-  { id: "claude-opus-5-5", family: "claude", text: "Opus 5.5 · Most capable for complex work", aliases: ["opus", "claude-opus-5-5", "opus 5.5"] },
-  { id: "claude-sonnet-5-5", family: "claude", text: "Sonnet 5.5 · Best for everyday tasks", aliases: ["sonnet", "claude-sonnet-5-5", "sonnet 5.5"] },
-  { id: "claude-fable-5-1", family: "claude", text: "Fable 5.1 · Fast & expressive", aliases: ["fable", "claude-fable-5-1", "fable 5.1"] },
-  { id: "claude-haiku-4-5", family: "claude", text: "Haiku 4.5 · Fastest for quick answers", aliases: ["haiku", "claude-haiku-4-5", "haiku 4.5"] },
-  { id: "claude-sonnet-5", family: "claude", text: "Sonnet 5 · Previous generation Sonnet", aliases: ["claude-sonnet-5", "sonnet 5"] },
-  { id: "claude-opus-5", family: "claude", text: "Opus 5 · Previous generation Opus", aliases: ["claude-opus-5", "opus 5"] },
   { id: "gpt-5.4", family: "codex", text: "GPT-5.4 (Codex) · OpenAI flagship coding agent", aliases: ["gpt-5.4", "codex"] },
   { id: "o3", family: "codex", text: "o3 (Codex) · Deep reasoning model", aliases: ["o3"] },
+  { id: "gemini-pro-orchestrator-neon", family: "gemini", text: "Orchestrator (Neon) · Frontier multi-agent /boost engine", aliases: ["gemini-pro-orchestrator-neon", "orchestrator (neon)", "orchestrator-neon"] },
   { id: "gemini-pro-orchestrator", family: "gemini", text: "Orchestrator (Carbon) · Multi-agent /boost engine", aliases: ["gemini-pro-orchestrator", "orchestrator", "orchestrator (carbon)"] },
   { id: "gemini-pro-orchestrator-argon", family: "gemini", text: "Orchestrator (Argon) · Fast multi-agent /boost engine", aliases: ["gemini-pro-orchestrator-argon", "orchestrator (argon)"] },
-  { id: "gemini-4-neon-xhigh", family: "gemini", text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", aliases: ["gemini-4-neon-xhigh", "gemini 4 neon (xhigh)"] },
-  { id: "gemini-4-hydrogen-high", family: "gemini", text: "Gemini 4 Hydrogen (High) · Deepest reasoning", aliases: ["gemini-4-hydrogen-high", "gemini 4 hydrogen (high)", "hydrogen"] },
+  { id: "gemini-4-neon-xhigh", family: "gemini", text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", aliases: ["gemini-4-neon-xhigh", "gemini 4 neon (xhigh)", "gemini neon (xhigh)"] },
+  { id: "gemini-helium-xhigh", family: "gemini", text: "Gemini Helium (XHigh) · Flagship Helium deep reasoning", aliases: ["gemini-helium-xhigh", "gemini helium (xhigh)", "gemini-4-helium-xhigh", "helium xhigh"] },
+  { id: "gemini-helium-high", family: "gemini", text: "Gemini Helium (High) · Deep Helium reasoning", aliases: ["gemini-helium-high", "gemini helium (high)", "gemini-4-helium-high", "gemini-helium", "gemini helium", "helium"] },
+  { id: "gemini-helium-medium", family: "gemini", text: "Gemini Helium (Medium) · Balanced Helium reasoning", aliases: ["gemini-helium-medium", "gemini helium (medium)", "gemini-4-helium-medium", "helium medium"] },
+  { id: "gemini-helium-low", family: "gemini", text: "Gemini Helium (Low) · Fast low-effort Helium", aliases: ["gemini-helium-low", "gemini helium (low)", "gemini-4-helium-low", "helium low"] },
+  { id: "gemini-4-hydrogen-high", family: "gemini", text: "Gemini 4 Hydrogen (High) · Deepest reasoning", aliases: ["gemini-4-hydrogen-high", "gemini 4 hydrogen (high)", "gemini hydrogen (high)", "hydrogen"] },
   { id: "Gemini 4 Argon (Low)", family: "gemini", text: "Gemini 4 Argon (Low) · Fast low-effort reasoning", aliases: ["gemini-4-argon-low", "gemini 4 argon (low)", "gemini-4-argon", "gemini 4 argon"] },
   { id: "Gemini 4 Argon (Medium)", family: "gemini", text: "Gemini 4 Argon (Medium) · Balanced reasoning", aliases: ["gemini-4-argon-medium", "gemini 4 argon (medium)"] },
   { id: "Gemini 4 Argon (High)", family: "gemini", text: "Gemini 4 Argon (High) · Deep reasoning", aliases: ["gemini-4-argon-high", "gemini 4 argon (high)"] },
-  { id: "Gemini 4 Carbon (Low)", family: "gemini", text: "Gemini 4 Carbon (Low) · Fast low-effort Brain default", aliases: ["gemini-4-carbon-low", "gemini 4 carbon (low)", "gemini-4-carbon", "gemini 4 carbon"] },
-  { id: "Gemini 4 Carbon (Medium)", family: "gemini", text: "Gemini 4 Carbon (Medium) · Balanced frontier multimodal", aliases: ["gemini-4-carbon-medium", "gemini 4 carbon (medium)"] },
-  { id: "Gemini 4 Carbon (High)", family: "gemini", text: "Gemini 4 Carbon (High) · Frontier multimodal", aliases: ["gemini-4-carbon-high", "gemini 4 carbon (high)"] },
+  { id: "Gemini 4 Carbon (Low)", family: "gemini", text: "Gemini 4 Carbon (Low) · Fast low-effort Brain default", aliases: ["gemini-4-carbon-low", "gemini 4 carbon (low)", "gemini carbon (low)", "gemini-4-carbon", "gemini 4 carbon"] },
+  { id: "Gemini 4 Carbon (Medium)", family: "gemini", text: "Gemini 4 Carbon (Medium) · Balanced frontier multimodal", aliases: ["gemini-4-carbon-medium", "gemini 4 carbon (medium)", "gemini carbon (medium)"] },
+  { id: "Gemini 4 Carbon (High)", family: "gemini", text: "Gemini 4 Carbon (High) · Frontier multimodal", aliases: ["gemini-4-carbon-high", "gemini 4 carbon (high)", "gemini carbon (high)"] },
   { id: "Gemini 3.8 Flash (High)", family: "gemini", text: "Gemini 3.8 Flash (High) · High-speed agentic", aliases: ["gemini-3.8-flash-high", "gemini 3.8 flash (high)", "gemini 3.8 flash"] },
   { id: "gemini-3.1-pro-preview", family: "gemini", text: "Gemini 3.1 Pro · Google flagship multimodal agent", aliases: ["gemini-3.1-pro-preview", "gemini"] },
   { id: "kimi-code/kimi-for-coding", family: "kimi", text: "Kimi for Coding · Kimi subscription default", aliases: ["kimi", "kimi-for-coding", "kimi-code/kimi-for-coding"] },
@@ -57,30 +56,30 @@ function isHeadlessSession(session: Session | null): boolean {
 
 // The one filter both open and set use, so an index round-trips.
 function headlessCatalogFor(session: Session): HeadlessModelEntry[] {
-  // A desk turn passes the id as --model: its own family, never the router's "auto".
-  if (isDeskRow(session)) return HEADLESS_MODELS.filter((m) => m.family === session.agent && m.id !== "auto")
+  // A desk turn passes the id as --model: its own family; legacy Claude rows safely fall back to Gemini.
+  if (isDeskRow(session)) {
+    const familyModels = HEADLESS_MODELS.filter((m) => m.family === session.agent)
+    return familyModels.length ? familyModels : HEADLESS_MODELS.filter((m) => m.family === "gemini")
+  }
   if (session.taskId === "brain") {
-    const pins = new Set(["gemini-4-neon-xhigh", "kimi-code/k3.1-pro", "claude-opus-5-5"])
+    const pins = new Set(["gemini-4-neon-xhigh", "gemini-helium-xhigh", "kimi-code/k3.1-pro"])
     return HEADLESS_MODELS.filter((m) => pins.has(m.id))
   }
   if (session.taskId === AGY_BRAIN_TASK_ID || (!session.taskId && session.agent === "gemini")) {
     return HEADLESS_MODELS.filter((m) => m.family === "gemini")
   }
-  if (session.taskId) return HEADLESS_MODELS.filter((m) => m.id !== "auto")
   return HEADLESS_MODELS
 }
 
 function buildHeadlessChoices(session: Session): ModelChoice[] {
   const catalog = headlessCatalogFor(session)
-  const fallbackModel = session.agent === "claude"
-    ? "claude-opus-5-5"
-    : session.agent === "codex"
-      ? "gpt-5.4"
-      : session.agent === "kimi"
-        ? "kimi-code/kimi-for-coding"
-        : session.taskId === "brain"
-          ? "gemini-4-carbon-low"
-          : "gemini-4-carbon-high"
+  const fallbackModel = session.agent === "codex"
+    ? "gpt-5.4"
+    : session.agent === "kimi"
+      ? "kimi-code/kimi-for-coding"
+      : session.taskId === "brain"
+        ? DEFAULT_GEMINI_BRAIN_MODEL
+        : DEFAULT_GEMINI_WORKER_MODEL
   const rawCurrent = (
     session.taskId === "brain"
       ? (session.model || getBrainModel())

@@ -122,8 +122,8 @@ describe("argv + env", () => {
     expect(env.BROKER_TOKEN).toBeUndefined()
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("o")
     expect(env.PATH!.split(":")[0]).toBe("/Users/j/.local/bin")
-    expect(investigateModel({})).toBe("sonnet")
-    expect(investigateModel({ COMPANION_INVESTIGATE_MODEL: "opus" })).toBe("opus")
+    expect(investigateModel({})).toBe("gemini-4-carbon-high")
+    expect(investigateModel({ COMPANION_INVESTIGATE_MODEL: "gemini-helium-high" })).toBe("gemini-helium-high")
   })
 })
 

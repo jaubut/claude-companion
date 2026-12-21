@@ -63,19 +63,21 @@ test("suggest: filtered from the catalog, source list; unknown key 410; bad pref
   expect((await post("/api/command/suggest", { key: row.key, prefix: "$x" })).status).toBe(400)
 })
 
-test("model open/set: one claude-only list (no auto), index round-trips, current on the base id, no agent flip", async () => {
+test("model open/set: legacy claude desk row falls back safely to gemini models (zero claude entries), brain picker pins flagship trio", async () => {
   const open = await post("/api/model/open", { key: row.key })
   expect(open.status).toBe(200)
   const choices = open.body.choices as Array<{ index: number; text: string; current: boolean }>
-  expect(choices.some((c) => c.text.startsWith("Auto"))).toBe(false)
+  expect(choices.length).toBeGreaterThan(0)
+  expect(choices.some((c) => /claude|opus|sonnet|haiku|fable|^auto\b/i.test(c.text))).toBe(false)
   expect(choices.some((c) => c.text.startsWith("GPT"))).toBe(false)
-  expect(choices.find((c) => c.current)?.text).toStartWith("Opus 5.5")
-  const sonnet = choices.find((c) => c.text.startsWith("Sonnet 5.5"))!
-  const set = await post("/api/model/set", { key: row.key, index: sonnet.index, scope: "session" })
-  expect(set).toEqual({ status: 200, body: { ok: true, key: row.key, scope: "session", chosen: { index: sonnet.index, text: sonnet.text, current: true } } })
-  expect(deskRunner.modelFor("cm-sid")).toBe("claude-sonnet-5-5")
+  expect(choices.find((c) => c.current)?.index).toBe(0)
+  const helium = choices.find((c) => c.text.startsWith("Gemini Helium (High)"))!
+  expect(helium).toBeDefined()
+  const set = await post("/api/model/set", { key: row.key, index: helium.index, scope: "session" })
+  expect(set).toEqual({ status: 200, body: { ok: true, key: row.key, scope: "session", chosen: { index: helium.index, text: helium.text, current: true } } })
+  expect(deskRunner.modelFor("cm-sid")).toBe("gemini-helium-high")
   const again = await post("/api/model/open", { key: row.key })
-  expect((again.body.choices as typeof choices).find((c) => c.current)?.index).toBe(sonnet.index)
+  expect((again.body.choices as typeof choices).find((c) => c.current)?.index).toBe(helium.index)
   expect((await post("/api/model/set", { key: row.key, index: 99 })).status).toBe(400)
   const { getSessionByKey, removeSessionByKey } = await import("../lib/sessions")
   expect(getSessionByKey(row.key)?.agent).toBe("claude")
@@ -89,14 +91,19 @@ test("model open/set: one claude-only list (no auto), index round-trips, current
 
   const { getBrainModel, setBrainModel } = await import("../wiring/brain")
   const previousBrainModel = getBrainModel()
-  const brainRow = recordSession({ cwd: dir, agent: "claude", sessionId: "brain-sid", taskId: "brain", herdrPane: "headless:brain", model: "claude-opus-5-5" }, { sessionIdConfirmed: true })!
+  const brainRow = recordSession({ cwd: dir, agent: "gemini", sessionId: "brain-sid", taskId: "brain", herdrPane: "headless:brain", model: "gemini-4-neon-xhigh" }, { sessionIdConfirmed: true })!
   const brainOpen = await post("/api/model/open", { key: brainRow.key })
   const brainChoices = brainOpen.body.choices as Array<{ index: number; text: string; current: boolean }>
   expect(brainChoices.map((c) => c.text)).toEqual([
-    "Opus 5.5 · Most capable for complex work",
     "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning",
+    "Gemini Helium (XHigh) · Flagship Helium deep reasoning",
     "K3.1 Pro · Highest-quality Kimi Brain",
   ])
+  expect(brainChoices.some((c) => /claude|opus|sonnet|haiku|fable/i.test(c.text))).toBe(false)
+  const heliumBrain = brainChoices.find((c) => c.text.startsWith("Gemini Helium (XHigh)"))!
+  const heliumSet = await post("/api/model/set", { key: brainRow.key, index: heliumBrain.index, scope: "session" })
+  expect(heliumSet.body).toMatchObject({ ok: true, chosen: { index: heliumBrain.index, text: heliumBrain.text, current: true } })
+  expect(getBrainModel()).toBe("gemini-helium-xhigh")
   const kimi = brainChoices.find((c) => c.text.startsWith("K3.1 Pro ·"))!
   expect(kimi).toBeDefined()
   const brainSet = await post("/api/model/set", { key: brainRow.key, index: kimi.index, scope: "session" })
@@ -108,19 +115,18 @@ test("model open/set: one claude-only list (no auto), index round-trips, current
   removeSessionByKey(brainRow.key)
 })
 
-test("worker model open/set: the full stable four-family catalog round-trips every entry without auto", async () => {
+test("worker model open/set: the full stable three-family catalog (Codex, Gemini incl. Helium & Orchestrator Neon, Kimi) round-trips every entry with zero Claude", async () => {
   const expected = [
-    { text: "Opus 5.5 · Most capable for complex work", id: "claude-opus-5-5", family: "claude" },
-    { text: "Sonnet 5.5 · Best for everyday tasks", id: "claude-sonnet-5-5", family: "claude" },
-    { text: "Fable 5.1 · Fast & expressive", id: "claude-fable-5-1", family: "claude" },
-    { text: "Haiku 4.5 · Fastest for quick answers", id: "claude-haiku-4-5", family: "claude" },
-    { text: "Sonnet 5 · Previous generation Sonnet", id: "claude-sonnet-5", family: "claude" },
-    { text: "Opus 5 · Previous generation Opus", id: "claude-opus-5", family: "claude" },
     { text: "GPT-5.4 (Codex) · OpenAI flagship coding agent", id: "gpt-5.4", family: "codex" },
     { text: "o3 (Codex) · Deep reasoning model", id: "o3", family: "codex" },
+    { text: "Orchestrator (Neon) · Frontier multi-agent /boost engine", id: "gemini-pro-orchestrator-neon", family: "gemini" },
     { text: "Orchestrator (Carbon) · Multi-agent /boost engine", id: "gemini-pro-orchestrator", family: "gemini" },
     { text: "Orchestrator (Argon) · Fast multi-agent /boost engine", id: "gemini-pro-orchestrator-argon", family: "gemini" },
     { text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", id: "gemini-4-neon-xhigh", family: "gemini" },
+    { text: "Gemini Helium (XHigh) · Flagship Helium deep reasoning", id: "gemini-helium-xhigh", family: "gemini" },
+    { text: "Gemini Helium (High) · Deep Helium reasoning", id: "gemini-helium-high", family: "gemini" },
+    { text: "Gemini Helium (Medium) · Balanced Helium reasoning", id: "gemini-helium-medium", family: "gemini" },
+    { text: "Gemini Helium (Low) · Fast low-effort Helium", id: "gemini-helium-low", family: "gemini" },
     { text: "Gemini 4 Hydrogen (High) · Deepest reasoning", id: "gemini-4-hydrogen-high", family: "gemini" },
     { text: "Gemini 4 Argon (Low) · Fast low-effort reasoning", id: "Gemini 4 Argon (Low)", family: "gemini" },
     { text: "Gemini 4 Argon (Medium) · Balanced reasoning", id: "Gemini 4 Argon (Medium)", family: "gemini" },
@@ -145,7 +151,7 @@ test("worker model open/set: the full stable four-family catalog round-trips eve
     const firstChoices = first.body.choices as Array<{ index: number; text: string; current: boolean }>
     expect(firstChoices.map((c) => c.text)).toEqual(expected.map((m) => m.text))
     expect(firstChoices.map((c) => c.index)).toEqual(expected.map((_, index) => index))
-    expect(firstChoices.some((c) => c.text.startsWith("Auto"))).toBe(false)
+    expect(firstChoices.some((c) => /claude|opus|sonnet|haiku|fable|^auto\b/i.test(c.text))).toBe(false)
     expect(firstChoices.find((c) => c.current)?.text).toBe("Gemini 4 Carbon (High) · Frontier multimodal")
 
     for (const [index, picked] of expected.entries()) {
@@ -167,11 +173,15 @@ test("worker model open/set: the full stable four-family catalog round-trips eve
   }
 })
 
-test("worker model aliases select their canonical current row", async () => {
+test("worker model aliases select their canonical current row (including Helium and Orchestrator Neon)", async () => {
   const aliases = [
-    { agent: "claude", model: "opus", current: "Opus 5.5 · Most capable for complex work" },
     { agent: "codex", model: "codex", current: "GPT-5.4 (Codex) · OpenAI flagship coding agent" },
     { agent: "gemini", model: "orchestrator (carbon)", current: "Orchestrator (Carbon) · Multi-agent /boost engine" },
+    { agent: "gemini", model: "orchestrator (neon)", current: "Orchestrator (Neon) · Frontier multi-agent /boost engine" },
+    { agent: "gemini", model: "helium", current: "Gemini Helium (High) · Deep Helium reasoning" },
+    { agent: "gemini", model: "gemini-4-helium-xhigh", current: "Gemini Helium (XHigh) · Flagship Helium deep reasoning" },
+    { agent: "gemini", model: "Gemini Helium (Medium)", current: "Gemini Helium (Medium) · Balanced Helium reasoning" },
+    { agent: "gemini", model: "gemini-helium-low", current: "Gemini Helium (Low) · Fast low-effort Helium" },
     { agent: "kimi", model: "k3.1", current: "K3.1 Pro · Highest-quality Kimi Brain" },
   ] as const
   const { removeSessionByKey } = await import("../lib/sessions")

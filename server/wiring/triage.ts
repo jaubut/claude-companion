@@ -45,7 +45,7 @@ export const PR_ROWS_TTL_MS = 60_000
 /** A PR card's mergeable state is re-read from GitHub at most this often (stale "safe to merge" cards). */
 export const PR_READY_TTL_MS = 2 * 60_000
 export const JEV_MIN_CONF = 0.7
-const TRIAGE_MODEL = process.env.COMPANION_TRIAGE_MODEL || "sonnet"
+const TRIAGE_MODEL = process.env.COMPANION_TRIAGE_MODEL || "gemini-4-carbon-low"
 
 export interface LiveTriageOpts {
   dispatch?: DispatchWiring

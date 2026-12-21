@@ -34,7 +34,7 @@ export function toSnapshot(t: InternalTask): SupervisedTaskSnapshot {
 export function restoreTask(r: ReturnType<typeof loadTaskRecords>[number], now: number, attached: boolean, pid: number | null, pidIdentity: string | null): InternalTask {
   const wasRunning = r.status === "running" && !attached
   const turnCount = typeof r.turnCount === "number" && r.turnCount > 0 ? Math.floor(r.turnCount) : 1
-  const loadedFamily = !r.family?.trim() && !r.model?.trim() ? "claude" : (resolveWorkerFamily({ family: r.family, model: r.model ?? undefined }) ?? "claude")
+  const loadedFamily = resolveWorkerFamily({ family: r.family, model: r.model ?? undefined }) ?? "gemini"
   // The restart killed the process, but a turn that already ended completed (its `result` event came) delivered its report.
   const { turns, reported } = restoreTurns(r, wasRunning, now)
   const t: InternalTask = {

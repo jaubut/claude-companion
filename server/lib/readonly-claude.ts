@@ -1,8 +1,9 @@
-import { mkdirSync } from "node:fs"
+import { mkdirSync, rmSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { parseCliResult } from "./cli-json"
 import { resolveClaudeBin } from "./receipt-sonnet"
+import { agyBin, agyWorkerSettings, buildHeadlessGeminiArgs, parseStreamJsonLine } from "./worker-invocation"
 
 // One hardened, read-only headless `claude -p` (shared by the Body investigator
 // and the front door's quick_look). Read-only by construction, verified on
@@ -84,16 +85,55 @@ function timeoutText(ms: number): string {
   return ms >= 60_000 && ms % 60_000 === 0 ? `timed out after ${ms / 60_000} min` : `timed out after ${Math.round(ms / 1000)} s`
 }
 
-/** Spawn the real `claude -p` read-only. Returns the model's text (wrapper `.result`). Never throws. */
+function isLegacyClaudeModel(model: string): boolean {
+  return /^(?:claude(?:[- ]|$)|(?:opus|sonnet|haiku|fable)(?:\b|$))/i.test(model.trim())
+}
+
+function parseAgyReadonlyResult(out: string): string | null {
+  let resultText = ""
+  let assistantText = ""
+  for (const line of out.split("\n")) {
+    const ev = parseStreamJsonLine(line)
+    if (!ev) continue
+    if (ev.resultText && !ev.isError) resultText = ev.resultText
+    if (ev.assistantText) assistantText += ev.textDelta ? ev.assistantText : (assistantText ? `\n${ev.assistantText}` : ev.assistantText)
+  }
+  const captured = (resultText || assistantText).trim()
+  return captured || parseCliResult(out)
+}
+
+/** Spawn a read-only headless run (Gemini `agy` by default; `claude -p` only for explicit legacy Claude model overrides). Never throws. */
 export async function runReadonlyClaude(prompt: string, spec: ReadonlySpec, opts: { timeoutMs: number; cwd?: string }): Promise<ReadonlyRun> {
-  const bin = resolveClaudeBin()
-  if (!bin) return { ok: false, error: "claude binary not found" }
+  const useClaude = isLegacyClaudeModel(spec.model)
+  const bin = useClaude ? resolveClaudeBin() : agyBin()
+  if (!bin) return { ok: false, error: useClaude ? "claude binary not found" : "agy binary not found" }
+  let tempDir: string | null = null
   let proc: ReturnType<typeof Bun.spawn>
   try {
     const cwd = opts.cwd ?? readonlyCwd()
     mkdirSync(cwd, { recursive: true })
-    proc = Bun.spawn(readonlyArgs(bin, spec), { cwd, env: { ...readonlyEnv(), DISPATCH_HEADLESS: "1" }, stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe" })
+    if (useClaude) {
+      proc = Bun.spawn(readonlyArgs(bin, spec), { cwd, env: { ...readonlyEnv(), DISPATCH_HEADLESS: "1" }, stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe" })
+    } else {
+      const workerDeny = (JSON.parse(agyWorkerSettings()) as { permissions?: { deny?: string[] } }).permissions?.deny ?? []
+      const settings = JSON.stringify({
+        disableSlashCommands: true,
+        permissions: { deny: [...workerDeny, "write_file(*)", "edit_file(*)"] },
+      })
+      const args = buildHeadlessGeminiArgs({
+        prompt: `[System: ${spec.system}]\n\n${prompt}`,
+        sessionId: "",
+        resume: false,
+        mode: "plan",
+        model: spec.model,
+        settings,
+        onTempDir: (d) => { tempDir = d },
+      })
+      for (const dir of spec.addDirs) args.push("--add-dir", dir)
+      proc = Bun.spawn([bin, ...args], { cwd, env: { ...readonlyEnv(), DISPATCH_HEADLESS: "1" }, stdout: "pipe", stderr: "pipe" })
+    }
   } catch {
+    if (tempDir) try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
     return { ok: false, error: "spawn failed" }
   }
   let timedOut = false
@@ -102,12 +142,13 @@ export async function runReadonlyClaude(prompt: string, spec: ReadonlySpec, opts
     const [out] = await Promise.all([new Response(proc.stdout as ReadableStream).text(), new Response(proc.stderr as ReadableStream).text()])
     const code = await proc.exited
     if (timedOut) return { ok: false, error: timeoutText(opts.timeoutMs) }
-    if (code !== 0) return { ok: false, error: `claude exited ${code}` }
-    const text = parseCliResult(out)
-    return text === null ? { ok: false, error: "no result in claude output" } : { ok: true, text }
+    if (code !== 0) return { ok: false, error: `${useClaude ? "claude" : "agy"} exited ${code}` }
+    const text = useClaude ? parseCliResult(out) : parseAgyReadonlyResult(out)
+    return text === null ? { ok: false, error: `no result in ${useClaude ? "claude" : "agy"} output` } : { ok: true, text }
   } catch {
-    return { ok: false, error: "claude run crashed" }
+    return { ok: false, error: `${useClaude ? "claude" : "agy"} run crashed` }
   } finally {
     clearTimeout(timer)
+    if (tempDir) try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
   }
 }
