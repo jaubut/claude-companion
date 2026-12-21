@@ -194,7 +194,8 @@ test("codex: exec resume, model from setModel; adopt makes an idle desk row", as
   await tick()
   expect(h.spawned[0]!.opts.cmd).toBe("codex")
   expect(h.spawned[0]!.opts.args).toEqual(["exec", "resume", "--json", "--skip-git-repo-check", "-m", "o3", "--", SID, "hi"])
-  expect(h.runner.adopt({ agent: "gemini", sessionId: SID, cwd: "/x" })).toBeNull()
+  expect(h.runner.adopt({ agent: "kimi", sessionId: SID, cwd: "/x" })).toBeNull()
+  expect(h.runner.adopt({ agent: "gemini", sessionId: "s-gem", cwd: "/x" })).toMatchObject({ herdrPane: "headless:desk:s-gem", agentStatus: "idle" })
   expect(h.runner.adopt({ agent: "claude", sessionId: "s2", cwd: "/x" })).toMatchObject({ herdrPane: "headless:desk:s2", agentStatus: "idle" })
 })
 
@@ -229,4 +230,35 @@ test("deskEnv: secrets in, terminal / worker markers and DB credentials out", ()
   expect(env.GH_TOKEN).toBe("g")
   expect(env.CLAUDE_NO_AGENT_ENV).toBe("1")
   for (const k of ["TMUX", "TMUX_PANE", "TERM_PROGRAM", "DISPATCH_HEADLESS", "COMPANION_TASK_ID", "TURSO_AUTH_TOKEN", "TLS_SQLD_AUTH_TOKEN"]) expect(env[k]).toBeUndefined()
+})
+
+test("legacy Claude desk row switched to a Gemini model routes through agy (never claude -p --model gemini-*) and tracks minted agy conversation id", async () => {
+  const h = harness()
+  const row = h.runner.create("claude", "/repo")!
+  // Switch legacy Claude desk row to Gemini Helium (High)
+  h.runner.setModel(row.sessionId, "gemini-helium-high")
+
+  // Even if a stale caller sends agent: "claude", deskRunner executes agy without passing the Claude UUID
+  const first = h.runner.send({ sid: row.sessionId, agent: "claude", cwd: "/repo", text: "check status" })
+  expect(first).toEqual({ ok: true, queued: false })
+  await tick()
+  expect(h.spawned).toHaveLength(1)
+  expect(h.spawned[0]!.opts.cmd).toMatch(/(^|\/)agy$/)
+  expect(h.spawned[0]!.opts.args).toContain("--model")
+  expect(h.spawned[0]!.opts.args[h.spawned[0]!.opts.args.indexOf("--model") + 1]).toBe("gemini-helium-high")
+  expect(h.spawned[0]!.opts.args).not.toContain("--conversation")
+  expect(h.spawned[0]!.opts.args).not.toContain("--resume")
+
+  // agy mints its own conversation_id; the follow-up turn resumes via --conversation <agy-conv>
+  h.spawned[0]!.opts.onStdoutLine(JSON.stringify({ event: "init", conversation_id: "agy-desk-conv-1" }))
+  h.spawned[0]!.opts.onStdoutLine(JSON.stringify({ event: "result", result: { conversation_id: "agy-desk-conv-1", status: "SUCCESS", response: "all good" } }))
+  h.spawned[0]!.opts.onExit(0, null)
+
+  const second = h.runner.send({ sid: row.sessionId, agent: "gemini", cwd: "/repo", text: "follow up" })
+  expect(second).toEqual({ ok: true, queued: false })
+  await tick()
+  expect(h.spawned).toHaveLength(2)
+  expect(h.spawned[1]!.opts.cmd).toMatch(/(^|\/)agy$/)
+  expect(h.spawned[1]!.opts.args[h.spawned[1]!.opts.args.indexOf("--conversation") + 1]).toBe("agy-desk-conv-1")
+  h.spawned[1]!.opts.onExit(0, null)
 })

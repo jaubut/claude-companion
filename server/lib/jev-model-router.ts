@@ -268,7 +268,7 @@ export function pickBrainTurnModelFromOutcome(
 export async function decideBrainTurnModel(
   text: string,
   configuredModel: string,
-  opts: { jev?: JevOpts; enabled?: boolean } = {},
+  opts: { jev?: JevOpts; enabled?: boolean; pinned?: boolean } = {},
 ): Promise<BrainTurnModelDecision> {
   const trimmed = text.trim()
   // Fast-path: [flush] and [rollover] compaction turns use the fast low-effort Gemini model.
@@ -277,9 +277,12 @@ export async function decideBrainTurnModel(
   }
   const norm = configuredModel.trim().toLowerCase()
   const isLegacyClaude = /^(?:claude(?:[- ]|$)|(?:opus|sonnet|haiku|fable)(?:\b|$))/.test(norm)
-  // If the user explicitly pinned a non-legacy model (e.g. Helium or Kimi) in the picker, honor it verbatim.
-  if (norm && norm !== "auto" && !isLegacyClaude && norm !== "gemini-4-neon-xhigh") {
-    return { model: configuredModel, reason: "pinned_custom", source: "code", jevMs: 0 }
+  const isUnpinnedDefault = !norm || norm === "auto" || isLegacyClaude || norm === DEFAULT_GEMINI_BRAIN_MODEL
+  // Honor explicit user pins (including flagship pins like gemini-4-neon-xhigh / gemini-helium-xhigh / kimi-code/k3.1-pro)
+  // and never downgrade them via Jev or when Jev is disabled.
+  if (opts.pinned === true || (opts.pinned !== false && !isUnpinnedDefault)) {
+    const pinnedModel = !norm || norm === "auto" || isLegacyClaude ? DEFAULT_GEMINI_BRAIN_MODEL : configuredModel.trim()
+    return { model: pinnedModel, reason: "pinned_custom", source: "code", jevMs: 0 }
   }
   const enabled = opts.enabled ?? (process.env.NODE_ENV !== "test" && process.env.COMPANION_JEV_MODEL_ROUTER?.trim() !== "0")
   if (!enabled) {

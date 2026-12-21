@@ -61,6 +61,12 @@ export function getBrainModel(env: Record<string, string | undefined> = process.
   return mapBareGeminiBrainModel(stored, effort)
 }
 
+export function isBrainModelPinned(): boolean {
+  const raw = (getKv("brain_model") || "").trim()
+  if (!raw || isLegacyClaudeBrainModel(raw)) return false
+  return getKv("brain_model_explicit_pin") === "1"
+}
+
 export function brainFamilyForModel(model: string): BrainFamily {
   const m = model.trim().toLowerCase()
   if (/^(kimi[-/. ]|k[23][-.])/.test(m)) return "kimi"

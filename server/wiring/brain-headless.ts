@@ -7,7 +7,7 @@ import { getAuthToken } from "../lib/auth"
 import { BRAIN_AGENT } from "../lib/brain"
 import {
   type BrainEffortTier, type BrainFamily, brainFamilyForModel,
-  getBrainModel, resolveBrainEffortDefault, resolveBrainSessionModel,
+  getBrainModel, isBrainModelPinned, isLegacyClaudeBrainModel, resolveBrainEffortDefault, resolveBrainSessionModel,
 } from "../lib/brain-model"
 import { getKv, setKv } from "../lib/brain-store"
 import {
@@ -32,7 +32,7 @@ import { type SpawnWorkerOpts, type SpawnedWorkerHandle, buildHeadlessClaudeArgs
 
 export {
   type BrainEffortTier, type BrainFamily, type SpawnedPersistentWorkerHandle,
-  brainFamilyForModel, defaultSpawnPersistentWorker, getBrainModel,
+  brainFamilyForModel, defaultSpawnPersistentWorker, getBrainModel, isBrainModelPinned,
   resolveBrainEffortDefault, resolveBrainSessionModel,
 }
 
@@ -430,11 +430,13 @@ export function createHeadlessBrainRunner(hooks: {
       if (!m) return
       const prevModel = sessionModel
       const prevFamily = sessionModel ? brainFamilyForModel(sessionModel) : null
+      const isAutoOrLegacy = isLegacyClaudeBrainModel(m)
       const nextModel = resolveBrainSessionModel(m, hooks.env)
       const nextFamily = brainFamilyForModel(nextModel)
-      setKv("brain_model", nextModel)
-      setKv("brain_model_explicit_effort", /(?:-x?high|\(x?high\))$/i.test(nextModel) ? "1" : "")
-      setKv("brain_model_explicit_argon", /argon/i.test(nextModel) ? "1" : "")
+      setKv("brain_model", isAutoOrLegacy ? "auto" : nextModel)
+      setKv("brain_model_explicit_pin", isAutoOrLegacy ? "" : "1")
+      setKv("brain_model_explicit_effort", !isAutoOrLegacy && /(?:-x?high|\(x?high\))$/i.test(nextModel) ? "1" : "")
+      setKv("brain_model_explicit_argon", !isAutoOrLegacy && /argon/i.test(nextModel) ? "1" : "")
       sessionModel = nextModel
       if (prevModel && prevModel !== nextModel && !isBusy()) stopWarmAgy("stop")
       if (prevFamily && prevFamily !== nextFamily) {
@@ -482,7 +484,7 @@ export function createHeadlessBrainRunner(hooks: {
       brainAlive = true
       lastTurnReply = ""
       if (family === "gemini" && (hooks.prewarm ?? process.env.NODE_ENV !== "test")) {
-        const explicitPin = getKv("brain_model_explicit_effort") === "1" || getKv("brain_model_explicit_argon") === "1"
+        const explicitPin = isBrainModelPinned() || getKv("brain_model_explicit_effort") === "1" || getKv("brain_model_explicit_argon") === "1"
         const prewarmModel = getFeatureFlags(hooks.env).ENABLE_ADAPTIVE_ROUTING && !explicitPin
           ? classifyPromptRoute("", { env: hooks.env }).cliModelFlag
           : sessionModel
@@ -532,7 +534,7 @@ export function createHeadlessBrainRunner(hooks: {
         env: hooks.env,
       })
       for (const sid of prepared.newlyInjectedSkillIds) sessionInjectedSkills.add(sid)
-      const explicitPin = getKv("brain_model_explicit_effort") === "1" || getKv("brain_model_explicit_argon") === "1"
+      const explicitPin = isBrainModelPinned() || getKv("brain_model_explicit_effort") === "1" || getKv("brain_model_explicit_argon") === "1"
       const routedModel = family === "gemini" && prepared.routedModelId && !explicitPin ? prepared.routedModelId : turnModel
       const effectiveModel = family === "gemini" && warmAgy && !explicitPin
         && !shouldSwitchWarmAgyModel(warmAgy.model, routedModel, prepared.routeTier, hooks.env)

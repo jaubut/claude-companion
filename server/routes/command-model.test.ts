@@ -63,7 +63,7 @@ test("suggest: filtered from the catalog, source list; unknown key 410; bad pref
   expect((await post("/api/command/suggest", { key: row.key, prefix: "$x" })).status).toBe(400)
 })
 
-test("model open/set: legacy claude desk row falls back safely to gemini models (zero claude entries), brain picker pins flagship trio", async () => {
+test("model open/set: legacy claude desk row migrates to gemini on pick (zero claude entries), brain picker pins Auto + flagship trio", async () => {
   const open = await post("/api/model/open", { key: row.key })
   expect(open.status).toBe(200)
   const choices = open.body.choices as Array<{ index: number; text: string; current: boolean }>
@@ -74,13 +74,16 @@ test("model open/set: legacy claude desk row falls back safely to gemini models 
   const helium = choices.find((c) => c.text.startsWith("Gemini Helium (High)"))!
   expect(helium).toBeDefined()
   const set = await post("/api/model/set", { key: row.key, index: helium.index, scope: "session" })
-  expect(set).toEqual({ status: 200, body: { ok: true, key: row.key, scope: "session", chosen: { index: helium.index, text: helium.text, current: true } } })
+  const migratedKey = set.body.key as string
+  expect(migratedKey).toBe("gemini:sid:cm-sid")
+  expect(set).toEqual({ status: 200, body: { ok: true, key: migratedKey, scope: "session", chosen: { index: helium.index, text: helium.text, current: true } } })
   expect(deskRunner.modelFor("cm-sid")).toBe("gemini-helium-high")
-  const again = await post("/api/model/open", { key: row.key })
+  const again = await post("/api/model/open", { key: migratedKey })
   expect((again.body.choices as typeof choices).find((c) => c.current)?.index).toBe(helium.index)
-  expect((await post("/api/model/set", { key: row.key, index: 99 })).status).toBe(400)
+  expect((await post("/api/model/set", { key: migratedKey, index: 99 })).status).toBe(400)
   const { getSessionByKey, removeSessionByKey } = await import("../lib/sessions")
-  expect(getSessionByKey(row.key)?.agent).toBe("claude")
+  expect(getSessionByKey(migratedKey)?.agent).toBe("gemini")
+  expect(getSessionByKey(row.key)).toBeNull()
 
   const gemRow = recordSession({ cwd: dir, agent: "gemini", sessionId: "gm-sid", taskId: "gm-task", herdrPane: "headless:worker:gm-task", model: "" }, { sessionIdConfirmed: true })!
   const gemOpen = await post("/api/model/open", { key: gemRow.key })
@@ -90,20 +93,30 @@ test("model open/set: legacy claude desk row falls back safely to gemini models 
   removeSessionByKey(gemRow.key)
 
   const { getBrainModel, setBrainModel } = await import("../wiring/brain")
+  const { isBrainModelPinned } = await import("../lib/brain-model")
   const previousBrainModel = getBrainModel()
-  const brainRow = recordSession({ cwd: dir, agent: "gemini", sessionId: "brain-sid", taskId: "brain", herdrPane: "headless:brain", model: "gemini-4-neon-xhigh" }, { sessionIdConfirmed: true })!
+  const wasBrainPinned = isBrainModelPinned()
+  setBrainModel("auto")
+  const brainRow = recordSession({ cwd: dir, agent: "gemini", sessionId: "brain-sid", taskId: "brain", herdrPane: "headless:brain", model: "gemini-4-carbon-low" }, { sessionIdConfirmed: true })!
   const brainOpen = await post("/api/model/open", { key: brainRow.key })
   const brainChoices = brainOpen.body.choices as Array<{ index: number; text: string; current: boolean }>
   expect(brainChoices.map((c) => c.text)).toEqual([
+    "Auto (Jev Router) · Gemini Neon for planning, Carbon for routine",
     "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning",
     "Gemini Helium (XHigh) · Flagship Helium deep reasoning",
     "K3.1 Pro · Highest-quality Kimi Brain",
   ])
   expect(brainChoices.some((c) => /claude|opus|sonnet|haiku|fable/i.test(c.text))).toBe(false)
+  // Default/unpinned Brain marks Auto (Jev Router) as current
+  expect(brainChoices.find((c) => c.current)?.text).toStartWith("Auto (Jev Router)")
+  expect(isBrainModelPinned()).toBe(false)
+
   const heliumBrain = brainChoices.find((c) => c.text.startsWith("Gemini Helium (XHigh)"))!
   const heliumSet = await post("/api/model/set", { key: brainRow.key, index: heliumBrain.index, scope: "session" })
   expect(heliumSet.body).toMatchObject({ ok: true, chosen: { index: heliumBrain.index, text: heliumBrain.text, current: true } })
   expect(getBrainModel()).toBe("gemini-helium-xhigh")
+  expect(isBrainModelPinned()).toBe(true)
+
   const kimi = brainChoices.find((c) => c.text.startsWith("K3.1 Pro ·"))!
   expect(kimi).toBeDefined()
   const brainSet = await post("/api/model/set", { key: brainRow.key, index: kimi.index, scope: "session" })
@@ -111,7 +124,17 @@ test("model open/set: legacy claude desk row falls back safely to gemini models 
   expect(getBrainModel()).toBe("kimi-code/k3.1-pro")
   const brainAgain = await post("/api/model/open", { key: brainRow.key })
   expect((brainAgain.body.choices as typeof brainChoices).find((c) => c.current)?.index).toBe(kimi.index)
-  setBrainModel(previousBrainModel)
+
+  // Picking Auto (Jev Router) clears the explicit pin and returns to default Gemini Auto routing
+  const autoChoice = brainChoices[0]!
+  const backToAuto = await post("/api/model/set", { key: brainRow.key, index: autoChoice.index, scope: "default" })
+  expect(backToAuto.body).toMatchObject({ ok: true, chosen: { index: 0, text: autoChoice.text, current: true } })
+  expect(isBrainModelPinned()).toBe(false)
+  expect(getBrainModel()).toBe("gemini-4-carbon-low")
+  const brainAutoAgain = await post("/api/model/open", { key: brainRow.key })
+  expect((brainAutoAgain.body.choices as typeof brainChoices).find((c) => c.current)?.index).toBe(0)
+
+  setBrainModel(wasBrainPinned ? previousBrainModel : "auto")
   removeSessionByKey(brainRow.key)
 })
 

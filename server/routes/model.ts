@@ -7,10 +7,11 @@ import { type SessionPane, sessionPaneOf } from "../lib/session-pane"
 import { dialogWatcher } from "../wiring/dialogs"
 import { checked, jsonObject } from "../lib/json-body"
 import { AGY_BRAIN_TASK_ID, getAgyBrainModel, setAgyBrainModel } from "../lib/agy-feed"
+import { isBrainModelPinned } from "../lib/brain-model"
 import { getBrainModel, setBrainModel } from "../wiring/brain"
 import { workerSupervisor } from "../wiring/worker-mcp"
 import { isDeskRow } from "../lib/desk-runner"
-import { DEFAULT_GEMINI_BRAIN_MODEL, DEFAULT_GEMINI_WORKER_MODEL } from "../lib/worker-invocation"
+import { DEFAULT_GEMINI_WORKER_MODEL } from "../lib/worker-invocation"
 import { deskRunner } from "../wiring/desk-deliver"
 
 interface HeadlessModelEntry {
@@ -21,6 +22,7 @@ interface HeadlessModelEntry {
 }
 
 const HEADLESS_MODELS: HeadlessModelEntry[] = [
+  { id: "auto", family: "gemini", text: "Auto (Jev Router) · Gemini Neon for planning, Carbon for routine", aliases: ["auto", "jev", "gemini-4-carbon-low"] },
   { id: "gpt-5.4", family: "codex", text: "GPT-5.4 (Codex) · OpenAI flagship coding agent", aliases: ["gpt-5.4", "codex"] },
   { id: "o3", family: "codex", text: "o3 (Codex) · Deep reasoning model", aliases: ["o3"] },
   { id: "gemini-pro-orchestrator-neon", family: "gemini", text: "Orchestrator (Neon) · Frontier multi-agent /boost engine", aliases: ["gemini-pro-orchestrator-neon", "orchestrator (neon)", "orchestrator-neon"] },
@@ -56,19 +58,19 @@ function isHeadlessSession(session: Session | null): boolean {
 
 // The one filter both open and set use, so an index round-trips.
 function headlessCatalogFor(session: Session): HeadlessModelEntry[] {
-  // A desk turn passes the id as --model: its own family; legacy Claude rows safely fall back to Gemini.
+  // A desk turn passes the id as --model: its own family (never "auto"); legacy Claude rows safely fall back to Gemini.
   if (isDeskRow(session)) {
-    const familyModels = HEADLESS_MODELS.filter((m) => m.family === session.agent)
-    return familyModels.length ? familyModels : HEADLESS_MODELS.filter((m) => m.family === "gemini")
+    const familyModels = HEADLESS_MODELS.filter((m) => m.family === session.agent && m.id !== "auto")
+    return familyModels.length ? familyModels : HEADLESS_MODELS.filter((m) => m.family === "gemini" && m.id !== "auto")
   }
   if (session.taskId === "brain") {
-    const pins = new Set(["gemini-4-neon-xhigh", "gemini-helium-xhigh", "kimi-code/k3.1-pro"])
+    const pins = new Set(["auto", "gemini-4-neon-xhigh", "gemini-helium-xhigh", "kimi-code/k3.1-pro"])
     return HEADLESS_MODELS.filter((m) => pins.has(m.id))
   }
   if (session.taskId === AGY_BRAIN_TASK_ID || (!session.taskId && session.agent === "gemini")) {
-    return HEADLESS_MODELS.filter((m) => m.family === "gemini")
+    return HEADLESS_MODELS.filter((m) => m.family === "gemini" && m.id !== "auto")
   }
-  return HEADLESS_MODELS
+  return HEADLESS_MODELS.filter((m) => m.id !== "auto")
 }
 
 function buildHeadlessChoices(session: Session): ModelChoice[] {
@@ -78,11 +80,11 @@ function buildHeadlessChoices(session: Session): ModelChoice[] {
     : session.agent === "kimi"
       ? "kimi-code/kimi-for-coding"
       : session.taskId === "brain"
-        ? DEFAULT_GEMINI_BRAIN_MODEL
+        ? "auto"
         : DEFAULT_GEMINI_WORKER_MODEL
   const rawCurrent = (
     session.taskId === "brain"
-      ? (session.model || getBrainModel())
+      ? (isBrainModelPinned() ? (session.model || getBrainModel()) : "auto")
       : session.taskId === AGY_BRAIN_TASK_ID
         ? (session.model || getAgyBrainModel())
         : (session.taskId ? workerSupervisor.getTask(session.taskId)?.model : null) || deskRunner.modelFor(session.sessionId) || session.model || fallbackModel
@@ -238,13 +240,24 @@ export async function handleModelRoute(req: Request, url: URL): Promise<Response
       const picked = catalog[index]!
       if (isDeskRow(session)) {
         // Hooks overwrite Session.model each turn: the pick lives in the desk runner, the pill follows the next reply.
+        // If a legacy Claude desk row switches to Gemini, migrate its session record to agent:"gemini" so subsequent turns run via agy.
         deskRunner.setModel(session.sessionId, picked.id)
+        let responseKey = session.key
+        if (session.agent !== picked.family) {
+          const recorded = recordSession({ ...session, agent: picked.family, model: picked.id }, { sessionIdConfirmed: true })
+          responseKey = recorded?.key ?? session.key
+          if (responseKey !== session.key) removeSessionByKey(session.key)
+        } else {
+          setSessionModel(session.key, picked.id)
+        }
         log(`set (desk) → "${picked.id}" scope=${scope} on ${session.label || session.key}`)
-        return Response.json({ ok: true, key: session.key, scope, chosen: { index, text: picked.text, current: true } })
+        return Response.json({ ok: true, key: responseKey, scope, chosen: { index, text: picked.text, current: true } })
       }
       let selectedSession = session
+      let persistedModel = picked.id
       if (session.taskId === "brain") {
         setBrainModel(picked.id)
+        if (picked.id === "auto") persistedModel = getBrainModel()
       } else if (session.taskId === AGY_BRAIN_TASK_ID) {
         setAgyBrainModel(picked.id)
       } else if (session.taskId) {
@@ -253,8 +266,8 @@ export async function handleModelRoute(req: Request, url: URL): Promise<Response
           ...session, agent: picked.family, sessionId: task?.sessionId ?? session.sessionId,
         }
       }
-      setSessionModel(selectedSession.key, picked.id)
-      const recorded = recordSession({ ...selectedSession, model: picked.id }, { sessionIdConfirmed: true })
+      setSessionModel(selectedSession.key, persistedModel)
+      const recorded = recordSession({ ...selectedSession, model: persistedModel }, { sessionIdConfirmed: true })
       const responseKey = recorded?.key ?? selectedSession.key
       if (responseKey !== session.key) removeSessionByKey(session.key)
       const chosen: ModelChoice = { index, text: picked.text, current: true }

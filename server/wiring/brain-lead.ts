@@ -3,6 +3,7 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { configRepoCheckoutDir, envForHome } from "../lib/agents-home"
 import { BRAIN_AGENT, BRAIN_THREAD, LEAD_PREFIX, brainEnabled, isRoutineLeadAck, leadSlug } from "../lib/brain"
+import { isLegacyClaudeBrainModel } from "../lib/brain-model"
 import { type ShFn, githubName, isDir, realSh, repoEntriesSafe } from "../lib/live-repo"
 import { appendTurn } from "../lib/orchestrator-chat"
 import { ensureFolderTrusted, folderTrusted, spawnInTmuxDetached } from "../lib/spawn-session"
@@ -29,25 +30,50 @@ const settingsFile = (dir: string): string => join(dir, ".claude", "settings.loc
 
 interface LeadSettings {
   model: string
+  disableSlashCommands?: boolean
   permissions: { allow: string[]; deny: string[] }
   sandbox: { enabled: boolean; allowUnsandboxedCommands: boolean; failIfUnavailable: boolean; excludedCommands: string[]; filesystem: { denyWrite: string[]; denyRead: string[] } }
 }
 
-const NO_FILE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit", "EnterPlanMode", "ExitPlanMode", "write_file(*)", "edit_file(*)"]
+const NO_FILE_TOOLS = [
+  "Edit", "Write", "MultiEdit", "NotebookEdit", "EnterPlanMode", "ExitPlanMode",
+  "write_file(*)", "edit_file(*)", "mcp(*)", "schedule", "schedule(*)", "swarm(*)",
+]
+
+const AGY_LEAD_COMMAND_DENY = [
+  "command(*handoff-claim*)",
+  "command(*auth.token*)",
+  "command(*tls-agent*)",
+  "command(*.env*)",
+  "command(*credentials*)",
+  "command(*.ssh/*)",
+  "command(git push*)",
+  "command(git commit*)",
+  "command(gh pr merge*)",
+  "command(rm *)",
+  "command(mv *)",
+  "command(chmod *)",
+  "command(chown *)",
+]
 
 /**
- * Project settings, unlike launch args, survive a resume (`claude --resume` with no args), and the sandbox
- * refuses a lead's Bash writing or moving them. No way out of the sandbox: no unsandboxed Bash, no running without one,
- * and every user-level `excludedCommands` entry is denied, since those run unsandboxed and project settings can't remove them.
- * Only `brain/bin/worker` and `brain/bin/sessions` are allowed outside the bwrap network/PID namespace so a lead can
- * talk to the local Companion loopback (`127.0.0.1:4245`) and verify its own `claude` PID.
+ * Project settings for a Gemini (`agy`) repo lead, passed via `--settings .claude/settings.local.json`.
+ * Combines `agy`-native deny rules (`read_file(...)`, `write_file(*)`, `edit_file(*)`, `command(...)`)
+ * with OS-level sandboxing (`leadSandboxPrefix`) so an auto-approved lead cannot read `handoff-claim.keys`
+ * or mutate files outside its allowed runtime dirs.
  */
 export function leadSettings(excluded: string[], dir: string): LeadSettings {
   const home = dirname(dirname(dir))
   // A lead that could read the handoff claim keys could mint a claim for any task id (lib/handoff-claim.ts).
   const claimKeys = join(home, ".claude-companion", "handoff-claim.keys")
-  const commands = excluded.flatMap((c) => [`Bash(${c})`, `Bash(${c.replace(/ \*$/, ":*")})`])
+  const commands = excluded.flatMap((c) => [`command(${c})`, `Bash(${c})`, `Bash(${c.replace(/ \*$/, ":*")})`])
   const allow = [
+    "command(~/claude-companion/brain/bin/worker *)",
+    "command(~/claude-companion/brain/bin/sessions *)",
+    "command(~/claude-companion/brain/bin/pr-update-branch *)",
+    `command(${join(home, "claude-companion/brain/bin/worker")} *)`,
+    `command(${join(home, "claude-companion/brain/bin/sessions")} *)`,
+    `command(${join(home, "claude-companion/brain/bin/pr-update-branch")} *)`,
     "Bash(~/claude-companion/brain/bin/worker:*)",
     "Bash(~/claude-companion/brain/bin/sessions:*)",
     "Bash(~/claude-companion/brain/bin/pr-update-branch:*)",
@@ -63,9 +89,27 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
     `${join(home, "claude-companion/brain/bin/sessions")} *`,
     `${join(home, "claude-companion/brain/bin/pr-update-branch")} *`,
   ]
+  const agySecretReads = [
+    `read_file(${claimKeys})`,
+    `read_file(${join(home, ".claude-companion")})`,
+    `read_file(${join(home, ".claude-companion", "*")})`,
+    `read_file(${join(home, ".config", "tls-agent")})`,
+    `read_file(${join(home, ".ssh")})`,
+    `read_file(${join(home, ".aws")})`,
+    `read_file(${join(home, ".gnupg")})`,
+    `read_file(${join(home, ".claude", ".credentials.json")})`,
+    `read_file(${join(home, ".codex")})`,
+    "read_file(**/.env)",
+    "read_file(**/.env.*)",
+    "read_file(/proc)",
+  ]
   return {
     model: DEFAULT_LEAD_MODEL,
-    permissions: { allow, deny: [...NO_FILE_TOOLS, ...new Set(commands), `Read(${claimKeys})`] },
+    disableSlashCommands: true,
+    permissions: {
+      allow,
+      deny: [...new Set([...NO_FILE_TOOLS, ...AGY_LEAD_COMMAND_DENY, ...commands, ...agySecretReads, `Read(${claimKeys})`])],
+    },
     sandbox: {
       enabled: true,
       allowUnsandboxedCommands: false,
@@ -74,6 +118,64 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
       filesystem: { denyWrite: [join(dir, ".claude"), join(dir, ".git")], denyRead: [claimKeys] },
     },
   }
+}
+
+/**
+ * OS-level sandbox wrapper for a Gemini (`agy`) repo lead.
+ * - Linux (`bwrap`): mounts `/` read-only (blocking writes to `.claude`, `.git`, `brain/`, and outside `~/leads/<repo>`),
+ *   exposes writable binds only for `~/.gemini` + `/tmp` + `$XDG_RUNTIME_DIR`, and masks `~/.claude-companion`
+ *   (including `handoff-claim.keys`) and host secret roots via `--tmpfs` / `--ro-bind /dev/null`.
+ * - macOS (`sandbox-exec`): seatbelt profile denying reads of `~/.claude-companion` / `handoff-claim.keys`
+ *   and writes outside `/tmp` / `~/.gemini`.
+ */
+export function leadSandboxPrefix(
+  home = homedir(),
+  opts: {
+    platform?: string
+    env?: Record<string, string | undefined>
+    exists?: (p: string) => boolean
+  } = {},
+): string[] {
+  const platform = opts.platform ?? process.platform
+  const env = opts.env ?? process.env
+  const exists = opts.exists ?? existsSync
+  const companionDir = join(home, ".claude-companion")
+  const claimKeys = join(companionDir, "handoff-claim.keys")
+
+  if (platform === "darwin") {
+    const q = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+    const profile = [
+      "(version 1)",
+      "(allow default)",
+      `(deny file-read* (subpath "${q(companionDir)}") (literal "${q(claimKeys)}"))`,
+      `(deny file-write* (subpath "/"))`,
+      `(allow file-write* (subpath "/tmp") (subpath "/private/tmp") (subpath "/dev") (subpath "${q(join(home, ".gemini"))}"))`,
+    ].join("\n")
+    return ["sandbox-exec", "-p", profile]
+  }
+
+  const prefix: string[] = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+  const writableDirs = [...new Set([join(home, ".gemini"), "/tmp", env.TMPDIR ?? "", env.XDG_RUNTIME_DIR ?? ""].filter(Boolean))]
+  for (const d of writableDirs) {
+    if (exists(d)) prefix.push("--bind", d, d)
+  }
+
+  // Mask ~/.claude-companion via --tmpfs when the dir exists (hides handoff-claim.keys, auth.token, .env);
+  // if only claimKeys exists, mask it explicitly with /dev/null.
+  if (exists(companionDir)) {
+    prefix.push("--tmpfs", companionDir)
+  } else if (exists(claimKeys)) {
+    prefix.push("--ro-bind", "/dev/null", claimKeys)
+  }
+
+  for (const d of [join(home, ".ssh"), join(home, ".aws"), join(home, ".gnupg"), join(home, ".config", "tls-agent"), join(home, ".codex")]) {
+    if (exists(d)) prefix.push("--tmpfs", d)
+  }
+  const claudeCreds = join(home, ".claude", ".credentials.json")
+  if (exists(claudeCreds)) prefix.push("--ro-bind", "/dev/null", claudeCreds)
+
+  prefix.push("--")
+  return prefix
 }
 
 /** The user's `sandbox.excludedCommands`. Thrown on an unreadable file: a lead without the full deny list doesn't start. */
@@ -109,14 +211,17 @@ export function leadIsolated(repo: string, home = homedir(), excluded: (home: st
     const deny = cur.permissions?.deny
     const dw = sb?.filesystem?.denyWrite
     if (
+      typeof cur.model !== "string" ||
+      isLegacyClaudeBrainModel(cur.model) ||
       sb?.enabled !== true ||
       sb.allowUnsandboxedCommands !== false ||
       sb.failIfUnavailable !== true ||
       !Array.isArray(dw) ||
       !expected.sandbox.filesystem.denyWrite.every((p) => dw.includes(p)) ||
       !Array.isArray(deny) ||
-      // The Read() denies are added in place below: a lead from before them is refreshed, not respawned.
-      !expected.permissions.deny.every((d) => d.startsWith("Read(") || d === "write_file(*)" || d === "edit_file(*)" || deny.includes(d))
+      // Every security deny (including write_file(*), edit_file(*), and agy-native read_file/command secret denies)
+      // must already be enforced: a legacy Claude lead must fail isolation so ensure() kills and respawns it on agy.
+      !expected.permissions.deny.every((d) => deny.includes(d))
     ) {
       return false
     }
@@ -167,7 +272,12 @@ export const brainLead: BrainLead = {
       }
       const out = await prepareLeadDir(repo, homedir(), realSh, (dir) => { ensureFolderTrusted(dir); return folderTrusted(dir) })
       if (!out.ok) return { ok: false, name, state: "down", error: out.error }
-      const spawned = await spawnInTmuxDetached(out.dir, "gemini", { COMPANION_TASK_ID: name }, realDetachedDeps, { name, args: leadArgs(name) })
+      const sandboxPrefix = leadSandboxPrefix(homedir())
+      const spawned = await spawnInTmuxDetached(out.dir, "gemini", { COMPANION_TASK_ID: name }, realDetachedDeps, {
+        name,
+        args: leadArgs(name),
+        sandboxPrefix,
+      })
       return spawned.ok ? { ok: true, name, state: "started" } : { ok: false, name, state: "down", error: spawned.error }
     } catch (err) {
       return { ok: false, name, state: "down", error: (err as Error)?.message ?? String(err) }

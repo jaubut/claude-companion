@@ -10,12 +10,13 @@ const {
   leadCheckout,
   leadDir,
   leadIsolated,
+  leadSandboxPrefix,
   leadSettings,
   maybeRelaySendMessageToBrain,
   prepareLeadDir,
 } = await import("./brain-lead")
 const { getThread } = await import("../lib/orchestrator-chat")
-const { folderTrusted } = await import("../lib/spawn-session")
+const { buildInner, folderTrusted } = await import("../lib/spawn-session")
 
 const NAME = "lead-claude-companion"
 
@@ -61,9 +62,15 @@ describe("a lead's own clone", () => {
     await prepareLeadDir("claude-companion", h, cloned([], h), noTrust, excluded)
     expect(existsSync(join(dir, ".git/hooks/post-merge"))).toBe(false)
   })
-  test("the deny list follows the user's excludedCommands, in both rule forms", () => {
+  test("the deny list follows the user's excludedCommands, in both agy command() and legacy forms", () => {
     const deny = leadSettings(["docker *", "systemctl --user restart claude-companion.service"], "/d").permissions.deny
-    expect(deny).toEqual(expect.arrayContaining(["Bash(docker *)", "Bash(docker:*)", "Bash(systemctl --user restart claude-companion.service)"]))
+    expect(deny).toEqual(expect.arrayContaining([
+      "command(docker *)",
+      "command(systemctl --user restart claude-companion.service)",
+      "Bash(docker *)",
+      "Bash(docker:*)",
+      "Bash(systemctl --user restart claude-companion.service)",
+    ]))
   })
   test("an unreadable settings file or a failed clone refuses the spawn", async () => {
     const h = home()
@@ -109,16 +116,23 @@ describe("the last round's three checks", () => {
   test("the clone's .claude and .git are read-only as whole folders, so neither can be moved or filled", () => {
     expect(leadSettings([], "/h/leads/r").sandbox.filesystem).toEqual({ denyWrite: ["/h/leads/r/.claude", "/h/leads/r/.git"], denyRead: ["/h/.claude-companion/handoff-claim.keys"] })
   })
-  test("a lead can't read the handoff claim keys, and a live lead from before that deny gets it in place", () => {
-    expect(leadSettings([], "/h/leads/r").permissions.deny).toContain("Read(/h/.claude-companion/handoff-claim.keys)")
+  test("a lead can't read handoff-claim.keys (agy-native read_file + command denies), and missing denies force respawn instead of in-place refresh", () => {
+    const deny = leadSettings([], "/h/leads/r").permissions.deny
+    expect(deny).toContain("read_file(/h/.claude-companion/handoff-claim.keys)")
+    expect(deny).toContain("read_file(/h/.claude-companion/*)")
+    expect(deny).toContain("read_file(**/.env)")
+    expect(deny).toContain("read_file(**/.env.*)")
+    expect(deny).toContain("command(*handoff-claim*)")
+    expect(deny).toContain("write_file(*)")
+    expect(deny).toContain("edit_file(*)")
     const h = mkdtempSync(join(tmpdir(), "lead-iso-keys-")), dir = leadDir("r", h), none = () => [] as string[]
     mkdirSync(join(dir, ".claude"), { recursive: true })
     const file = join(dir, ".claude/settings.local.json")
     const prev = leadSettings([], dir)
-    prev.permissions.deny = prev.permissions.deny.filter((d) => !d.startsWith("Read("))
-    writeFileSync(file, JSON.stringify({ ...prev, sandbox: { ...prev.sandbox, filesystem: { denyWrite: prev.sandbox.filesystem.denyWrite } } }, null, 2))
-    expect(leadIsolated("r", h, none)).toBe(true)
-    expect(readFileSync(file, "utf8")).toBe(JSON.stringify(leadSettings([], dir), null, 2))
+    prev.permissions.deny = prev.permissions.deny.filter((d) => !d.startsWith("read_file(") && d !== "write_file(*)")
+    writeFileSync(file, JSON.stringify(prev, null, 2))
+    // Missing agy-native denies MUST fail isolation so ensure() kills and respawns cleanly
+    expect(leadIsolated("r", h, none)).toBe(false)
   })
   test("a lead only counts as isolated if its settings are exactly what the server wrote", () => {
     const h = mkdtempSync(join(tmpdir(), "lead-iso-")), dir = leadDir("r", h), none = () => [] as string[]
@@ -164,18 +178,59 @@ describe("brain ↔ lead relay and sandbox exemptions", () => {
     ]))
   })
 
-  test("leadIsolated refreshes an existing valid lead clone in place when model or allowlist updates without killing the live lead", () => {
+  test("leadIsolated rejects legacy Claude model settings so ensure() respawns onto agy, and refreshes valid Gemini leads in place", () => {
     const h = mkdtempSync(join(tmpdir(), "lead-iso-upgrade-")), dir = leadDir("r", h), none = () => [] as string[]
     mkdirSync(join(dir, ".claude"), { recursive: true })
     const file = join(dir, ".claude/settings.local.json")
-    const prev = leadSettings([], dir)
-    prev.model = "claude-opus-4-7"
-    prev.permissions.allow = ["Bash(~/claude-companion/brain/bin/worker:*)"]
-    writeFileSync(file, JSON.stringify(prev, null, 2))
+
+    // Legacy Claude model MUST return false (never poison a live claude lead with a Gemini model ID)
+    const legacyClaude = leadSettings([], dir)
+    legacyClaude.model = "claude-sonnet-5-5"
+    writeFileSync(file, JSON.stringify(legacyClaude, null, 2))
+    expect(leadIsolated("r", h, none)).toBe(false)
+    expect(JSON.parse(readFileSync(file, "utf8")).model).toBe("claude-sonnet-5-5")
+
+    // An already-isolated Gemini lead with all agy denies refreshes model/allowlist in place
+    const prevGemini = leadSettings([], dir)
+    prevGemini.model = "gemini-4-carbon-medium"
+    prevGemini.permissions.allow = ["command(~/claude-companion/brain/bin/worker *)"]
+    writeFileSync(file, JSON.stringify(prevGemini, null, 2))
     expect(leadIsolated("r", h, none)).toBe(true)
     const refreshed = JSON.parse(readFileSync(file, "utf8"))
     expect(refreshed.model).toBe("gemini-4-carbon-high")
-    expect(refreshed.permissions.allow).toContain("Bash(~/claude-companion/brain/bin/pr-update-branch:*)")
+    expect(refreshed.permissions.allow).toContain("command(~/claude-companion/brain/bin/pr-update-branch *)")
+  })
+
+  test("leadSandboxPrefix wraps agy in bwrap (Linux) or sandbox-exec (macOS) masking handoff-claim.keys", () => {
+    const linux = leadSandboxPrefix("/h", {
+      platform: "linux",
+      env: { TMPDIR: "/tmp" },
+      exists: (p) => ["/h/.gemini", "/tmp", "/h/.claude-companion", "/h/.ssh"].includes(p),
+    })
+    expect(linux.slice(0, 8)).toEqual(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"])
+    expect(linux.join(" ")).toContain("--tmpfs /h/.claude-companion")
+    expect(linux.join(" ")).toContain("--tmpfs /h/.ssh")
+    expect(linux.at(-1)).toBe("--")
+
+    const cmd = buildInner("/h/leads/r", "gemini", { COMPANION_TASK_ID: "lead-r" }, leadArgs("lead-r"), linux)
+    expect(cmd).toContain("'bwrap' '--ro-bind' '/' '/'")
+    expect(cmd).toContain("'--tmpfs' '/h/.claude-companion'")
+    expect(cmd).toContain("'--' agy --model gemini-4-carbon-high")
+
+    // When only handoff-claim.keys exists without the dir check, masks it with /dev/null
+    const fileOnly = leadSandboxPrefix("/h", {
+      platform: "linux",
+      env: {},
+      exists: (p) => p === "/h/.claude-companion/handoff-claim.keys",
+    })
+    expect(fileOnly.join(" ")).toContain("--ro-bind /dev/null /h/.claude-companion/handoff-claim.keys")
+
+    // macOS uses sandbox-exec profile blocking reads of ~/.claude-companion and handoff-claim.keys
+    const mac = leadSandboxPrefix("/Users/j", { platform: "darwin" })
+    expect(mac[0]).toBe("sandbox-exec")
+    expect(mac[1]).toBe("-p")
+    expect(mac[2]).toContain('/Users/j/.claude-companion/handoff-claim.keys')
+    expect(mac[2]).toContain('(deny file-write* (subpath "/"))')
   })
 
   test("maybeRelaySendMessageToBrain relays actionable lead messages, drops routine ACKs, and hides internal events from chat bubbles", () => {

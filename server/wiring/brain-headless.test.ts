@@ -25,6 +25,7 @@ import {
   buildBrainClaudeArgs,
   createHeadlessBrainRunner,
   getBrainModel,
+  isBrainModelPinned,
   resolveBrainEffortDefault,
   resolveBrainSessionModel,
   writeBrainKimiMcpConfig,
@@ -171,15 +172,22 @@ describe("brain family and Gemini 4 / Helium resolution", () => {
     setKv("brain_model_explicit_effort", "1")
     expect(getBrainModel({})).toBe("Gemini 4 Carbon (High)")
 
-    // Explicit user pin after migration preserves Argon & Helium
+    // Explicit user pin after migration preserves Argon & Helium, and setting "auto" clears explicit pin
     const pinRunner = createHeadlessBrainRunner({ noteActivity: () => {}, onStop: async () => {} })
     pinRunner.setModel("Gemini 4 Argon (High)")
     expect(getBrainModel({})).toBe("Gemini 4 Argon (High)")
+    expect(isBrainModelPinned()).toBe(true)
     pinRunner.setModel("gemini-helium-xhigh")
     expect(getBrainModel({})).toBe("gemini-helium-xhigh")
+    expect(isBrainModelPinned()).toBe(true)
     pinRunner.setModel("Gemini 4 Carbon (Low)")
     expect(getBrainModel({})).toBe("Gemini 4 Carbon (Low)")
+    expect(isBrainModelPinned()).toBe(true)
+    pinRunner.setModel("auto")
+    expect(getBrainModel({})).toBe("gemini-4-carbon-low")
+    expect(isBrainModelPinned()).toBe(false)
 
+    setKv("brain_model_explicit_pin", "")
     setKv("brain_model_explicit_argon", "")
     setKv("brain_model_explicit_effort", "")
     setKv("brain_model", "auto")

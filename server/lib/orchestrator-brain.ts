@@ -1,5 +1,5 @@
-import { existsSync, rmSync } from "node:fs"
-import { homedir } from "node:os"
+import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { brainText } from "./brain"
 import { pruneContext, turnsToInteractiveMessages } from "./context-pruning"
@@ -124,6 +124,39 @@ export function history(turns: Turn[], env: Record<string, string | undefined> =
   return [summaryBlock, ...lines].filter(Boolean).join("\n") || "(empty)"
 }
 
+export const AGY_NO_TOOLS_DENY: readonly string[] = [
+  "read_file(*)",
+  "write_file(*)",
+  "edit_file(*)",
+  "run_command(*)",
+  "command(*)",
+  "search_web(*)",
+  "invoke_subagent(*)",
+  "define_subagent(*)",
+  "manage_subagents(*)",
+  "send_message(*)",
+  "manage_task(*)",
+  "run_workflow(*)",
+  "swarm(*)",
+  "schedule(*)",
+  "schedule",
+  "ask_question(*)",
+  "update_steps(*)",
+  "call_mcp_tool(*)",
+  "list_resources(*)",
+  "read_resource(*)",
+  "mcp(*)",
+]
+
+/** Tool-less `agy` settings JSON for `runBrainCall`: disables slash commands, hooks, and every built-in & MCP tool. */
+export function agyBrainCallSettings(): string {
+  return JSON.stringify({
+    disableSlashCommands: true,
+    disableAllHooks: true,
+    permissions: { deny: [...AGY_NO_TOOLS_DENY] },
+  })
+}
+
 function isLegacyClaudeCliModel(model: string): boolean {
   return /^(?:claude(?:[- ]|$)|(?:opus|sonnet|haiku|fable)(?:\b|$))/i.test(model.trim())
 }
@@ -141,49 +174,72 @@ function parseAgyStreamResult(out: string): string | null {
   return captured || parseCliResult(out)
 }
 
+export interface RunModelOnceDeps {
+  spawn?: typeof Bun.spawn
+  agyPath?: string
+  timeoutMs?: number
+}
+
 // One headless model call, tools disabled. Defaults to Gemini (`agy`); only an
 // explicit legacy Claude model override invokes `claude -p`. Returns the model's
 // text or null on any failure. Caller decides how to parse it.
-async function runModelOnce(model: string, prompt: string): Promise<string | null> {
+export async function runModelOnce(model: string, prompt: string, deps: RunModelOnceDeps = {}): Promise<string | null> {
+  const spawnFn = deps.spawn ?? Bun.spawn
+  const timeoutMs = deps.timeoutMs ?? CALL_TIMEOUT_MS
   if (!isLegacyClaudeCliModel(model)) {
     let tempDir: string | null = null
-    const settings = JSON.stringify({ disableSlashCommands: true, permissions: { deny: ["mcp(*)"] } })
-    const args = buildHeadlessGeminiArgs({
-      prompt: `[System: ${NO_TOOLS_SYSTEM}]\n\n${prompt}`,
-      sessionId: "",
-      resume: false,
-      mode: "plan",
-      model,
-      settings,
-      onTempDir: (d) => { tempDir = d },
-    })
-    const proc = Bun.spawn([agyBin(), ...args], { stdout: "pipe", stderr: "pipe", cwd: BRAIN_CWD, env: { ...process.env, DISPATCH_HEADLESS: "1" } })
-    const timer = setTimeout(() => { try { proc.kill() } catch { /* gone */ } }, CALL_TIMEOUT_MS)
+    let emptyCwd: string | null = null
+    let timer: ReturnType<typeof setTimeout> | null = null
     try {
-      const out = await new Response(proc.stdout).text()
+      emptyCwd = mkdtempSync(join(tmpdir(), "cc-agy-brain-call-"))
+      chmodSync(emptyCwd, 0o700)
+      const args = buildHeadlessGeminiArgs({
+        prompt: `[System: ${NO_TOOLS_SYSTEM}]\n\n${prompt}`,
+        sessionId: "",
+        resume: false,
+        mode: "plan",
+        model,
+        settings: agyBrainCallSettings(),
+        onTempDir: (d) => { tempDir = d },
+      })
+      const proc = spawnFn([deps.agyPath ?? agyBin(), "--disable-slash-commands", ...args], {
+        stdout: "pipe",
+        stderr: "pipe",
+        cwd: emptyCwd,
+        env: { ...process.env, DISPATCH_HEADLESS: "1" },
+      })
+      timer = setTimeout(() => { try { proc.kill() } catch { /* gone */ } }, timeoutMs)
+      const [out] = await Promise.all([
+        new Response(proc.stdout as ReadableStream).text(),
+        new Response(proc.stderr as ReadableStream).text(),
+      ])
       if ((await proc.exited) !== 0) return null
       return parseAgyStreamResult(out)
     } catch {
       return null
     } finally {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       if (tempDir) try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
+      if (emptyCwd) try { rmSync(emptyCwd, { recursive: true, force: true }) } catch { /* best-effort */ }
     }
   }
-  const bin = resolveClaudeBin()
-  const proc = Bun.spawn(brainArgs(bin, model), { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe", cwd: BRAIN_CWD, env: { ...process.env, DISPATCH_HEADLESS: "1" } })
-  const timer = setTimeout(() => { try { proc.kill() } catch { /* gone */ } }, CALL_TIMEOUT_MS)
-  let out: string
+  let timer: ReturnType<typeof setTimeout> | null = null
   try {
-    out = await new Response(proc.stdout).text()
+    const bin = resolveClaudeBin()
+    const proc = spawnFn(brainArgs(bin, model), { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe", cwd: BRAIN_CWD, env: { ...process.env, DISPATCH_HEADLESS: "1" } })
+    timer = setTimeout(() => { try { proc.kill() } catch { /* gone */ } }, timeoutMs)
+    const [out] = await Promise.all([
+      new Response(proc.stdout as ReadableStream).text(),
+      new Response(proc.stderr as ReadableStream).text(),
+    ])
     if ((await proc.exited) !== 0) return null
+    // Field order and leading warnings vary across CLI versions — see cli-json.ts.
+    return parseCliResult(out)
   } catch {
     return null
   } finally {
-    clearTimeout(timer)
+    if (timer) clearTimeout(timer)
   }
-  // Field order and leading warnings vary across CLI versions — see cli-json.ts.
-  return parseCliResult(out)
 }
 
 // Retry the headless call before giving up. A null return means the model was

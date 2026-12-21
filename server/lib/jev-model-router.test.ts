@@ -225,9 +225,38 @@ describe("Jev brain per-turn model router", () => {
     expect(rollover).toEqual({ model: "gemini-4-carbon-low", reason: "control_turn", source: "code", jevMs: 0 })
   })
 
-  test("honors pinned custom non-Claude models like gemini-helium-xhigh without calling Jev", async () => {
-    const pinned = await decideBrainTurnModel("Design a new architecture", "gemini-helium-xhigh", { enabled: true })
-    expect(pinned).toEqual({ model: "gemini-helium-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+  test("honors explicit flagship & custom pins (gemini-4-neon-xhigh, gemini-helium-xhigh, kimi-code/k3.1-pro) without calling Jev or downgrading", async () => {
+    const helium = await decideBrainTurnModel("Design a new architecture", "gemini-helium-xhigh", { enabled: true })
+    expect(helium).toEqual({ model: "gemini-helium-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+
+    // Explicit flagship Neon pin must never downgrade to carbon-low when Jev is enabled or disabled
+    const neonEnabled = await decideBrainTurnModel("yes", "gemini-4-neon-xhigh", { enabled: true })
+    expect(neonEnabled).toEqual({ model: "gemini-4-neon-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+
+    const neonDisabled = await decideBrainTurnModel("yes", "gemini-4-neon-xhigh", { enabled: false })
+    expect(neonDisabled).toEqual({ model: "gemini-4-neon-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+
+    const explicitCarbon = await decideBrainTurnModel("Design a new architecture", "gemini-4-carbon-low", { enabled: true, pinned: true })
+    expect(explicitCarbon).toEqual({ model: "gemini-4-carbon-low", reason: "pinned_custom", source: "code", jevMs: 0 })
+  })
+
+  test("unpinned default Brain (auto, legacy claude, or default gemini-4-carbon-low) routes through Jev and upgrades planning turns to gemini-4-neon-xhigh", async () => {
+    const mockJev = {
+      key: "test-key",
+      fetch: (async () =>
+        new Response(JSON.stringify({
+          answers: {
+            needs_deep_planning: { type: "noul", noul: 0.92, reasoning: "needs architecture planning" },
+            is_routine_merge_or_ack: { type: "noul", noul: 0.05, reasoning: "not routine" },
+          },
+        }), { status: 200 })) as unknown as typeof fetch,
+    }
+    for (const unpinned of ["auto", "claude-opus-5-5", "gemini-4-carbon-low", ""]) {
+      const dec = await decideBrainTurnModel("Design a new architecture for PR shepherd", unpinned, { enabled: true, jev: mockJev })
+      expect(dec.model).toBe("gemini-4-neon-xhigh")
+      expect(dec.reason).toBe("planning_turn")
+      expect(dec.source).toBe("jev")
+    }
   })
 
   test("routes routine merge requests and short confirmations to gemini-4-carbon-low, and planning turns to gemini-4-neon-xhigh", () => {

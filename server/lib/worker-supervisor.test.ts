@@ -2081,8 +2081,20 @@ sleep 30 & wait $!
           sh: async () => ({ ok: true, out: "origin/main\n", err: "", code: 0 }),
           spawnWorker: (o) => { h.spawned.push(o); return { pid: 0, kill() {} } },
         })
-        expect(reloaded.getTask(legacyId)?.family).toBe("gemini")
+        const migrated = reloaded.getTask(legacyId)!
+        expect(migrated.family).toBe("gemini")
+        expect(migrated.sessionId).not.toBe("legacy-default-sid")
         expect(reloaded.getTask(legacyClaudeId)?.family).toBe("claude")
+
+        // Follow-up turn on the migrated untyped legacy row must NOT pass the old Claude UUID to agy --conversation
+        const beforeSpawnCount = h.spawned.length
+        const followUp = await reloaded.dispatchTask({ taskId: legacyId, repo: "claude-companion", prompt: "Continue on Gemini" })
+        expect(followUp.ok).toBe(true)
+        const followSpawn = h.spawned[beforeSpawnCount]!
+        expect(followSpawn.cmd).toMatch(/(^|\/)agy$/)
+        expect(followSpawn.args).not.toContain("--conversation")
+        expect(followSpawn.args).not.toContain("legacy-default-sid")
+        followSpawn.onExit(0, null)
       } finally { rmSync(h.home, { recursive: true, force: true }) }
     })
 
