@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21",
+  "generatedAt": "2026-12-22",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -4212,7 +4212,7 @@
         },
         {
           "path": "lib/model-prices.ts",
-          "lines": 112,
+          "lines": 121,
           "kind": "lib",
           "exports": [
             "PRICING_AS_OF",
@@ -6463,7 +6463,7 @@
         },
         {
           "path": "lib/subscriptions.ts",
-          "lines": 220,
+          "lines": 521,
           "kind": "lib",
           "exports": [
             "Subscription",
@@ -6472,21 +6472,25 @@
             "chatgptSubscription",
             "parseAntigravityUsage",
             "refreshAntigravityUsage",
+            "parseKimiUsage",
+            "resolveKimiBaseUrl",
+            "resolveKimiAuthUrl",
+            "refreshKimiUsage",
             "subscriptions",
             "resetSubscriptionsCache"
           ],
           "state": [
             "let agyCache",
             "let agyRefresh",
+            "let kimiCache",
+            "let kimiRefresh",
             "let cache"
           ],
           "emits": [],
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
-          "imports": [
-            "lib/gauge.ts"
-          ],
+          "imports": [],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -17944,12 +17948,6 @@
             "wiring/auto-compact.ts"
           ]
         },
-        "GaugeAccount": {
-          "module": "lib/gauge.ts",
-          "callers": [
-            "lib/subscriptions.ts"
-          ]
-        },
         "mayClearLine": {
           "module": "lib/command-menu.ts",
           "callers": [
@@ -20443,7 +20441,6 @@
           "callers": [
             "routes/gauge.ts#POST /hooks/gauge",
             "routes/gauge.ts#GET /api/gauge",
-            "routes/gauge.ts#GET /api/subscriptions",
             "routes/hooks.ts#POST /hooks/session-end",
             "wiring/brain.ts"
           ]
@@ -20461,6 +20458,12 @@
           ]
         },
         "refreshAntigravityUsage": {
+          "module": "lib/subscriptions.ts",
+          "callers": [
+            "routes/gauge.ts#GET /api/subscriptions"
+          ]
+        },
+        "refreshKimiUsage": {
           "module": "lib/subscriptions.ts",
           "callers": [
             "routes/gauge.ts#GET /api/subscriptions"

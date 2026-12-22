@@ -131,6 +131,7 @@ Query: `?range=today|7d|30d` (default `today`; anything else → 400
   "since": "2026-09-29",
   "pricing_as_of": "2026-10-06",
   "totals": { "input": 1215, "output": 90, "cache_read": 3300, "cache_creation": 10, "total": 4615, "usd": 0.0071, "unpriced_tokens": 0 },
+  "by_provider": [ { "provider": "gemini", "input": 910, "output": 0, "cache_read": 2000, "cache_creation": 0, "total": 2910, "usd": 0.0028, "unpriced_tokens": 0 }, { "provider": "kimi", "input": 305, "output": 90, "cache_read": 1300, "cache_creation": 10, "total": 1705, "usd": 0.0006, "unpriced_tokens": 0 } ],
   "by_host": [ { "host": "zettlab", "input": 910, "output": 0, "cache_read": 2000, "cache_creation": 0, "total": 2910, "usd": 0.0040, "unpriced_tokens": 0 } ],
   "by_day": [ { "day": "2026-10-05", "input": 1215, "output": 90, "cache_read": 3300, "cache_creation": 10, "total": 4615, "usd": 0.0071, "unpriced_tokens": 0 } ],
   "top_sessions": [ { "session_id": "0275ce20-…", "name": "tls-dashboard", "tmux": "main:2", "host": "mac", "total": 1705, "usd": 0.0031, "unpriced_tokens": 0 } ],
@@ -145,6 +146,7 @@ Query: `?range=today|7d|30d` (default `today`; anything else → 400
   Rows are filtered on `day >= since`.
 - `total` = `input + output + cache_read + cache_creation`, everywhere. All
   counts are numbers (`0` when absent).
+- `by_provider`: active providers (`gemini`, `kimi`, `codex`) ordered by total descending, then provider; retired `claude*` models are excluded from `by_provider`.
 - `by_host`: total descending, then host. `by_day`: ascending by day; days with
   no rows are absent (the client fills gaps).
 - `top_sessions` (≤ 10): total descending, then `session_id`, summed over all

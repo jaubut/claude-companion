@@ -1,23 +1,21 @@
 // AI subscriptions' plan usage for the phone widget: ChatGPT (Codex), Gemini, Kimi.
-// Contract: docs/subscriptions-api.md. Every source is local and free — nothing
-// here calls a model or an account API:
+// Contract: docs/subscriptions-api.md. Nothing here spends model tokens:
 //   - chatgpt: the newest `rate_limits` a Codex rollout logged (~/.codex/sessions,
 //              located through ~/.codex/state_5.sqlite).
-//   - gemini:  `agy usage` refreshes Antigravity's account quotas without a model call.
-//   - kimi:    no non-interactive local source yet → explicitly "unknown".
-// Claude was retired from active subscriptions. File reads are cached CACHE_MS.
+//   - gemini:  `agy usage` refreshes Antigravity's Gemini model quotas.
+//   - kimi:    Kimi Code CLI's local OAuth credentials + GET <base_url>/usages.
+// Claude was retired from active subscriptions. Reads and quota checks are cached CACHE_MS.
 
-import { existsSync, openSync, readSync, fstatSync, closeSync } from "node:fs"
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
-import type { GaugeAccount } from "./gauge"
 
 type Provider = "chatgpt" | "gemini" | "kimi"
 type WindowLabel = "5h" | "weekly" | "daily" | "monthly"
 type SubStatus = "ok" | "near" | "limited" | "unknown"
 
-interface SubWindow { label: WindowLabel; usedPct: number; resetsAt: string | null; modelGroup?: "Gemini models" | "Claude and GPT models" }
+interface SubWindow { label: WindowLabel; usedPct: number; resetsAt: string | null; modelGroup?: "Gemini models" }
 export interface Subscription {
   provider: Provider
   plan: string | null
@@ -30,6 +28,10 @@ const CACHE_MS = 5 * 60_000
 const NEAR_PCT = 80
 const TAIL_BYTES = 512 * 1024
 const ROLLOUTS_MAX = 8
+const KIMI_DEFAULT_BASE_URL = "https://api.kimi.ai/coding/v1"
+const KIMI_CN_BASE_URL = "https://api.kimi.com/coding/v1"
+const KIMI_OAUTH_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098"
+const KIMI_TOKEN_SKEW_MS = 30_000
 
 // null for NaN or a ms value outside Date's range (toISOString would throw).
 function iso(ms: number): string | null {
@@ -37,11 +39,24 @@ function iso(ms: number): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
+function parseResetTimestamp(raw: unknown): string | null {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return iso(raw < 1e12 ? raw * 1000 : raw)
+  }
+  if (typeof raw !== "string") return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const utcSpace = /^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})(?::(\d{2}))?\s+UTC$/i.exec(trimmed)
+  const normalized = utcSpace ? `${utcSpace[1]}T${utcSpace[2]}:${utcSpace[3] ?? "00"}Z` : trimmed
+  const ms = Date.parse(normalized)
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null
+}
+
 // A window whose reset already passed has rolled over: nothing used in it yet
 // as far as this host knows.
 function rolled(w: SubWindow, now: number): SubWindow {
   const t = w.resetsAt ? Date.parse(w.resetsAt) : NaN
-  return Number.isFinite(t) && t <= now ? { label: w.label, usedPct: 0, resetsAt: null } : w
+  return Number.isFinite(t) && t <= now ? { ...w, usedPct: 0, resetsAt: null } : w
 }
 
 function statusOf(windows: SubWindow[], limited = false): SubStatus {
@@ -51,12 +66,30 @@ function statusOf(windows: SubWindow[], limited = false): SubStatus {
   return max >= 100 ? "limited" : max >= NEAR_PCT ? "near" : "ok"
 }
 
+function rollSubscription(sub: Subscription, now: number): Subscription {
+  const windows = sub.windows.map((w) => rolled(w, now))
+  return { ...sub, windows, status: statusOf(windows) }
+}
+
 function labelForMinutes(min: number): WindowLabel | null {
   if (min === 300) return "5h"
   if (min === 1440) return "daily"
   if (min === 10080) return "weekly"
   if (min >= 40320 && min <= 44640) return "monthly"
   return null
+}
+
+function finiteNumber(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null
+  if (typeof v === "string" && v.trim()) {
+    const n = Number(v.trim())
+    return Number.isFinite(n) ? n : null
+  }
+  return null
+}
+
+function roundPct(pct: number): number {
+  return Math.max(0, Math.round(pct * 10) / 10)
 }
 
 // ---- ChatGPT / Codex ----
@@ -157,19 +190,17 @@ function readCodex(home: string): CodexRead | null {
   return null
 }
 
-// ---- Antigravity (`agy usage`) ----
+// ---- Antigravity (`agy usage` — Gemini models only) ----
 
 export function parseAntigravityUsage(text: string, now = Date.now()): Subscription | null {
   const windows: SubWindow[] = []
-  const re = /^(Gemini Models|Claude and GPT models)\s+(Weekly|Five Hour) Limit Remaining\s+(\d+(?:\.\d+)?)%\s+(\S+)\s*$/gm
+  const re = /^Gemini Models[ \t]+(Weekly|Five Hour) Limit Remaining[ \t]+(\d+(?:\.\d+)?)%(?:[ \t]+([^\r\n]*))?$/gm
   for (const m of text.matchAll(re)) {
-    const modelGroup = m[1] === "Gemini Models" ? "Gemini models" as const : "Claude and GPT models" as const
-    const label: WindowLabel = m[2] === "Weekly" ? "weekly" : "5h"
-    const remaining = Number(m[3])
+    const label: WindowLabel = m[1] === "Weekly" ? "weekly" : "5h"
+    const remaining = Number(m[2])
     if (!Number.isFinite(remaining)) continue
-    const rawReset = Date.parse(m[4] ?? "")
-    const resetsAt = Number.isFinite(rawReset) && rawReset > 0 ? new Date(rawReset).toISOString() : null
-    windows.push(rolled({ label, usedPct: Math.min(100, Math.max(0, 100 - remaining)), resetsAt, modelGroup }, now))
+    const resetsAt = parseResetTimestamp(m[3])
+    windows.push(rolled({ label, usedPct: Math.min(100, roundPct(100 - remaining)), resetsAt, modelGroup: "Gemini models" }, now))
   }
   return windows.length ? { provider: "gemini", plan: null, windows, status: statusOf(windows), updatedAt: iso(now) } : null
 }
@@ -201,19 +232,289 @@ export async function refreshAntigravityUsage(
   return agyRefresh
 }
 
+// ---- Kimi Code (`GET <base_url>/usages`) ----
+
+function formatKimiPlan(level: unknown): string | null {
+  if (typeof level !== "string") return null
+  const cleaned = level.trim().replace(/^(?:LEVEL|MEMBERSHIP)_/i, "")
+  if (!cleaned) return null
+  return cleaned
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => word[0]!.toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ")
+}
+
+function minutesFromKimiWindow(win: unknown): number | null {
+  if (!win || typeof win !== "object" || Array.isArray(win)) return null
+  const w = win as Record<string, unknown>
+  const duration = finiteNumber(w.duration)
+  if (duration === null || duration <= 0) return null
+  const unit = typeof w.timeUnit === "string" ? w.timeUnit.trim().toUpperCase() : "TIME_UNIT_MINUTE"
+  if (unit === "TIME_UNIT_SECOND" || unit === "SECOND" || unit === "SECONDS") return duration / 60
+  if (unit === "TIME_UNIT_MINUTE" || unit === "MINUTE" || unit === "MINUTES") return duration
+  if (unit === "TIME_UNIT_HOUR" || unit === "HOUR" || unit === "HOURS") return duration * 60
+  if (unit === "TIME_UNIT_DAY" || unit === "DAY" || unit === "DAYS") return duration * 1440
+  return null
+}
+
+function parseKimiWindowDetail(raw: unknown, label: WindowLabel, now: number): SubWindow | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const d = raw as Record<string, unknown>
+  const limit = finiteNumber(d.limit)
+  const used = finiteNumber(d.used)
+  const remaining = finiteNumber(d.remaining)
+  let usedPct: number | null = null
+  if (limit !== null && limit > 0) {
+    if (used !== null) usedPct = roundPct((used / limit) * 100)
+    else if (remaining !== null) usedPct = roundPct(((limit - remaining) / limit) * 100)
+  } else if (used !== null && used >= 0 && used <= 100) {
+    usedPct = roundPct(used)
+  } else if (remaining !== null && remaining >= 0 && remaining <= 100) {
+    usedPct = roundPct(100 - remaining)
+  }
+  if (usedPct === null) return null
+  const resetsAt = parseResetTimestamp(d.resetTime ?? d.resetsAt ?? d.reset_at)
+  return rolled({ label, usedPct, resetsAt }, now)
+}
+
+function parseKimiRatioEntry(raw: unknown, label: WindowLabel, now: number): SubWindow | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const d = raw as Record<string, unknown>
+  const ratio = finiteNumber(d.used_ratio ?? d.usedRatio)
+  if (ratio === null || ratio < 0) return null
+  const usedPct = roundPct(ratio * 100)
+  const resetsAt = parseResetTimestamp(d.reset_time ?? d.resetTime ?? d.resetsAt ?? d.reset_at)
+  return rolled({ label, usedPct, resetsAt }, now)
+}
+
+const WINDOW_ORDER: Record<WindowLabel, number> = { monthly: 0, weekly: 1, daily: 2, "5h": 3 }
+
+export function parseKimiUsage(raw: unknown, now = Date.now()): Subscription | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  const user = obj.user && typeof obj.user === "object" && !Array.isArray(obj.user) ? obj.user as Record<string, unknown> : null
+  const membership = user?.membership && typeof user.membership === "object" && !Array.isArray(user.membership)
+    ? user.membership as Record<string, unknown>
+    : obj.membership && typeof obj.membership === "object" && !Array.isArray(obj.membership)
+      ? obj.membership as Record<string, unknown>
+      : null
+  const plan = formatKimiPlan(membership?.level ?? obj.plan)
+
+  const windows: SubWindow[] = []
+  const seen = new Set<WindowLabel>()
+  const addWindow = (w: SubWindow | null) => {
+    if (!w || seen.has(w.label)) return
+    seen.add(w.label)
+    windows.push(w)
+  }
+
+  // Current Kimi Code API shape: `usages: { limit_month_total, limit_month_code, limit_5h, ... }` with `used_ratio`.
+  const usages = obj.usages && typeof obj.usages === "object" && !Array.isArray(obj.usages)
+    ? obj.usages as Record<string, unknown>
+    : null
+  if (usages) {
+    addWindow(parseKimiRatioEntry(usages.limit_month_total ?? usages.limit_month ?? usages.limit_month_code, "monthly", now))
+    addWindow(parseKimiRatioEntry(usages.limit_week_total ?? usages.limit_weekly ?? usages.limit_7d, "weekly", now))
+    addWindow(parseKimiRatioEntry(usages.limit_day_total ?? usages.limit_daily ?? usages.limit_24h, "daily", now))
+    addWindow(parseKimiRatioEntry(usages.limit_5h ?? usages.limit_5hour, "5h", now))
+  }
+
+  // Legacy / alternate Kimi Code API shape: top-level `usage` (weekly) + `limits[]` sliding windows.
+  addWindow(parseKimiWindowDetail(obj.usage, "weekly", now))
+  if (Array.isArray(obj.limits)) {
+    for (const entry of obj.limits) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
+      const e = entry as Record<string, unknown>
+      const mins = minutesFromKimiWindow(e.window ?? e)
+      const label = mins !== null ? labelForMinutes(mins) : null
+      if (!label) continue
+      addWindow(parseKimiWindowDetail(e.detail ?? e, label, now))
+    }
+  }
+
+  windows.sort((a, b) => WINDOW_ORDER[a.label] - WINDOW_ORDER[b.label])
+
+  if (windows.length === 0 && !plan) return null
+  return {
+    provider: "kimi",
+    plan,
+    windows,
+    status: statusOf(windows),
+    updatedAt: windows.length ? iso(now) : null,
+  }
+}
+
+export function resolveKimiBaseUrl(home = homedir()): string {
+  const configPath = join(home, ".kimi-code", "config.toml")
+  if (existsSync(configPath)) {
+    try {
+      const toml = readFileSync(configPath, "utf8")
+      let inKimiProvider = false
+      for (const rawLine of toml.split(/\r?\n/)) {
+        const line = rawLine.trim()
+        if (line.startsWith("[")) {
+          inKimiProvider = /^\[providers\."?managed:kimi-code"?\]$/i.test(line)
+          continue
+        }
+        if (!inKimiProvider) continue
+        const m = /^base_url\s*=\s*"([^"]+)"/.exec(line)
+        if (m?.[1] && /^https:\/\//i.test(m[1])) return m[1].replace(/\/+$/, "")
+      }
+    } catch { /* fallback to region */ }
+  }
+  const regionPath = join(home, ".kimi-code", "region")
+  if (existsSync(regionPath)) {
+    try {
+      if (readFileSync(regionPath, "utf8").trim().toLowerCase() === "cn") return KIMI_CN_BASE_URL
+    } catch { /* default global */ }
+  }
+  return KIMI_DEFAULT_BASE_URL
+}
+
+export function resolveKimiAuthUrl(baseUrl: string): string {
+  try {
+    const u = new URL(baseUrl)
+    if (u.hostname.startsWith("api.")) return `https://auth.${u.hostname.slice(4)}/api/oauth/token`
+  } catch { /* fallback below */ }
+  return "https://auth.kimi.ai/api/oauth/token"
+}
+
+interface KimiCredential {
+  path: string
+  data: Record<string, unknown>
+  accessToken: string | null
+  refreshToken: string | null
+  expiresAtMs: number | null
+}
+
+function readKimiCredential(home: string): KimiCredential | null {
+  const dir = join(home, ".kimi-code", "credentials")
+  if (!existsSync(dir)) return null
+  let files: Array<{ path: string; mtimeMs: number }>
+  try {
+    files = readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => {
+        const path = join(dir, f)
+        try { return { path, mtimeMs: statSync(path).mtimeMs } } catch { return null }
+      })
+      .filter((x): x is { path: string; mtimeMs: number } => x !== null)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+  } catch {
+    return null
+  }
+  for (const file of files) {
+    try {
+      const parsed = JSON.parse(readFileSync(file.path, "utf8")) as unknown
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue
+      const data = parsed as Record<string, unknown>
+      const accessToken = typeof data.access_token === "string" && data.access_token.trim() ? data.access_token.trim() : null
+      const refreshToken = typeof data.refresh_token === "string" && data.refresh_token.trim() ? data.refresh_token.trim() : null
+      if (!accessToken && !refreshToken) continue
+      const rawExp = finiteNumber(data.expires_at)
+      const expiresAtMs = rawExp !== null ? (rawExp < 1e12 ? rawExp * 1000 : rawExp) : null
+      return { path: file.path, data, accessToken, refreshToken, expiresAtMs }
+    } catch { /* malformed credential file */ }
+  }
+  return null
+}
+
+function persistKimiCredential(cred: KimiCredential, next: Record<string, unknown>): void {
+  const tmp = `${cred.path}.tmp.${crypto.randomUUID()}`
+  try {
+    writeFileSync(tmp, JSON.stringify(next), { mode: 0o600 })
+    renameSync(tmp, cred.path)
+  } catch {
+    try { unlinkSync(tmp) } catch { /* already gone */ }
+  }
+}
+
+async function refreshKimiOAuthToken(cred: KimiCredential, baseUrl: string, now: number): Promise<string | null> {
+  if (!cred.refreshToken) return null
+  const body = new URLSearchParams({
+    client_id: KIMI_OAUTH_CLIENT_ID,
+    grant_type: "refresh_token",
+    refresh_token: cred.refreshToken,
+  })
+  const res = await fetch(resolveKimiAuthUrl(baseUrl), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body,
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) return null
+  const raw = await res.json().catch(() => null)
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const payload = raw as Record<string, unknown>
+  const accessToken = typeof payload.access_token === "string" && payload.access_token.trim() ? payload.access_token.trim() : null
+  if (!accessToken) return null
+  const expiresIn = finiteNumber(payload.expires_in)
+  const next: Record<string, unknown> = { ...cred.data, access_token: accessToken }
+  if (typeof payload.refresh_token === "string" && payload.refresh_token.trim()) next.refresh_token = payload.refresh_token.trim()
+  if (typeof payload.token_type === "string" && payload.token_type.trim()) next.token_type = payload.token_type.trim()
+  if (typeof payload.scope === "string" && payload.scope.trim()) next.scope = payload.scope.trim()
+  if (expiresIn !== null && expiresIn > 0) {
+    next.expires_in = Math.round(expiresIn)
+    next.expires_at = Math.floor(now / 1000) + Math.round(expiresIn)
+  }
+  persistKimiCredential(cred, next)
+  return accessToken
+}
+
+async function fetchKimiUsageJson(baseUrl: string, token: string): Promise<{ status: number; json: unknown }> {
+  const res = await fetch(`${baseUrl}/usages`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) return { status: res.status, json: null }
+  return { status: res.status, json: await res.json().catch(() => null) }
+}
+
+let kimiCache: { at: number; subscription: Subscription } | null = null
+let kimiRefresh: Promise<void> | null = null
+
+export async function refreshKimiUsage(
+  now = Date.now(), home = homedir(), run?: () => Promise<unknown>,
+): Promise<void> {
+  if (!run && process.env.NODE_ENV === "test") return
+  if (kimiCache && now - kimiCache.at < CACHE_MS) return
+  if (kimiRefresh) return kimiRefresh
+  const execute = run ?? (async () => {
+    const cred = readKimiCredential(home)
+    if (!cred) return null
+    const baseUrl = resolveKimiBaseUrl(home)
+    const tokenFresh = Boolean(cred.accessToken && (cred.expiresAtMs === null || cred.expiresAtMs > now + KIMI_TOKEN_SKEW_MS))
+    if (tokenFresh && cred.accessToken) {
+      const first = await fetchKimiUsageJson(baseUrl, cred.accessToken)
+      if (first.status >= 200 && first.status < 300) return first.json
+      if (first.status !== 401) return null
+    }
+    const refreshed = await refreshKimiOAuthToken(cred, baseUrl, now)
+    if (!refreshed) return null
+    const second = await fetchKimiUsageJson(baseUrl, refreshed)
+    return second.status >= 200 && second.status < 300 ? second.json : null
+  })
+  kimiRefresh = execute().then((raw) => {
+    const subscription = parseKimiUsage(raw, now)
+    if (subscription) kimiCache = { at: now, subscription }
+  }).catch(() => undefined).finally(() => { kimiRefresh = null })
+  return kimiRefresh
+}
+
 // ---- assembly + cache ----
 
 let cache: { at: number; chatgpt: CodexRead | null } | null = null
 
-export function subscriptions(_account: GaugeAccount | null = null, now = Date.now(), home = homedir()): Subscription[] {
+export function subscriptions(_account: unknown = null, now = Date.now(), home = homedir()): Subscription[] {
   if (!cache || now - cache.at >= CACHE_MS) {
     cache = { at: now, chatgpt: readCodex(home) }
   }
   return [
     chatgptSubscription(cache.chatgpt, now),
-    agyCache?.subscription ?? { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
-    { provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null },
+    agyCache ? rollSubscription(agyCache.subscription, now) : { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
+    kimiCache ? rollSubscription(kimiCache.subscription, now) : { provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null },
   ]
 }
 
-export function resetSubscriptionsCache(): void { cache = null; agyCache = null }
+export function resetSubscriptionsCache(): void { cache = null; agyCache = null; kimiCache = null }

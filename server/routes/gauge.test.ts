@@ -170,14 +170,38 @@ describe("GET /api/gauge", () => {
 
 describe("GET /api/subscriptions", () => {
   test("bearer required; chatgpt, gemini, kimi in order (no retired claude card)", async () => {
-    const url = `http://127.0.0.1:${server.port}/api/subscriptions`
-    expect((await fetch(url)).status).toBe(401)
-    const res = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })
-    expect(res.status).toBe(200)
-    const body = await res.json() as { ok: boolean; subscriptions: Array<{ provider: string; windows: Array<{ label: string }> }> }
-    expect(body.ok).toBe(true)
-    expect(body.subscriptions.map((s) => s.provider)).toEqual(["chatgpt", "gemini", "kimi"])
-    expect(body.subscriptions.some((s) => s.provider === "claude")).toBe(false)
+    const { refreshAntigravityUsage, refreshKimiUsage, resetSubscriptionsCache } = await import("../lib/subscriptions")
+    resetSubscriptionsCache()
+    const now = Date.now()
+    const futureIso = new Date(now + 3_600_000).toISOString()
+    await refreshAntigravityUsage(now, "/unused", async () => [
+      `Gemini Models\tWeekly Limit Remaining\t88%\t${futureIso}`,
+      `Claude and GPT models\tWeekly Limit Remaining\t100%\t`,
+    ].join("\n"))
+    await refreshKimiUsage(now, "/unused", async () => ({
+      usages: {
+        limit_month_total: { used_ratio: 0.42, reset_time: futureIso },
+        limit_5h: { used_ratio: 0.1, reset_time: futureIso },
+      },
+    }))
+    try {
+      const url = `http://127.0.0.1:${server.port}/api/subscriptions`
+      expect((await fetch(url)).status).toBe(401)
+      const res = await fetch(url, { headers: { authorization: `Bearer ${TOKEN}` } })
+      expect(res.status).toBe(200)
+      const body = await res.json() as { ok: boolean; subscriptions: Array<{ provider: string; status: string; windows: Array<{ label: string; usedPct: number; resetsAt: string | null; modelGroup?: string }> }> }
+      expect(body.ok).toBe(true)
+      expect(body.subscriptions.map((s) => s.provider)).toEqual(["chatgpt", "gemini", "kimi"])
+      expect(body.subscriptions.some((s) => s.provider === "claude")).toBe(false)
+      const gemini = body.subscriptions.find((s) => s.provider === "gemini")!
+      expect(gemini.status).toBe("ok")
+      expect(gemini.windows).toEqual([{ label: "weekly", usedPct: 12, resetsAt: futureIso, modelGroup: "Gemini models" }])
+      const kimi = body.subscriptions.find((s) => s.provider === "kimi")!
+      expect(kimi.status).toBe("ok")
+      expect(kimi.windows.map((w) => [w.label, w.usedPct])).toEqual([["monthly", 42], ["5h", 10]])
+    } finally {
+      resetSubscriptionsCache()
+    }
   })
 })
 
