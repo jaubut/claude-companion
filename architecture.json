@@ -4222,7 +4222,7 @@
         },
         {
           "path": "lib/model-prices.ts",
-          "lines": 112,
+          "lines": 121,
           "kind": "lib",
           "exports": [
             "PRICING_AS_OF",
@@ -6501,30 +6501,36 @@
         },
         {
           "path": "lib/subscriptions.ts",
-          "lines": 220,
+          "lines": 562,
           "kind": "lib",
           "exports": [
             "Subscription",
+            "KimiEndpoints",
             "CodexRead",
             "parseCodexRollout",
             "chatgptSubscription",
             "parseAntigravityUsage",
             "refreshAntigravityUsage",
+            "parseKimiUsage",
+            "resolveKimiEndpoints",
+            "resolveKimiBaseUrl",
+            "resolveKimiAuthUrl",
+            "refreshKimiUsage",
             "subscriptions",
             "resetSubscriptionsCache"
           ],
           "state": [
             "let agyCache",
             "let agyRefresh",
+            "let kimiCache",
+            "let kimiRefresh",
             "let cache"
           ],
           "emits": [],
           "consumes": [],
           "endpoints": [],
           "apiCalls": [],
-          "imports": [
-            "lib/gauge.ts"
-          ],
+          "imports": [],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -18028,12 +18034,6 @@
             "wiring/auto-compact.ts"
           ]
         },
-        "GaugeAccount": {
-          "module": "lib/gauge.ts",
-          "callers": [
-            "lib/subscriptions.ts"
-          ]
-        },
         "mayClearLine": {
           "module": "lib/command-menu.ts",
           "callers": [
@@ -20527,7 +20527,6 @@
           "callers": [
             "routes/gauge.ts#POST /hooks/gauge",
             "routes/gauge.ts#GET /api/gauge",
-            "routes/gauge.ts#GET /api/subscriptions",
             "routes/hooks.ts#POST /hooks/session-end",
             "wiring/brain.ts"
           ]
@@ -20545,6 +20544,12 @@
           ]
         },
         "refreshAntigravityUsage": {
+          "module": "lib/subscriptions.ts",
+          "callers": [
+            "routes/gauge.ts#GET /api/subscriptions"
+          ]
+        },
+        "refreshKimiUsage": {
           "module": "lib/subscriptions.ts",
           "callers": [
             "routes/gauge.ts#GET /api/subscriptions"

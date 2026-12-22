@@ -59,7 +59,7 @@ export interface TokenSource {
   unpriced_tokens: number
 }
 
-export type TokenProvider = "claude" | "gemini" | "codex"
+export type TokenProvider = "gemini" | "kimi" | "codex"
 
 export interface TokensResponse {
   ok: true
@@ -106,10 +106,10 @@ const TOTAL = "COALESCE(SUM(input),0) + COALESCE(SUM(output),0) + COALESCE(SUM(c
 const TABLE_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('token_usage', 'token_sessions')"
 const TOTALS_SQL = `SELECT ${SUMS} FROM token_usage WHERE day >= ?`
 const PROVIDER_SQL =
-  "CASE WHEN LOWER(model) LIKE 'claude%' THEN 'claude' " +
+  "CASE WHEN LOWER(model) LIKE 'kimi%' OR LOWER(model) LIKE 'k2%' OR LOWER(model) LIKE 'k3%' OR LOWER(model) LIKE 'moonshot%' THEN 'kimi' " +
   "WHEN LOWER(model) LIKE 'gemini%' OR LOWER(model) LIKE 'orchestrator%' THEN 'gemini' " +
   "ELSE 'codex' END"
-const BY_PROVIDER_SQL = `SELECT ${PROVIDER_SQL} AS provider, ${SUMS}, ${TOTAL} AS total FROM token_usage WHERE day >= ? GROUP BY provider ORDER BY total DESC, provider`
+const BY_PROVIDER_SQL = `SELECT ${PROVIDER_SQL} AS provider, ${SUMS}, ${TOTAL} AS total FROM token_usage WHERE day >= ? AND LOWER(model) NOT LIKE 'claude%' GROUP BY provider ORDER BY total DESC, provider`
 const BY_HOST_SQL = `SELECT host, ${SUMS}, ${TOTAL} AS total FROM token_usage WHERE day >= ? GROUP BY host ORDER BY total DESC, host`
 const BY_DAY_SQL = `SELECT day, ${SUMS} FROM token_usage WHERE day >= ? GROUP BY day ORDER BY day`
 const TOP_SESSIONS_SQL =
@@ -198,7 +198,7 @@ export async function buildTokens(query: QueryFn, range: TokenRange, opts: Build
     (opts.sessionNames ?? liveSessionNames)().catch(() => new Map<string, string>()),
   ])
   const toSource = (r: Row): TokenSource => ({ name: String(r.name ?? ""), total: num(r.total), ...costOf(r) })
-  const asProvider = (v: unknown): TokenProvider => (v === "claude" || v === "gemini" || v === "codex" ? v : "codex")
+  const asProvider = (v: unknown): TokenProvider => (v === "gemini" || v === "kimi" || v === "codex" ? v : "codex")
   return {
     ...base,
     totals: totalsOf(totals[0]),

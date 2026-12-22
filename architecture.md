@@ -29,6 +29,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/canvas-event-log.ts` | 578 | lib | 19 | state: let defaultStore |
 | `routes/hooks.ts` | 565 | route-host | 1 | emits: user_prompt · routes: 8 |
 | `wiring/brain-handoff.ts` | 564 | lib | 10 | state: let retryTimer, let retryDueAt, activeFlushes: Map |
+| `lib/subscriptions.ts` | 562 | lib | 14 | state: let agyCache, let agyRefresh, let kimiCache, let kimiRefresh, let cache |
 | `lib/keyboard-inject.ts` | 552 | lib | 4 | state: let injectQueue |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
 | `routes/brain.ts` | 544 | lib | 3 |  |
@@ -138,7 +139,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/learned-allow.ts` | 224 | lib | 9 | state: let db, MULTI_VERB_BINARIES: Set, NEVER_LEARN: Set |
 | `wiring/events.ts` | 224 | lib | 0 | state: modelProbed: Set · emits: approval, resolved, question, approval_history, event, feed_pruned, activity, sessions · listens: onApprovalRequest, onApprovalExpired, onApprovalResolved, onQuestionRequest, onQuestionExpired, onQuestionResolved, onApprovalHistory, onAutoHistoryFlush, onFeed, onFeedReset, onActivity, onSessions |
 | `wiring/brain-pr-close.ts` | 222 | lib | 6 |  |
-| `lib/subscriptions.ts` | 220 | lib | 8 | state: let agyCache, let agyRefresh, let cache |
 | `wiring/canvas.ts` | 220 | lib | 8 | state: let store, let deliver, let lastStatus · emits: canvas · listens: onSessions, onActivity |
 | `wiring/github-webhook.ts` | 220 | lib | 6 |  |
 | `lib/resolver-work.ts` | 219 | lib | 5 |  |
@@ -230,11 +230,11 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/trip-autofile.ts` | 125 | lib | 10 |  |
 | `routes/command.ts` | 124 | route-host | 1 | state: let cachedAgyCommands · routes: 2 |
 | `lib/sent-files.ts` | 123 | lib | 6 |  |
+| `lib/model-prices.ts` | 121 | lib | 8 |  |
 | `lib/notification-payloads.ts` | 120 | lib | 4 |  |
 | `lib/repo-view.ts` | 118 | lib | 12 | state: BLOCKED: Set |
 | `lib/worker-progress-trace.ts` | 116 | lib | 5 |  |
 | `lib/model-control.ts` | 115 | lib | 9 |  |
-| `lib/model-prices.ts` | 112 | lib | 8 |  |
 | `lib/skill-types.ts` | 112 | lib | 8 | state: CATEGORY_SET: Set |
 | `wiring/body-investigate.ts` | 110 | lib | 8 | state: let applier, let live |
 | `lib/auth.ts` | 109 | lib | 5 | state: let cached |
@@ -632,7 +632,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `describeClient()` | `state.ts` | `routes/api.ts#* /api/feed`, `wiring/board.ts`, `wiring/pane-mirror.ts`, `wiring/shell-sessions.ts`, `ws.ts` |
 | `BodySnapshot()` | `lib/body.ts` | `routes/body.ts`, `routes/orchestrator.ts`, `wiring/body.ts`, `wiring/orchestrator.ts`, `wiring/triage.ts` |
 | `bodySnapshot()` | `wiring/body.ts` | `routes/body.ts`, `routes/orchestrator.ts#GET /api/orchestrator/thread`, `wiring/body-investigate.ts`, `wiring/front-door.ts`, `wiring/triage.ts` |
-| `gauge()` | `wiring/gauge.ts` | `routes/gauge.ts#POST /hooks/gauge`, `routes/gauge.ts#GET /api/gauge`, `routes/gauge.ts#GET /api/subscriptions`, `routes/hooks.ts#POST /hooks/session-end`, `wiring/brain.ts` |
 | `isBrainHook()` | `lib/brain.ts` | `routes/hooks.ts#POST /hooks/pre-tool-use`, `routes/hooks.ts#POST /hooks/post-tool-use`, `routes/hooks.ts#POST /hooks/user-prompt-submit`, `routes/hooks.ts#POST /hooks/stop`, `routes/hooks.ts#POST /hooks/session-start` |
 | `checkBearerHeaderOnly()` | `lib/auth.ts` | `companion-server.ts#* /ws`, `lib/vault-guard.ts`, `routes/records.ts`, `routes/vault.ts` |
 | `getSurfaceDataModel()` | `lib/a2ui.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `wiring/brain-stuck-events.ts` |
@@ -689,6 +688,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `REASON_MAX()` | `wiring/brain-pr-close.ts` | `routes/brain.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-task-cancel.ts` |
 | `builderJobs()` | `wiring/builder-jobs.ts` | `routes/builder-jobs.ts#POST /hooks/builder-progress`, `routes/builder-jobs.ts#GET /api/builder-jobs`, `wiring/worker-mcp.ts`, `ws.ts` |
 | `commandCatalog()` | `lib/command-catalog.ts` | `routes/command.ts#POST /api/command/suggest`, `routes/command.ts#POST /api/command/list`, `wiring/brain-headless.ts`, `wiring/desk-deliver.ts` |
+| `gauge()` | `wiring/gauge.ts` | `routes/gauge.ts#POST /hooks/gauge`, `routes/gauge.ts#GET /api/gauge`, `routes/hooks.ts#POST /hooks/session-end`, `wiring/brain.ts` |
 | `workerSupervisor()` | `wiring/worker-mcp.ts` | `routes/model.ts`, `routes/model.ts#POST /api/model/set`, `wiring/desk-deliver.ts`, `wiring/github-webhook.ts` |
 | `isModelPicker()` | `lib/model-control.ts` | `routes/model.ts`, `routes/model.ts#POST /api/model/open`, `routes/model.ts#POST /api/model/set`, `routes/model.ts#POST /api/model/cancel` |
 | `writeCtx()` | `wiring/orchestrator.ts` | `routes/orchestrator.ts`, `wiring/brain-handoff.ts`, `wiring/proposals.ts`, `wiring/triage.ts` |

@@ -15,6 +15,9 @@ describe("model prices", () => {
     }
     expect(priceFor("gemini-pro-orchestrator-neon")).toBe(MODEL_PRICES["gemini-pro-orchestrator-neon"]!)
     expect(priceFor("gemini-pro-orchestrator")).toBe(MODEL_PRICES["gemini-pro-orchestrator"]!)
+    for (const kimi of ["kimi-code/k3.1-pro", "kimi-code/k3.1-pro-highspeed", "kimi-code/kimi-for-coding", "kimi-k2.5", "k3.1-pro"]) {
+      expect(priceFor(kimi)).toBe(MODEL_PRICES[kimi]!)
+    }
   })
 
   test("a shorter id never swallows a longer one; unknown ids are unpriced", () => {

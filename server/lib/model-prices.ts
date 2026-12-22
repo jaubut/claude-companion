@@ -55,6 +55,15 @@ export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   "gemini-3.8-flash": p(0.3, 0.3, 0.03, 2.5),
   "gemini-3.1-pro": p(2, 2, 0.2, 12),
   "gemini-2.5-flash": p(0.3, 0.3, 0.03, 2.5),
+  // Kimi / Moonshot list-price estimates ($/MTok)
+  "kimi-code/k3.1-pro-highspeed": p(0.6, 0.6, 0.1, 3),
+  "kimi-code/k3.1-pro": p(0.6, 0.6, 0.1, 3),
+  "kimi-code/k3-256k": p(0.6, 0.6, 0.1, 3),
+  "kimi-code/kimi-for-coding-highspeed": p(0.6, 0.6, 0.1, 3),
+  "kimi-code/kimi-for-coding": p(0.6, 0.6, 0.1, 3),
+  "kimi-k2.5": p(0.6, 0.6, 0.1, 3),
+  "kimi-for-coding": p(0.6, 0.6, 0.1, 3),
+  "k3.1-pro": p(0.6, 0.6, 0.1, 3),
   // OpenAI / Codex list-price estimates ($/MTok)
   "gpt-5.4": p(2.5, 2.5, 0.25, 15),
   "gpt-5": p(1.25, 1.25, 0.125, 10),

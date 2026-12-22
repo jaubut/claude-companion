@@ -157,18 +157,21 @@ describe("GET /api/body/tokens read model", () => {
     expect(body.top_sessions.every((s) => s.name === null)).toBe(true)
   })
 
-  test("by_provider splits claude, gemini, and codex totals and prices them", async () => {
+  test("by_provider splits gemini, kimi, and codex totals, prices them, and excludes retired claude rows", async () => {
     const { query } = sqliteQuery([
       { host: "zettlab", back: 0, session: "c1", source: "main", model: "claude-opus-5-5", input: 1_000_000, output: 100_000 },
       { host: "zettlab", back: 0, session: "g1", source: "main", model: "gemini-4-carbon-high", input: 500_000, cache_read: 500_000, output: 50_000 },
+      { host: "zettlab", back: 0, session: "k1", source: "main", model: "kimi-code/k3.1-pro", input: 300_000, cache_read: 400_000, output: 40_000 },
+      { host: "zettlab", back: 0, session: "k2", source: "main", model: "kimi-code/kimi-for-coding", input: 100_000, output: 10_000 },
       { host: "zettlab", back: 0, session: "x1", source: "main", model: "gpt-5.4", input: 200_000, output: 20_000 },
     ])
     const body = await buildTokens(query, "today", { now: () => NOW, sessionNames: names })
     expect(body.by_provider.map((p) => [p.provider, p.total])).toEqual([
-      ["claude", 1_100_000],
       ["gemini", 1_050_000],
+      ["kimi", 850_000],
       ["codex", 220_000],
     ])
+    expect(body.by_provider.some((p) => (p.provider as string) === "claude")).toBe(false)
     expect(body.by_provider.every((p) => p.usd !== null && p.usd > 0 && p.unpriced_tokens === 0)).toBe(true)
   })
 })
