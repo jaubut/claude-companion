@@ -14,7 +14,7 @@ import { redactSecrets } from "./secret-redact"
 // api.github.com.
 
 export const QUICK_LOOK_TIMEOUT_MS = 60_000
-export const QUICK_LOOK_MODEL = "sonnet"
+export const QUICK_LOOK_MODEL = "gemini-4-carbon-low"
 const TEXT_MAX = 600
 const FACTS_MAX = 8
 

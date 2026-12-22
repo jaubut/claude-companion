@@ -10,6 +10,11 @@ describe("model prices", () => {
     expect(priceFor("claude-opus-4-5@20251101")).toBe(MODEL_PRICES["claude-opus-4-5"]!)
     expect(priceFor("claude-opus-4-20250514")).toBe(MODEL_PRICES["claude-opus-4"]!)
     expect(priceFor("claude-3-5-haiku-20241022")).toBe(MODEL_PRICES["claude-3-5-haiku"]!)
+    for (const variant of ["gemini-helium", "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh"]) {
+      expect(priceFor(variant)).toBe(MODEL_PRICES["gemini-helium"]!)
+    }
+    expect(priceFor("gemini-pro-orchestrator-neon")).toBe(MODEL_PRICES["gemini-pro-orchestrator-neon"]!)
+    expect(priceFor("gemini-pro-orchestrator")).toBe(MODEL_PRICES["gemini-pro-orchestrator"]!)
   })
 
   test("a shorter id never swallows a longer one; unknown ids are unpriced", () => {

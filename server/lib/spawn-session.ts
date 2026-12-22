@@ -61,7 +61,8 @@ const RETIRED_APPS = new Set(["terminal", "iterm", "ghostty", "herdr"])
 export const APP_RETIRED_HINT = 'That terminal app was retired: use app "tmux" or "auto"'
 
 export type SpawnApp = "tmux" | "auto"
-export type SpawnAgent = "claude" | "codex" | "kimi"
+export type SpawnAgent = "gemini" | "codex" | "kimi" | "claude"
+export const DEFAULT_SPAWN_AGENT: SpawnAgent = "gemini"
 
 // Kimi sessions are regular Claude Code pointed at Moonshot's Anthropic-
 // compatible endpoint. All config (base URL, API key, model pins) lives in
@@ -73,6 +74,7 @@ const KIMI_ENV_FILE = `${process.env.HOME}/.config/kimi/kimi.env`
 const KIMI_SOURCE = `. "$HOME/.config/kimi/kimi.env"`
 
 function agentLaunchCommand(agent: SpawnAgent): string {
+  if (agent === "gemini") return "agy"
   if (agent === "kimi") return `${KIMI_SOURCE} && claude`
   return agent
 }
@@ -108,9 +110,10 @@ function envPrefix(env?: Record<string, string>): string {
 // The command tmux runs inside the new session, shared by every spawn path
 // (headless tmux, shells) so they can't drift apart. The env prefix
 // precedes the `cd`, and therefore also the kimi `. kimi.env` sourcing.
-export function buildInner(cwd: string, agent: SpawnAgent, env?: Record<string, string>, args?: string[]): string {
+export function buildInner(cwd: string, agent: SpawnAgent, env?: Record<string, string>, args?: string[], sandboxPrefix?: string[]): string {
   const extra = args?.length ? ` ${args.join(" ")}` : ""
-  return `${envPrefix(env)}cd '${escapeForShellSingleQuoted(cwd)}' && ${agentLaunchCommand(agent)}${extra}`
+  const prefix = sandboxPrefix?.length ? `${sandboxPrefix.map((t) => `'${escapeForShellSingleQuoted(t)}'`).join(" ")} ` : ""
+  return `${envPrefix(env)}cd '${escapeForShellSingleQuoted(cwd)}' && ${prefix}${agentLaunchCommand(agent)}${extra}`
 }
 
 export interface SpawnResult {
@@ -175,7 +178,7 @@ export function detachedSpawnArgv(
 }
 
 function agentTmuxSessionName(cwd: string, agent: SpawnAgent | "shell"): string {
-  const prefix = agent === "codex" ? "cx" : agent === "kimi" ? "km" : agent === "shell" ? "sh" : "cc"
+  const prefix = agent === "codex" ? "cx" : agent === "kimi" ? "km" : agent === "gemini" ? "gm" : agent === "shell" ? "sh" : "cc"
   const base = cwd.split("/").filter(Boolean).pop() ?? "session"
   const safe = base.replace(/[:.]/g, "-").replace(/\s+/g, "-")
   return `${prefix}-${safe}`
@@ -233,23 +236,27 @@ export async function spawnInTmuxDetached(
   const agentArgs = opts?.args ?? []
   const badArg = agentArgs.find((a) => !AGENT_ARG.test(a))
   if (badArg !== undefined) return { ok: false, app: "tmux", error: `spawn args: unsafe value ${JSON.stringify(badArg)}` }
-  const bin = agent === "codex" ? "codex" : "claude"
+  const bin = agent === "codex" ? "codex" : agent === "gemini" ? "agy" : "claude"
   if (!deps.which(bin)) return { ok: false, app: "tmux", error: `agent_not_found: ${bin} not on PATH (${process.env.PATH ?? ""})` }
+  const sandboxPrefix = opts?.sandboxPrefix
+  if (sandboxPrefix?.length && !deps.which(sandboxPrefix[0]!)) {
+    return { ok: false, app: "tmux", error: `sandbox_not_found: ${sandboxPrefix[0]} not on PATH` }
+  }
   const has = async (n: string) => (await deps.run([...tmuxArgv(), ...spawnServerFlags(), "has-session", "-t", `=${n}`])).code === 0
   if (opts?.name && await has(opts.name)) return { ok: false, app: "tmux", error: `name_taken: ${opts.name}` }
   const sessionName = opts?.name ?? await uniqueTmuxSessionName(cwd, agent, has)
   // Sized create (see detachedNewSessionArgs — an 80x24 pane cripples every
   // dialog we read); the inner command runs via /bin/sh.
-  const error = await createConfirmed(sessionName, detachedSpawnArgv(sessionName, buildInner(cwd, agent, env, agentArgs)), deps)
+  const error = await createConfirmed(sessionName, detachedSpawnArgv(sessionName, buildInner(cwd, agent, env, agentArgs, sandboxPrefix)), deps)
   if (error) return { ok: false, app: "tmux", error }
   // Socket path resolved after the create: the server (and its dir) now exist.
   return { ok: true, app: "tmux", sessionName, tmuxSocket: spawnSocketPath() }
 }
 
-/** A fixed session name (an identity token: taken = error, never suffixed) and plain-token agent args after `--`. */
-export interface DetachedSpawnOpts { name: string; args?: string[] }
+/** A fixed session name (an identity token: taken = error, never suffixed), plain-token agent args, and an optional OS sandbox prefix. */
+export interface DetachedSpawnOpts { name: string; args?: string[]; sandboxPrefix?: string[] }
 
-const AGENT_ARG = /^[A-Za-z0-9_.=-]+$/
+const AGENT_ARG = /^[A-Za-z0-9_./=-]+$/
 
 // A spawn in the bare home dir moves to ~/work on Linux. Claude Code's Linux
 // sandbox (bwrap) masks .git/config, .git/hooks and .git/info/exclude of the cwd
@@ -311,7 +318,9 @@ export async function spawnCompanionSession(opts: {
   const resolved = cwd.dir
 
   const agent: SpawnAgent =
-    opts.agent === "codex" || opts.agent === "kimi" ? opts.agent : "claude"
+    opts.agent === "codex" || opts.agent === "kimi" || opts.agent === "gemini" || opts.agent === "claude"
+      ? opts.agent
+      : DEFAULT_SPAWN_AGENT
 
   // A kimi spawn with no env file would die inside /bin/sh before claude
   // starts — the tmux session vanishes and the phone never sees an error.
@@ -321,8 +330,8 @@ export async function spawnCompanionSession(opts: {
   }
 
   // Trust the target dir before launching so claude doesn't hang at the
-  // folder-trust dialog (codex has no such gate, so skip it there).
-  if (agent !== "codex") ensureFolderTrusted(resolved, opts.mcpFrom)
+  // folder-trust dialog (codex/gemini have no such gate, so skip it there).
+  if (agent !== "codex" && agent !== "gemini") ensureFolderTrusted(resolved, opts.mcpFrom)
 
   return spawnInTmuxDetached(resolved, agent, opts.env)
 }

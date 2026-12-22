@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11",
+  "generatedAt": "2026-12-21",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -372,7 +372,7 @@
         },
         {
           "path": "lib/adaptive-routing.ts",
-          "lines": 193,
+          "lines": 195,
           "kind": "lib",
           "exports": [
             "GEMINI4_UNIFIED_CONTEXT_WINDOW",
@@ -1658,13 +1658,15 @@
         },
         {
           "path": "lib/brain-model.ts",
-          "lines": 64,
+          "lines": 84,
           "kind": "lib",
           "exports": [
             "BrainEffortTier",
             "BrainFamily",
             "resolveBrainEffortDefault",
+            "isLegacyClaudeBrainModel",
             "getBrainModel",
+            "isBrainModelPinned",
             "brainFamilyForModel",
             "resolveBrainSessionModel"
           ],
@@ -2735,7 +2737,7 @@
         },
         {
           "path": "lib/desk-runner.ts",
-          "lines": 417,
+          "lines": 468,
           "kind": "lib",
           "exports": [
             "DESK_PANE_PREFIX",
@@ -3349,7 +3351,7 @@
         },
         {
           "path": "lib/github-webhook.ts",
-          "lines": 261,
+          "lines": 262,
           "kind": "lib",
           "exports": [
             "TargetHost",
@@ -3538,7 +3540,7 @@
         },
         {
           "path": "lib/jev-model-router.ts",
-          "lines": 293,
+          "lines": 299,
           "kind": "lib",
           "exports": [
             "JEV_ROUTER_TIMEOUT_MS",
@@ -3566,6 +3568,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/brain-model.ts",
             "lib/jev.ts",
             "lib/worker-invocation.ts"
           ],
@@ -4209,7 +4212,7 @@
         },
         {
           "path": "lib/model-prices.ts",
-          "lines": 110,
+          "lines": 112,
           "kind": "lib",
           "exports": [
             "PRICING_AS_OF",
@@ -4408,7 +4411,7 @@
         },
         {
           "path": "lib/orchestrator-brain.ts",
-          "lines": 308,
+          "lines": 409,
           "kind": "lib",
           "exports": [
             "BrainDecision",
@@ -4416,6 +4419,10 @@
             "DecideOpts",
             "brainArgs",
             "history",
+            "AGY_NO_TOOLS_DENY",
+            "agyBrainCallSettings",
+            "RunModelOnceDeps",
+            "runModelOnce",
             "runBrainCall",
             "contextLines",
             "decide"
@@ -4432,7 +4439,8 @@
             "lib/orchestrator-chat.ts",
             "lib/orchestrator-db.ts",
             "lib/cli-json.ts",
-            "lib/session-summaries.ts"
+            "lib/session-summaries.ts",
+            "lib/worker-invocation.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -5092,12 +5100,16 @@
         },
         {
           "path": "lib/readonly-claude.ts",
-          "lines": 114,
+          "lines": 420,
           "kind": "lib",
           "exports": [
             "ReadonlySpec",
             "SECRET_PATHS",
             "BASE_DISALLOWED",
+            "buildAgyReadonlySettings",
+            "formatAgyReadonlyStdin",
+            "buildAgyReadonlyArgs",
+            "wrapAgyReadonlySandbox",
             "readonlyArgs",
             "readonlyEnv",
             "readonlyCwd",
@@ -5111,7 +5123,8 @@
           "apiCalls": [],
           "imports": [
             "lib/cli-json.ts",
-            "lib/receipt-sonnet.ts"
+            "lib/receipt-sonnet.ts",
+            "lib/worker-invocation.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -6340,7 +6353,7 @@
         },
         {
           "path": "lib/spawn-session.ts",
-          "lines": 329,
+          "lines": 338,
           "kind": "lib",
           "exports": [
             "ensureFolderTrusted",
@@ -6349,6 +6362,7 @@
             "APP_RETIRED_HINT",
             "SpawnApp",
             "SpawnAgent",
+            "DEFAULT_SPAWN_AGENT",
             "buildInner",
             "SpawnResult",
             "DETACHED_COLS",
@@ -6449,12 +6463,10 @@
         },
         {
           "path": "lib/subscriptions.ts",
-          "lines": 259,
+          "lines": 220,
           "kind": "lib",
           "exports": [
             "Subscription",
-            "claudePlan",
-            "claudeSubscription",
             "CodexRead",
             "parseCodexRollout",
             "chatgptSubscription",
@@ -7931,7 +7943,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 494,
+          "lines": 510,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -8283,7 +8295,7 @@
         },
         {
           "path": "lib/worker-task.ts",
-          "lines": 94,
+          "lines": 102,
           "kind": "lib",
           "exports": [
             "SupervisedTaskSnapshot",
@@ -8390,7 +8402,7 @@
         },
         {
           "path": "routes/api.ts",
-          "lines": 442,
+          "lines": 444,
           "kind": "route-host",
           "exports": [
             "handleApiRoute"
@@ -9317,7 +9329,7 @@
         },
         {
           "path": "routes/model.ts",
-          "lines": 347,
+          "lines": 359,
           "kind": "route-host",
           "exports": [
             "handleModelRoute"
@@ -9355,9 +9367,11 @@
             "wiring/dialogs.ts",
             "lib/json-body.ts",
             "lib/agy-feed.ts",
+            "lib/brain-model.ts",
             "wiring/brain.ts",
             "wiring/worker-mcp.ts",
             "lib/desk-runner.ts",
+            "lib/worker-invocation.ts",
             "wiring/desk-deliver.ts"
           ],
           "listeners": [],
@@ -10080,7 +10094,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 590,
+          "lines": 586,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -10125,13 +10139,15 @@
         },
         {
           "path": "wiring/brain-lead.ts",
-          "lines": 218,
+          "lines": 353,
           "kind": "lib",
           "exports": [
+            "DEFAULT_LEAD_MODEL",
             "leadArgs",
             "leadDir",
             "leadCheckout",
             "leadSettings",
+            "leadSandboxPrefix",
             "leadIsolated",
             "prepareLeadDir",
             "BrainLead",
@@ -10149,6 +10165,7 @@
           "imports": [
             "lib/agents-home.ts",
             "lib/brain.ts",
+            "lib/brain-model.ts",
             "lib/live-repo.ts",
             "lib/orchestrator-chat.ts",
             "lib/spawn-session.ts",
@@ -15303,6 +15320,33 @@
             "wiring/events.ts"
           ]
         },
+        "resolveWorkerFamily": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/desk-runner.ts",
+            "lib/jev-model-router.ts",
+            "lib/worker-supervisor.ts",
+            "lib/worker-task.ts",
+            "wiring/desk-deliver.ts"
+          ]
+        },
+        "agyBin": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/desk-runner.ts",
+            "lib/orchestrator-brain.ts",
+            "lib/readonly-claude.ts",
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "buildHeadlessGeminiArgs": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/desk-runner.ts",
+            "lib/worker-supervisor.ts",
+            "wiring/brain-headless.ts"
+          ]
+        },
         "buildHeadlessClaudeArgs": {
           "module": "lib/worker-invocation.ts",
           "callers": [
@@ -15987,15 +16031,6 @@
             "lib/jev-router.ts"
           ]
         },
-        "resolveWorkerFamily": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/jev-model-router.ts",
-            "lib/worker-supervisor.ts",
-            "lib/worker-task.ts",
-            "wiring/desk-deliver.ts"
-          ]
-        },
         "systemOne": {
           "module": "lib/jev.ts",
           "callers": [
@@ -16003,6 +16038,20 @@
             "lib/jev-router.ts",
             "wiring/triage.ts",
             "wiring/trips.ts"
+          ]
+        },
+        "DEFAULT_GEMINI_BRAIN_MODEL": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/jev-model-router.ts"
+          ]
+        },
+        "isBrainModelPinned": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "lib/jev-model-router.ts",
+            "routes/model.ts",
+            "wiring/brain-headless.ts"
           ]
         },
         "Intent": {
@@ -16423,6 +16472,22 @@
             "lib/receipt-sonnet.ts"
           ]
         },
+        "buildPersistentGeminiArgs": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/orchestrator-brain.ts",
+            "lib/readonly-claude.ts",
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "formatGeminiStreamInput": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/orchestrator-brain.ts",
+            "lib/readonly-claude.ts",
+            "wiring/brain-headless.ts"
+          ]
+        },
         "RESERVED_CHANNELS": {
           "module": "lib/brain.ts",
           "callers": [
@@ -16728,6 +16793,12 @@
           "callers": [
             "lib/quick-look.ts",
             "lib/resolver-work.ts"
+          ]
+        },
+        "agyWorkerSettings": {
+          "module": "lib/worker-invocation.ts",
+          "callers": [
+            "lib/readonly-claude.ts"
           ]
         },
         "resolveClaudeBin": {
@@ -18973,6 +19044,7 @@
           "module": "lib/worker-invocation.ts",
           "callers": [
             "lib/worker-supervisor.ts",
+            "routes/model.ts",
             "wiring/worker-mcp.ts"
           ]
         },
@@ -18983,13 +19055,6 @@
             "lib/worker-task-store.ts",
             "lib/worker-task.ts",
             "lib/worker-turns.ts"
-          ]
-        },
-        "buildHeadlessGeminiArgs": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "lib/worker-supervisor.ts",
-            "wiring/brain-headless.ts"
           ]
         },
         "buildHeadlessKimiArgs": {
@@ -19407,6 +19472,12 @@
         },
         "checkoutForRepo": {
           "module": "lib/spawn-seed.ts",
+          "callers": [
+            "routes/api.ts#POST /api/spawn-session"
+          ]
+        },
+        "DEFAULT_SPAWN_AGENT": {
+          "module": "lib/spawn-session.ts",
           "callers": [
             "routes/api.ts#POST /api/spawn-session"
           ]
@@ -20672,6 +20743,14 @@
           "callers": [
             "routes/model.ts",
             "routes/model.ts#POST /api/model/set"
+          ]
+        },
+        "getBrainModel": {
+          "module": "lib/brain-model.ts",
+          "callers": [
+            "routes/model.ts",
+            "routes/model.ts#POST /api/model/set",
+            "wiring/brain-headless.ts"
           ]
         },
         "getAgyBrainModel": {
@@ -21981,10 +22060,11 @@
             "wiring/brain-headless.ts"
           ]
         },
-        "getBrainModel": {
+        "isLegacyClaudeBrainModel": {
           "module": "lib/brain-model.ts",
           "callers": [
-            "wiring/brain-headless.ts"
+            "wiring/brain-headless.ts",
+            "wiring/brain-lead.ts"
           ]
         },
         "resolveBrainSessionModel": {
@@ -22066,12 +22146,6 @@
             "wiring/brain-headless.ts"
           ]
         },
-        "agyBin": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "wiring/brain-headless.ts"
-          ]
-        },
         "kimiBin": {
           "module": "lib/worker-invocation.ts",
           "callers": [
@@ -22092,12 +22166,6 @@
             "wiring/brain.ts"
           ]
         },
-        "buildPersistentGeminiArgs": {
-          "module": "lib/worker-invocation.ts",
-          "callers": [
-            "wiring/brain-headless.ts"
-          ]
-        },
         "prepareBrainTurn": {
           "module": "lib/brain-turn-harness.ts",
           "callers": [
@@ -22106,12 +22174,6 @@
         },
         "shouldSwitchWarmAgyModel": {
           "module": "lib/adaptive-routing.ts",
-          "callers": [
-            "wiring/brain-headless.ts"
-          ]
-        },
-        "formatGeminiStreamInput": {
-          "module": "lib/worker-invocation.ts",
           "callers": [
             "wiring/brain-headless.ts"
           ]

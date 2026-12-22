@@ -217,31 +217,72 @@ describe("Jev worker model router", () => {
 })
 
 describe("Jev brain per-turn model router", () => {
-  test("fast-paths [flush] and [rollover] control turns to claude-sonnet-5-5 in 0ms", async () => {
+  test("fast-paths [flush] and [rollover] control turns to gemini-4-carbon-low in 0ms", async () => {
     const flush = await decideBrainTurnModel("[flush] Save memory to STATE.md before compact.", "claude-opus-5-5", { enabled: true })
-    expect(flush).toEqual({ model: "claude-sonnet-5-5", reason: "control_turn", source: "code", jevMs: 0 })
+    expect(flush).toEqual({ model: "gemini-4-carbon-low", reason: "control_turn", source: "code", jevMs: 0 })
 
     const rollover = await decideBrainTurnModel("[rollover] Summarize open work.", "auto", { enabled: true })
-    expect(rollover).toEqual({ model: "claude-sonnet-5-5", reason: "control_turn", source: "code", jevMs: 0 })
+    expect(rollover).toEqual({ model: "gemini-4-carbon-low", reason: "control_turn", source: "code", jevMs: 0 })
   })
 
-  test("honors pinned custom models like claude-fable-5-1 without calling Jev", async () => {
-    const pinned = await decideBrainTurnModel("Design a new architecture", "claude-fable-5-1", { enabled: true })
-    expect(pinned).toEqual({ model: "claude-fable-5-1", reason: "pinned_custom", source: "code", jevMs: 0 })
+  test("honors explicit flagship & custom pins (gemini-4-neon-xhigh, gemini-helium-xhigh, kimi-code/k3.1-pro) without calling Jev or downgrading", async () => {
+    const helium = await decideBrainTurnModel("Design a new architecture", "gemini-helium-xhigh", { enabled: true })
+    expect(helium).toEqual({ model: "gemini-helium-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+
+    // Explicit flagship Neon pin must never downgrade to carbon-low when Jev is enabled or disabled
+    const neonEnabled = await decideBrainTurnModel("yes", "gemini-4-neon-xhigh", { enabled: true })
+    expect(neonEnabled).toEqual({ model: "gemini-4-neon-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+
+    const neonDisabled = await decideBrainTurnModel("yes", "gemini-4-neon-xhigh", { enabled: false })
+    expect(neonDisabled).toEqual({ model: "gemini-4-neon-xhigh", reason: "pinned_custom", source: "code", jevMs: 0 })
+
+    const explicitCarbon = await decideBrainTurnModel("Design a new architecture", "gemini-4-carbon-low", { enabled: true, pinned: true })
+    expect(explicitCarbon).toEqual({ model: "gemini-4-carbon-low", reason: "pinned_custom", source: "code", jevMs: 0 })
   })
 
-  test("routes routine merge requests and short confirmations to claude-sonnet-5-5, and planning turns to claude-opus-5-5", () => {
-    const mergeTurn = pickBrainTurnModelFromOutcome(brainJev(0.08, 0.94), "claude-opus-5-5")
+  test("unpinned default Brain (auto, legacy claude, or default gemini-4-carbon-low) routes through Jev and upgrades planning turns to gemini-4-neon-xhigh", async () => {
+    const mockJev = {
+      key: "test-key",
+      fetch: (async () =>
+        new Response(JSON.stringify({
+          answers: {
+            needs_deep_planning: { type: "noul", noul: 0.92, reasoning: "needs architecture planning" },
+            is_routine_merge_or_ack: { type: "noul", noul: 0.05, reasoning: "not routine" },
+          },
+        }), { status: 200 })) as unknown as typeof fetch,
+    }
+    for (const unpinned of ["auto", "claude-opus-5-5", "gemini-4-carbon-low", ""]) {
+      const dec = await decideBrainTurnModel("Design a new architecture for PR shepherd", unpinned, { enabled: true, jev: mockJev })
+      expect(dec.model).toBe("gemini-4-neon-xhigh")
+      expect(dec.reason).toBe("planning_turn")
+      expect(dec.source).toBe("jev")
+    }
+
+    // When KV explicitly pins DEFAULT_GEMINI_BRAIN_MODEL, omitting opts.pinned respects isBrainModelPinned()
+    const { setKv } = await import("./brain-store")
+    setKv("brain_model", "gemini-4-carbon-low")
+    setKv("brain_model_explicit_pin", "1")
+    try {
+      const pinnedFromKv = await decideBrainTurnModel("Design a new architecture", "gemini-4-carbon-low", { enabled: true, jev: mockJev })
+      expect(pinnedFromKv).toEqual({ model: "gemini-4-carbon-low", reason: "pinned_custom", source: "code", jevMs: 0 })
+    } finally {
+      setKv("brain_model", "auto")
+      setKv("brain_model_explicit_pin", "")
+    }
+  })
+
+  test("routes routine merge requests and short confirmations to gemini-4-carbon-low, and planning turns to gemini-4-neon-xhigh", () => {
+    const mergeTurn = pickBrainTurnModelFromOutcome(brainJev(0.08, 0.94), "gemini-4-carbon-low")
     expect(mergeTurn).toEqual({
-      model: "claude-sonnet-5-5",
+      model: "gemini-4-carbon-low",
       reason: "routine_turn",
       source: "jev",
       jevMs: 140,
     })
 
-    const planTurn = pickBrainTurnModelFromOutcome(brainJev(0.89, 0.05), "claude-opus-5-5")
+    const planTurn = pickBrainTurnModelFromOutcome(brainJev(0.89, 0.05), "gemini-4-carbon-low")
     expect(planTurn).toEqual({
-      model: "claude-opus-5-5",
+      model: "gemini-4-neon-xhigh",
       reason: "planning_turn",
       source: "jev",
       jevMs: 140,

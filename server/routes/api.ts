@@ -4,7 +4,7 @@ import { companionLog } from "../lib/log"
 import { type QuestionAnswer, resolveQuestion } from "../lib/questions"
 import { handleKeyCommand, isKeyCommand } from "../lib/secret-store"
 import { keyCommandGate, originLabel } from "../lib/vault-guard"
-import { type SpawnAgent, type SpawnResult, ensureFolderTrusted, resolveSpawnCwd, spawnCompanionSession } from "../lib/spawn-session"
+import { DEFAULT_SPAWN_AGENT, type SpawnAgent, type SpawnResult, ensureFolderTrusted, resolveSpawnCwd, spawnCompanionSession } from "../lib/spawn-session"
 import { SESSION_ID_RE, listRecentSessions } from "../lib/recent-sessions"
 import { shellNetworkRefusal } from "../lib/terminal-bridge"
 import { checkoutForRepo, parseSeed } from "../lib/spawn-seed"
@@ -196,7 +196,9 @@ export async function handleApiRoute(req: Request, url: URL): Promise<Response |
     if (!cwd) return Response.json({ ok: false, error: "cwd required" }, { status: 400 })
     if (body.agent === "shell") return shellNetworkRefusal(req) ?? spawnShell(cwd, body.resume)
     const agent: SpawnAgent =
-      body.agent === "codex" || body.agent === "kimi" ? body.agent : "claude"
+      body.agent === "codex" || body.agent === "kimi" || body.agent === "gemini" || body.agent === "claude"
+        ? body.agent
+        : DEFAULT_SPAWN_AGENT
 
     const dim = "\x1b[2m"; const reset = "\x1b[0m"; const cyan = "\x1b[36m"; const red = "\x1b[31m"
     companionLog(`${cyan}spawn${reset} ${agent} in ${cwd}`)

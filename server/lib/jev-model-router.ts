@@ -1,5 +1,6 @@
+import { isBrainModelPinned } from "./brain-model"
 import { type JevOpts, type JevOutcome, type JevQuestion, systemOne } from "./jev"
-import { type WorkerFamily, resolveWorkerFamily } from "./worker-invocation"
+import { DEFAULT_GEMINI_BRAIN_MODEL, type WorkerFamily, resolveWorkerFamily } from "./worker-invocation"
 
 type WorkerTier = "low" | "standard" | "high"
 
@@ -260,33 +261,38 @@ export function pickBrainTurnModelFromOutcome(
   const routine = out.answers.is_routine_merge_or_ack?.type === "noul" ? out.answers.is_routine_merge_or_ack.noul : null
 
   if (routine !== null && routine >= 0.7 && (deep === null || deep < 0.35)) {
-    return { model: "claude-sonnet-5-5", reason: "routine_turn", source: "jev", jevMs: out.latencyMs }
+    return { model: DEFAULT_GEMINI_BRAIN_MODEL, reason: "routine_turn", source: "jev", jevMs: out.latencyMs }
   }
-  return { model: "claude-opus-5-5", reason: "planning_turn", source: "jev", jevMs: out.latencyMs }
+  return { model: "gemini-4-neon-xhigh", reason: "planning_turn", source: "jev", jevMs: out.latencyMs }
 }
 
 export async function decideBrainTurnModel(
   text: string,
   configuredModel: string,
-  opts: { jev?: JevOpts; enabled?: boolean } = {},
+  opts: { jev?: JevOpts; enabled?: boolean; pinned?: boolean } = {},
 ): Promise<BrainTurnModelDecision> {
   const trimmed = text.trim()
-  // Fast-path: [flush] and [rollover] compaction turns never need Opus.
+  // Fast-path: [flush] and [rollover] compaction turns use the fast low-effort Gemini model.
   if (CONTROL_TURN_RE.test(trimmed)) {
-    return { model: "claude-sonnet-5-5", reason: "control_turn", source: "code", jevMs: 0 }
+    return { model: DEFAULT_GEMINI_BRAIN_MODEL, reason: "control_turn", source: "code", jevMs: 0 }
   }
   const norm = configuredModel.trim().toLowerCase()
-  // If the user explicitly pinned Fable or Haiku in the picker, honor it verbatim.
-  if (norm && norm !== "auto" && norm !== "claude-opus-5-5" && norm !== "opus") {
-    return { model: configuredModel, reason: "pinned_custom", source: "code", jevMs: 0 }
+  const isLegacyClaude = /^(?:claude(?:[- ]|$)|(?:opus|sonnet|haiku|fable)(?:\b|$))/.test(norm)
+  const explicitAuto = !norm || norm === "auto" || isLegacyClaude
+  const pinned = opts.pinned !== undefined ? opts.pinned : (!explicitAuto && isBrainModelPinned())
+  // Honor explicit user pins (via opts.pinned / KV brain_model_explicit_pin, or flagship pins like gemini-4-neon-xhigh / gemini-helium-xhigh / kimi-code/k3.1-pro)
+  // and never downgrade them via Jev or when Jev is disabled.
+  if (pinned || (opts.pinned !== false && !explicitAuto && norm !== DEFAULT_GEMINI_BRAIN_MODEL)) {
+    const pinnedModel = explicitAuto ? DEFAULT_GEMINI_BRAIN_MODEL : configuredModel.trim()
+    return { model: pinnedModel, reason: "pinned_custom", source: "code", jevMs: 0 }
   }
   const enabled = opts.enabled ?? (process.env.NODE_ENV !== "test" && process.env.COMPANION_JEV_MODEL_ROUTER?.trim() !== "0")
   if (!enabled) {
-    return { model: "claude-opus-5-5", reason: "fallback", source: "code", jevMs: 0 }
+    return { model: DEFAULT_GEMINI_BRAIN_MODEL, reason: "fallback", source: "code", jevMs: 0 }
   }
   const out = await systemOne({ message: trimmed.slice(0, 2_000) }, BRAIN_TURN_QUESTIONS, {
     timeoutMs: JEV_ROUTER_TIMEOUT_MS,
     ...opts.jev,
   })
-  return pickBrainTurnModelFromOutcome(out, "claude-opus-5-5")
+  return pickBrainTurnModelFromOutcome(out, DEFAULT_GEMINI_BRAIN_MODEL)
 }

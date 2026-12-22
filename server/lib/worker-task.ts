@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { PlanProgress, WorkerFamily, WorkerProgress, WorkerTaskStatus } from "./worker-invocation"
 import type { SpawnedWorkerHandle } from "./worker-spawn"
 import { progressOf, resolveWorkerFamily } from "./worker-invocation"
@@ -34,7 +35,14 @@ export function toSnapshot(t: InternalTask): SupervisedTaskSnapshot {
 export function restoreTask(r: ReturnType<typeof loadTaskRecords>[number], now: number, attached: boolean, pid: number | null, pidIdentity: string | null): InternalTask {
   const wasRunning = r.status === "running" && !attached
   const turnCount = typeof r.turnCount === "number" && r.turnCount > 0 ? Math.floor(r.turnCount) : 1
-  const loadedFamily = !r.family?.trim() && !r.model?.trim() ? "claude" : (resolveWorkerFamily({ family: r.family, model: r.model ?? undefined }) ?? "claude")
+  const legacyUntyped = !r.family?.trim() && !r.model?.trim()
+  // Keep an attached surviving legacy untyped Claude worker classified as "claude" while its live process finishes,
+  // so any subsequent Gemini dispatch triggers a clean family switch (fresh conversation, never agy --conversation <claude-uuid>).
+  // Once detached/reloaded offline, migrate to "gemini" and reset sessionStarted + sessionId immediately.
+  const loadedFamily = legacyUntyped
+    ? (attached ? "claude" : "gemini")
+    : (resolveWorkerFamily({ family: r.family, model: r.model ?? undefined }) ?? "gemini")
+  const migratedFromLegacyClaude = legacyUntyped && !attached
   // The restart killed the process, but a turn that already ended completed (its `result` event came) delivered its report.
   const { turns, reported } = restoreTurns(r, wasRunning, now)
   const t: InternalTask = {
@@ -44,7 +52,7 @@ export function restoreTask(r: ReturnType<typeof loadTaskRecords>[number], now: 
     family: loadedFamily,
     model: typeof r.model === "string" && r.model ? r.model : null,
     branch: typeof r.branch === "string" ? r.branch : `dispatch/${r.taskId}`,
-    worktree: r.worktree, sessionId: r.sessionId,
+    worktree: r.worktree, sessionId: migratedFromLegacyClaude ? randomUUID() : r.sessionId,
     status: reported ? "completed" : wasRunning ? "interrupted" : (r.status ?? "interrupted"),
     turnCount,
     step: reported ? "Turn completed (server restarted before the worker exited)" : wasRunning ? "Interrupted (server restarted)" : (typeof r.step === "string" ? r.step : null),
@@ -56,7 +64,7 @@ export function restoreTask(r: ReturnType<typeof loadTaskRecords>[number], now: 
     updatedAt: wasRunning ? now : (typeof r.updatedAt === "number" ? r.updatedAt : now),
     completedAt: wasRunning ? now : (typeof r.completedAt === "number" ? r.completedAt : null),
     pid, pidIdentity, reloadedFromDisk: pid !== null,
-    sessionStarted: typeof r.sessionStarted === "boolean" ? r.sessionStarted : r.status === "completed",
+    sessionStarted: migratedFromLegacyClaude ? false : (typeof r.sessionStarted === "boolean" ? r.sessionStarted : r.status === "completed"),
     prLinkBound: typeof r.prLinkBound === "boolean" ? r.prLinkBound : null,
     handoffClaim: typeof r.handoffClaim === "string" && r.handoffClaim ? r.handoffClaim : null,
     modelPinned: r.modelPinned === true,

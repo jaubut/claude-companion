@@ -20,11 +20,11 @@
 // and a hook that falls through is a denial (stdin is closed), never a hang.
 
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { type AgentsEnv, resolveLegacyStateReadPath, resolveWritableStatePath } from "./agents-home"
-import { buildHeadlessClaudeArgs, buildHeadlessCodexArgs, defaultLoadAgentSecrets, scrubAgentEnv } from "./worker-invocation"
+import { agyBin, buildHeadlessClaudeArgs, buildHeadlessCodexArgs, buildHeadlessGeminiArgs, defaultLoadAgentSecrets, parseStreamJsonLine, resolveWorkerFamily, scrubAgentEnv } from "./worker-invocation"
 import { type SpawnWorkerOpts, type SpawnedWorkerHandle, defaultSpawnWorker } from "./worker-spawn"
 import { defaultGetParentPid, defaultGetPidIdentity, defaultIsPidAlive, defaultKillPid } from "./worker-pid"
 import { isAgentPidAlive } from "./agent-pid"
@@ -38,7 +38,7 @@ export const KILL_GRACE_MS = 3_000
 const RESTORE_POLL_MS = 2_000
 const ROW_KEEP_MS = 24 * 60 * 60 * 1000
 
-export type DeskAgent = "claude" | "codex"
+export type DeskAgent = "claude" | "codex" | "gemini"
 
 export function deskStateFile(home = homedir(), env?: AgentsEnv): string {
   return resolveWritableStatePath("companion-desk-turns.json", env, home)
@@ -167,7 +167,7 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     kill: defaultKillPid,
     stateFile: deskStateFile(),
     env: async () => deskEnv(process.env, await (secretsOnce ??= defaultLoadAgentSecrets())),
-    transcriptExists: (agent, cwd, sid) => agent === "codex" || existsSync(transcriptPath(cwd, sid)),
+    transcriptExists: (agent, cwd, sid) => agent === "codex" || agent === "gemini" || existsSync(transcriptPath(cwd, sid)),
     terminalHolds: (sid, own) => defaultTerminalHolds(sid, own),
     runnerOwns: (sid) => isHeadlessSession(sid) || listSessions().some((s) => s.sessionId === sid && !!s.herdrPane?.startsWith("headless:") && !isDeskRow(s)),
     record: (meta) => recordSession(meta, { sessionIdConfirmed: true }),
@@ -183,6 +183,7 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
   const leases = new Map<string, Lease>()
   const fresh = new Set<string>()   // created here, no turn yet → --session-id, not --resume
   const models = new Map<string, string>()
+  const agyConversations = new Map<string, string>()
   const rows = new Map<string, DeskRow>()
 
   function persist(): void {
@@ -192,7 +193,12 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     }))
     try {
       mkdirSync(dirname(deps.stateFile), { recursive: true })
-      writeFileSync(deps.stateFile, JSON.stringify({ turns, models: Object.fromEntries(models), rows: [...rows.values()] }))
+      writeFileSync(deps.stateFile, JSON.stringify({
+        turns,
+        models: Object.fromEntries(models),
+        agyConversations: Object.fromEntries(agyConversations),
+        rows: [...rows.values()],
+      }))
     } catch (err) { deps.log(`desk state not saved: ${(err as Error).message}`) }
   }
 
@@ -210,8 +216,16 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     return `${agent}:sid:${sid}`
   }
 
-  function refusal(sid: string, agent: string, cwd: string): DeskSendResult | null {
-    if (agent !== "claude" && agent !== "codex") return { ok: false, status: 409, error: "unsupported_agent" }
+  function effectiveDeskAgent(sid: string, rawAgent: string): DeskAgent | null {
+    const model = models.get(sid)
+    if (model && resolveWorkerFamily({ model }) === "gemini") return "gemini"
+    if (rawAgent === "claude" || rawAgent === "codex" || rawAgent === "gemini") return rawAgent
+    return null
+  }
+
+  function refusal(sid: string, rawAgent: string, cwd: string): DeskSendResult | null {
+    const agent = effectiveDeskAgent(sid, rawAgent)
+    if (!agent) return { ok: false, status: 409, error: "unsupported_agent" }
     if (!sid) return { ok: false, status: 410, error: "target_gone" }
     if (deps.runnerOwns(sid)) return { ok: false, status: 409, error: "runner_owned" }
     const own = new Set([...leases.values()].map((l) => l.pid).filter((p) => p > 1))
@@ -232,27 +246,49 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
   }
 
   async function start(lease: Lease): Promise<void> {
-    const { sid, agent, cwd, text } = lease
-    const resume = !fresh.has(sid)
+    const { sid, cwd, text } = lease
     const model = models.get(sid)
-    const args = agent === "claude"
-      ? withPromptTool(buildHeadlessClaudeArgs({ prompt: text, sessionId: sid, resume, mode: "default", ...(model ? { model } : {}) }))
-      : buildHeadlessCodexArgs({ prompt: text, sessionId: sid, resume: true, mode: "default", ...(model ? { model } : {}) })
+    const agent: DeskAgent = effectiveDeskAgent(sid, lease.agent) ?? lease.agent
+    lease.agent = agent
+    const resume = !fresh.has(sid)
+    let tempDir: string | null = null
+    const cleanupTempDir = (): void => {
+      if (!tempDir) return
+      const d = tempDir; tempDir = null
+      try { rmSync(d, { recursive: true, force: true }) } catch { /* best-effort */ }
+    }
+    const agyConv = agent === "gemini" ? agyConversations.get(sid) : undefined
+    const cmd = agent === "gemini" ? agyBin() : agent
+    const args = agent === "gemini"
+      ? buildHeadlessGeminiArgs({ prompt: text, sessionId: agyConv ?? "", resume: !!agyConv, mode: "default", ...(model ? { model } : {}), onTempDir: (d) => { tempDir = d } })
+      : agent === "claude"
+        ? withPromptTool(buildHeadlessClaudeArgs({ prompt: text, sessionId: sid, resume, mode: "default", ...(model ? { model } : {}) }))
+        : buildHeadlessCodexArgs({ prompt: text, sessionId: sid, resume: true, mode: "default", ...(model ? { model } : {}) })
     const env = await deps.env()
-    if (lease.interrupted) return finish(lease, null, "SIGINT")
+    if (lease.interrupted) { cleanupTempDir(); return finish(lease, null, "SIGINT") }
     fresh.delete(sid)
     deps.log(`desk turn → ${agent} ${sid.slice(0, 8)} in ${cwd} "${text.slice(0, 60)}"`)
     try {
       const handle = deps.spawn({
-        cmd: agent, args, cwd, env,
+        cmd, args, cwd, env,
         onStdoutLine: (line) => {
+          if (agent === "gemini") {
+            deps.onLine(cwd, line)
+            const ev = parseStreamJsonLine(line)
+            if (ev?.sessionId && agyConversations.get(sid) !== ev.sessionId) {
+              agyConversations.set(sid, ev.sessionId)
+              persist()
+            }
+            if (ev && !ev.isError && (ev.done || ev.assistantText || ev.resultText)) lease.accepted = true
+            return
+          }
           if (agent !== "claude") return
           deps.onLine(cwd, line)
           // A reply proves the prompt landed even if its UserPromptSubmit hook never reached us.
           if (/"type":"(assistant|result)"/.test(line) && !line.includes('"is_error":true')) lease.accepted = true
         },
         onStderrLine: () => {},
-        onExit: (code, sig) => finish(lease, code, sig),
+        onExit: (code, sig) => { cleanupTempDir(); finish(lease, code, sig) },
       })
       lease.handle = handle
       lease.pid = handle.pid
@@ -260,6 +296,7 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
       persist()
       announce(sid, agent, cwd, true, handle.pid > 1 ? String(handle.pid) : "")
     } catch (err) {
+      cleanupTempDir()
       deps.log(`desk spawn failed → ${sid.slice(0, 8)}: ${(err as Error).message}`)
       finish(lease, 1, null)
     }
@@ -306,7 +343,7 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
       }
       const refused = refusal(input.sid, input.agent, input.cwd)
       if (refused) return refused
-      const agent = input.agent as DeskAgent
+      const agent = effectiveDeskAgent(input.sid, input.agent)!
       const item: QueueItem = { text: input.text, idemKey: input.idemKey, at: deps.now(), guard: input.guard }
       if (lease) {
         if (lease.queue.length >= QUEUE_CAP) return { ok: false, status: 409, error: "queue_full" }
@@ -332,7 +369,10 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
 
     // A conversation Companion takes over (ended terminal, resume): a desk row, idle.
     adopt(s: Pick<Session, "agent" | "sessionId" | "cwd"> & { title?: string }): Session | null {
-      if ((s.agent !== "claude" && s.agent !== "codex") || !s.sessionId) return null
+      if ((s.agent !== "claude" && s.agent !== "codex" && s.agent !== "gemini") || !s.sessionId) return null
+      if (s.agent === "gemini" && !fresh.has(s.sessionId) && !agyConversations.has(s.sessionId)) {
+        agyConversations.set(s.sessionId, s.sessionId)
+      }
       const row = announce(s.sessionId, s.agent, s.cwd, leases.has(s.sessionId))
       if (s.title) rows.set(s.sessionId, { ...rows.get(s.sessionId)!, title: s.title })
       persist()
@@ -366,7 +406,17 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     },
 
     setModel(sid: string, model: string): void {
-      if (model) models.set(sid, model)
+      if (model) {
+        models.set(sid, model)
+        if (resolveWorkerFamily({ model }) === "gemini") {
+          const prev = rows.get(sid)
+          if (prev && prev.agent !== "gemini") {
+            rows.set(sid, { ...prev, agent: "gemini" })
+            agyConversations.delete(sid)
+            fresh.add(sid)
+          }
+        }
+      }
       persist()
     },
 
@@ -377,9 +427,10 @@ export function createDeskRunner(over: Partial<DeskDeps> = {}) {
     // Boot: keep a live pid's lease (watched until it exits), run what was queued
     // behind a dead one, bring back the desk rows of the last day.
     restore(): void {
-      let state: { turns?: DeskTurnRecord[]; models?: Record<string, string>; rows?: DeskRow[] } = {}
+      let state: { turns?: DeskTurnRecord[]; models?: Record<string, string>; agyConversations?: Record<string, string>; rows?: DeskRow[] } = {}
       try { state = JSON.parse(readFileSync(resolveLegacyStateReadPath(deps.stateFile), "utf8")) as typeof state } catch { return }
       for (const [sid, m] of Object.entries(state.models ?? {})) if (typeof m === "string") models.set(sid, m)
+      for (const [sid, conv] of Object.entries(state.agyConversations ?? {})) if (typeof conv === "string") agyConversations.set(sid, conv)
       for (const r of state.rows ?? []) {
         if (deps.now() - r.at > ROW_KEEP_MS) continue
         if (/(?:^|\/)(?:pr-shepherd-[^/]+|dispatch-[^/]+|apps\/wt\/)/i.test(r.cwd)) continue

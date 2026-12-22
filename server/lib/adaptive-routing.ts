@@ -49,8 +49,10 @@ function countDistinctPaths(text: string): number {
 }
 
 function normalizeGemini4BaseModel(raw: string | undefined, fallback: string): string {
-  const cleaned = raw?.trim().toLowerCase().replace(/-(?:xhigh|high|medium|low)$/, "")
-  if (cleaned && /^gemini-4-(?:hydrogen|neon|carbon|argon)$/.test(cleaned)) {
+  const cleaned = raw?.trim().toLowerCase()
+    .replace(/^gemini-4-helium\b/, "gemini-helium")
+    .replace(/-(?:xhigh|high|medium|low)$/, "")
+  if (cleaned && /^gemini-(?:4-(?:hydrogen|neon|carbon|argon)|helium)$/.test(cleaned)) {
     return cleaned
   }
   return fallback
@@ -172,7 +174,7 @@ export function shouldSwitchWarmAgyModel(
 ): boolean {
   if (currentWarmModel === targetModel) return false
   if (env.COMPANION_AGY_RESTART_ON_TIER_CHANGE === "1") return true
-  const isHigh = (m: string): boolean => /(?:-x?high|\(high\))$/i.test(m.trim())
+  const isHigh = (m: string): boolean => /(?:-x?high|\(x?high\))$/i.test(m.trim())
   if (routeTier === "tier3_deep") return true
   return isHigh(currentWarmModel) !== isHigh(targetModel)
 }

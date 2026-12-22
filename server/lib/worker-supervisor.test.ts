@@ -649,10 +649,15 @@ describe("createWorkerSupervisor", () => {
 
   test("supports headless Codex and Gemini agent families (Gemini default) and parses their stream-json events", async () => {
     expect(resolveWorkerFamily({})).toBe("gemini")
-    expect(resolveWorkerFamily({ agent: "builder" })).toBe("claude")
-    expect(resolveWorkerFamily({ agent: "reviewer" })).toBe("claude")
+    expect(resolveWorkerFamily({ agent: "builder" })).toBe("gemini")
+    expect(resolveWorkerFamily({ agent: "reviewer" })).toBe("gemini")
     expect(resolveWorkerFamily({ agent: "builder", model: "gpt-5.4" })).toBe("codex")
     expect(resolveWorkerFamily({ agent: "builder", model: "gemini-4-argon-high" })).toBe("gemini")
+    expect(resolveWorkerFamily({ model: "gemini-helium-xhigh" })).toBe("gemini")
+    expect(resolveWorkerFamily({ model: "Gemini Helium (High)" })).toBe("gemini")
+    expect(resolveWorkerFamily({ model: "helium" })).toBe("gemini")
+    expect(resolveWorkerFamily({ model: "gemini-pro-orchestrator-neon" })).toBe("gemini")
+    expect(resolveWorkerFamily({ model: "Orchestrator (Neon)" })).toBe("gemini")
     expect(resolveWorkerFamily({ family: "claude" })).toBe("claude")
     expect(resolveWorkerFamily({ agent: "claude" })).toBe("claude")
     for (const m of ["claude-opus-5-5", "claude-sonnet-5-5", "opus", "sonnet", "haiku", "fable"]) {
@@ -2045,42 +2050,101 @@ sleep 30 & wait $!
         h.spawned[2]!.onExit(0, null)
         expect(existsSync(dir)).toBe(false)
 
-        // Legacy persisted record with neither family nor model reloads as claude (never sent to agy --conversation).
+        // Legacy persisted record with neither family nor model defaults to gemini (explicit legacy claude rows stay claude).
         const statePath = join(h.home, ".claude", "state", "companion-worker-tasks.json")
         const recs = JSON.parse(readFileSync(statePath, "utf8")) as Array<Record<string, unknown>>
-        const legacyId = "legacy-claude-1"
+        const legacyId = "legacy-default-1"
         const legacyWt = join(h.home, "apps", "wt", "claude-companion", legacyId)
         mkdirSync(legacyWt, { recursive: true })
-        recs.push({
-          taskId: legacyId, repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
-          title: "Legacy", builder: "b", model: null, branch: `dispatch/${legacyId}`,
-          worktree: legacyWt, sessionId: "legacy-claude-sid", status: "completed", turnCount: 1,
-          step: "Turn completed", pct: 100, result: "ok", prUrl: null, error: null,
-          startedAt: 1, updatedAt: 1, completedAt: 1, sessionStarted: true,
-        })
+        const legacyClaudeId = "legacy-claude-explicit-1"
+        const legacyClaudeWt = join(h.home, "apps", "wt", "claude-companion", legacyClaudeId)
+        mkdirSync(legacyClaudeWt, { recursive: true })
+        recs.push(
+          {
+            taskId: legacyId, repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
+            title: "Legacy", builder: "b", model: null, branch: `dispatch/${legacyId}`,
+            worktree: legacyWt, sessionId: "legacy-default-sid", status: "completed", turnCount: 1,
+            step: "Turn completed", pct: 100, result: "ok", prUrl: null, error: null,
+            startedAt: 1, updatedAt: 1, completedAt: 1, sessionStarted: true,
+          },
+          {
+            taskId: legacyClaudeId, repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
+            title: "Legacy Claude", builder: "b", family: "claude", model: "claude-sonnet-5-5", branch: `dispatch/${legacyClaudeId}`,
+            worktree: legacyClaudeWt, sessionId: "legacy-claude-sid", status: "completed", turnCount: 1,
+            step: "Turn completed", pct: 100, result: "ok", prUrl: null, error: null,
+            startedAt: 1, updatedAt: 1, completedAt: 1, sessionStarted: true,
+          },
+        )
         writeFileSync(statePath, JSON.stringify(recs))
         const reloaded = createWorkerSupervisor({
           host: "mac", home: h.home, now: () => Date.now(), uuid: () => "u", trust: () => {}, reportJob: () => {},
           sh: async () => ({ ok: true, out: "origin/main\n", err: "", code: 0 }),
           spawnWorker: (o) => { h.spawned.push(o); return { pid: 0, kill() {} } },
         })
-        expect(reloaded.getTask(legacyId)?.family).toBe("claude")
+        const migrated = reloaded.getTask(legacyId)!
+        expect(migrated.family).toBe("gemini")
+        expect(migrated.sessionId).not.toBe("legacy-default-sid")
+        expect(reloaded.getTask(legacyClaudeId)?.family).toBe("claude")
+
+        // Follow-up turn on the migrated untyped legacy row must NOT pass the old Claude UUID to agy --conversation
+        const beforeSpawnCount = h.spawned.length
+        const followUp = await reloaded.dispatchTask({ taskId: legacyId, repo: "claude-companion", prompt: "Continue on Gemini" })
+        expect(followUp.ok).toBe(true)
+        const followSpawn = h.spawned[beforeSpawnCount]!
+        expect(followSpawn.cmd).toMatch(/(^|\/)agy$/)
+        expect(followSpawn.args).not.toContain("--conversation")
+        expect(followSpawn.args).not.toContain("legacy-default-sid")
+        followSpawn.onExit(0, null)
+
+        // Attached surviving legacy untyped Claude worker stays "claude" while alive; subsequent Gemini follow-up starts fresh (never agy --conversation <claude-uuid>)
+        const { restoreTask } = await import("./worker-task")
+        const attachedLegacy = restoreTask({
+          taskId: "legacy-attached-1", repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
+          title: "Surviving Claude", builder: "b", model: null, branch: "dispatch/legacy-attached-1",
+          worktree: legacyWt, sessionId: "claude-live-uuid", status: "running", turnCount: 1,
+          step: "Working", pct: 50, result: "", prUrl: null, error: null,
+          startedAt: 1, updatedAt: 1, completedAt: null, sessionStarted: true,
+        }, Date.now(), true, 4242, "id-4242")
+        expect(attachedLegacy.family).toBe("claude")
+        expect(attachedLegacy.sessionId).toBe("claude-live-uuid")
+        expect(attachedLegacy.sessionStarted).toBe(true)
+
+        const detachedLegacy = restoreTask({
+          taskId: "legacy-detached-1", repo: "claude-companion", repoDir: join(h.home, "claude-companion"),
+          title: "Detached Claude", builder: "b", model: null, branch: "dispatch/legacy-detached-1",
+          worktree: legacyWt, sessionId: "claude-dead-uuid", status: "completed", turnCount: 1,
+          step: "Done", pct: 100, result: "ok", prUrl: null, error: null,
+          startedAt: 1, updatedAt: 1, completedAt: 2, sessionStarted: true,
+        }, Date.now(), false, null, null)
+        expect(detachedLegacy.family).toBe("gemini")
+        expect(detachedLegacy.sessionStarted).toBe(false)
+        expect(detachedLegacy.sessionId).not.toBe("claude-dead-uuid")
       } finally { rmSync(h.home, { recursive: true, force: true }) }
     })
 
-    test("an agy model label ('Gemini 4 Hydrogen (High)') maps to its slug; unknown or shell-shaped labels stay invalid_model", async () => {
+    test("an agy model label ('Gemini 4 Hydrogen (High)', 'Gemini Helium (XHigh)', 'Orchestrator (Neon)') maps to its slug; unknown or shell-shaped labels stay invalid_model", async () => {
       const h = harness()
       try {
         const d = await h.sup.dispatchTask({ taskId: "agy-label", repo: "claude-companion", prompt: "Build", model: "Gemini 4 Hydrogen (High)" })
         expect(d.ok && [d.task.family, d.task.model]).toEqual(["gemini", "gemini-4-hydrogen-high"])
-        const args = h.spawned[0]!.args
-        expect(args[args.indexOf("--model") + 1]).toBe("gemini-4-hydrogen-high")
+        expect(h.spawned[0]!.args[h.spawned[0]!.args.indexOf("--model") + 1]).toBe("gemini-4-hydrogen-high")
         h.spawned[0]!.onExit(0, null)
+
+        const dHelium = await h.sup.dispatchTask({ taskId: "agy-helium", repo: "claude-companion", prompt: "Build", model: "Gemini Helium (XHigh)" })
+        expect(dHelium.ok && [dHelium.task.family, dHelium.task.model]).toEqual(["gemini", "gemini-helium-xhigh"])
+        expect(h.spawned[1]!.args[h.spawned[1]!.args.indexOf("--model") + 1]).toBe("gemini-helium-xhigh")
+        h.spawned[1]!.onExit(0, null)
+
+        const dOrchNeon = await h.sup.dispatchTask({ taskId: "agy-orch-neon", repo: "claude-companion", prompt: "Build", model: "Orchestrator (Neon)" })
+        expect(dOrchNeon.ok && [dOrchNeon.task.family, dOrchNeon.task.model]).toEqual(["gemini", "gemini-pro-orchestrator-neon"])
+        expect(h.spawned[2]!.args[h.spawned[2]!.args.indexOf("--model") + 1]).toBe("gemini-pro-orchestrator-neon")
+        h.spawned[2]!.onExit(0, null)
+
         for (const bad of ["Gemini 4 Hydrogen (High); rm -rf ~", "$(id)", "Gemini 9 Unknown (High)", "gemini-4-hydrogen-high `id`"]) {
           const r = await h.sup.dispatchTask({ taskId: "agy-bad", repo: "claude-companion", prompt: "Build", model: bad })
           expect(r).toEqual({ ok: false, status: 400, error: "invalid_model" })
         }
-        expect(h.spawned).toHaveLength(1)
+        expect(h.spawned).toHaveLength(3)
       } finally { rmSync(h.home, { recursive: true, force: true }) }
     })
 

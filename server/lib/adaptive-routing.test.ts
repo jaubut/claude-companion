@@ -88,6 +88,31 @@ describe("Phase 4: Deterministic Fast Classifier & Route Tiers", () => {
     expect(normalizeAgyCliModelFlag(deepAudit.cliModelFlag)).toBe("gemini-4-hydrogen-high")
     expect(resolveTierTimeoutMs("tier3_deep", 60_000)).toBe(TIER3_MIN_TIMEOUT_MS)
   })
+
+  test("allows gemini-helium (all tiers) and Orchestrator (Neon) overrides without silently downgrading", () => {
+    const t1 = classifyPromptRoute("What is the status?", {
+      env: { COMPANION_TIER1_MODEL: "gemini-helium-low", COMPANION_TIER1_AGY_MODEL: "Gemini Helium (Low)" },
+    })
+    expect(t1.modelId).toBe("gemini-helium")
+    expect(t1.cliModelFlag).toBe("gemini-helium-low")
+
+    const t2 = classifyPromptRoute("Fix the null check in server/lib/ops-triage.ts.", {
+      env: { COMPANION_TIER2_MODEL: "gemini-4-helium-medium", COMPANION_TIER2_AGY_MODEL: "gemini-helium-medium" },
+    })
+    expect(t2.modelId).toBe("gemini-helium")
+    expect(t2.cliModelFlag).toBe("gemini-helium-medium")
+
+    const t3 = classifyPromptRoute("Run a cross-repo security audit across the orchestrator.", {
+      env: { COMPANION_TIER3_MODEL: "gemini-helium-xhigh", COMPANION_TIER3_AGY_MODEL: "Gemini Helium (XHigh)" },
+    })
+    expect(t3.modelId).toBe("gemini-helium")
+    expect(t3.cliModelFlag).toBe("gemini-helium-xhigh")
+
+    const orchNeon = classifyPromptRoute("Run a cross-repo security audit across the orchestrator.", {
+      env: { COMPANION_TIER3_AGY_MODEL: "Orchestrator (Neon)" },
+    })
+    expect(orchNeon.cliModelFlag).toBe("gemini-pro-orchestrator-neon")
+  })
 })
 
 describe("Phase 4: Gemini 4 API Hygiene Checklist", () => {

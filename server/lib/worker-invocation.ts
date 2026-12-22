@@ -166,9 +166,8 @@ export function resolveWorkerFamily(opts: { family?: string; agent?: string; mod
   const rawModel = opts.model?.trim().toLowerCase() ?? ""
   if (/^(claude-|opus|sonnet|haiku|fable)/.test(rawModel)) return "claude"
   if (/^(gpt-|o1\b|o3\b|o4\b|codex)/.test(rawModel)) return "codex"
-  if (/^(gemini[- ]|orchestrator)/.test(rawModel)) return "gemini"
+  if (/^(gemini[- ]|helium\b|orchestrator)/.test(rawModel)) return "gemini"
   if (/^(kimi[-/. ]|k[23][-.])/.test(rawModel)) return "kimi"
-  if (rawAgent) return "claude"
   return "gemini"
 }
 
@@ -177,7 +176,7 @@ export function modelFitsFamily(model: string, family: WorkerFamily): boolean {
   const m = model.trim().toLowerCase()
   const implied = /^(claude-|opus|sonnet|haiku|fable)/.test(m) ? "claude"
     : /^(gpt-|o1\b|o3\b|o4\b|codex)/.test(m) ? "codex"
-    : /^(gemini|orchestrator)/.test(m) ? "gemini"
+    : /^(gemini|helium\b|orchestrator)/.test(m) ? "gemini"
     : /^(kimi[-/. ]|k[23][-.])/.test(m) ? "kimi" : null
   return implied === null || implied === family
 }
@@ -213,18 +212,35 @@ export function buildHeadlessCodexArgs(opts: { prompt: string; sessionId: string
 export function normalizeAgyCliModelFlag(raw: string): string {
   const trimmed = raw.trim()
   const lower = trimmed.toLowerCase()
-  if (/^gemini-(?:4-(?:hydrogen|neon|carbon|argon)-(?:x?high|medium|low)|3\.8-flash-(?:high|medium|low)|pro-orchestrator(?:-argon)?)$/.test(lower)) return lower
+  if (/^gemini-(?:4-(?:hydrogen|neon|carbon|argon)-(?:x?high|medium|low)|helium-(?:x?high|medium|low)|3\.8-flash-(?:high|medium|low)|pro-orchestrator(?:-argon|-neon)?)$/.test(lower)) return lower
+  const helium4 = /^gemini-4-helium-(x?high|medium|low)$/.exec(lower)
+  if (helium4) return `gemini-helium-${helium4[1]}`
   const map: Record<string, string> = {
     "orchestrator (carbon)": "gemini-pro-orchestrator", "orchestrator": "gemini-pro-orchestrator",
     "orchestrator (argon)": "gemini-pro-orchestrator-argon",
+    "orchestrator (neon)": "gemini-pro-orchestrator-neon", "orchestrator-neon": "gemini-pro-orchestrator-neon",
+    "gemini helium (xhigh)": "gemini-helium-xhigh", "gemini helium (high)": "gemini-helium-high",
+    "gemini helium (medium)": "gemini-helium-medium", "gemini helium (low)": "gemini-helium-low",
+    "gemini 4 helium (xhigh)": "gemini-helium-xhigh", "gemini 4 helium (high)": "gemini-helium-high",
+    "gemini 4 helium (medium)": "gemini-helium-medium", "gemini 4 helium (low)": "gemini-helium-low",
+    "gemini helium": "gemini-helium-high", "gemini-helium": "gemini-helium-high",
+    "gemini 4 helium": "gemini-helium-high", "gemini-4-helium": "gemini-helium-high",
+    "helium": "gemini-helium-high", "helium xhigh": "gemini-helium-xhigh", "helium high": "gemini-helium-high",
+    "helium medium": "gemini-helium-medium", "helium low": "gemini-helium-low",
     "gemini 4 hydrogen (high)": "gemini-4-hydrogen-high", "gemini 4 hydrogen (xhigh)": "gemini-4-hydrogen-xhigh",
     "gemini 4 hydrogen (medium)": "gemini-4-hydrogen-medium", "gemini 4 hydrogen (low)": "gemini-4-hydrogen-low",
+    "gemini hydrogen (high)": "gemini-4-hydrogen-high", "gemini hydrogen (xhigh)": "gemini-4-hydrogen-xhigh",
+    "gemini hydrogen (medium)": "gemini-4-hydrogen-medium", "gemini hydrogen (low)": "gemini-4-hydrogen-low",
     "gemini 4 neon (xhigh)": "gemini-4-neon-xhigh", "gemini 4 neon (high)": "gemini-4-neon-high",
     "gemini 4 neon (medium)": "gemini-4-neon-medium", "gemini 4 neon (low)": "gemini-4-neon-low",
+    "gemini neon (xhigh)": "gemini-4-neon-xhigh", "gemini neon (high)": "gemini-4-neon-high",
+    "gemini neon (medium)": "gemini-4-neon-medium", "gemini neon (low)": "gemini-4-neon-low",
     "gemini 4 neon": "gemini-4-neon-high", "gemini-4-neon": "gemini-4-neon-high",
     "gemini 4 carbon (xhigh)": "gemini-4-carbon-xhigh",
     "gemini 4 carbon (high)": "gemini-4-carbon-high", "gemini 4 carbon (medium)": "gemini-4-carbon-medium",
     "gemini 4 carbon (low)": "gemini-4-carbon-low", "gemini 4 carbon": "gemini-4-carbon-high", "gemini-4-carbon": "gemini-4-carbon-high",
+    "gemini carbon (high)": "gemini-4-carbon-high", "gemini carbon (medium)": "gemini-4-carbon-medium",
+    "gemini carbon (low)": "gemini-4-carbon-low", "gemini carbon": "gemini-4-carbon-high",
     "gemini 4 argon (xhigh)": "gemini-4-argon-xhigh",
     "gemini 4 argon (high)": "gemini-4-argon-high", "gemini 4 argon (medium)": "gemini-4-argon-medium",
     "gemini 4 argon (low)": "gemini-4-argon-low", "gemini 4 argon": "gemini-4-argon-high", "gemini-4-argon": "gemini-4-argon-high",

@@ -7,38 +7,39 @@ import { type SessionPane, sessionPaneOf } from "../lib/session-pane"
 import { dialogWatcher } from "../wiring/dialogs"
 import { checked, jsonObject } from "../lib/json-body"
 import { AGY_BRAIN_TASK_ID, getAgyBrainModel, setAgyBrainModel } from "../lib/agy-feed"
+import { isBrainModelPinned } from "../lib/brain-model"
 import { getBrainModel, setBrainModel } from "../wiring/brain"
 import { workerSupervisor } from "../wiring/worker-mcp"
 import { isDeskRow } from "../lib/desk-runner"
+import { DEFAULT_GEMINI_WORKER_MODEL } from "../lib/worker-invocation"
 import { deskRunner } from "../wiring/desk-deliver"
 
 interface HeadlessModelEntry {
   id: string
-  family: "claude" | "codex" | "gemini" | "kimi"
+  family: "codex" | "gemini" | "kimi"
   text: string
   aliases: string[]
 }
 
 const HEADLESS_MODELS: HeadlessModelEntry[] = [
-  { id: "auto", family: "claude", text: "Auto (Jev Router) · Opus for planning & complex work, Sonnet for routine", aliases: ["auto", "jev"] },
-  { id: "claude-opus-5-5", family: "claude", text: "Opus 5.5 · Most capable for complex work", aliases: ["opus", "claude-opus-5-5", "opus 5.5"] },
-  { id: "claude-sonnet-5-5", family: "claude", text: "Sonnet 5.5 · Best for everyday tasks", aliases: ["sonnet", "claude-sonnet-5-5", "sonnet 5.5"] },
-  { id: "claude-fable-5-1", family: "claude", text: "Fable 5.1 · Fast & expressive", aliases: ["fable", "claude-fable-5-1", "fable 5.1"] },
-  { id: "claude-haiku-4-5", family: "claude", text: "Haiku 4.5 · Fastest for quick answers", aliases: ["haiku", "claude-haiku-4-5", "haiku 4.5"] },
-  { id: "claude-sonnet-5", family: "claude", text: "Sonnet 5 · Previous generation Sonnet", aliases: ["claude-sonnet-5", "sonnet 5"] },
-  { id: "claude-opus-5", family: "claude", text: "Opus 5 · Previous generation Opus", aliases: ["claude-opus-5", "opus 5"] },
+  { id: "auto", family: "gemini", text: "Auto (Jev Router) · Gemini Neon for planning, Carbon for routine", aliases: ["auto", "jev", "gemini-4-carbon-low"] },
   { id: "gpt-5.4", family: "codex", text: "GPT-5.4 (Codex) · OpenAI flagship coding agent", aliases: ["gpt-5.4", "codex"] },
   { id: "o3", family: "codex", text: "o3 (Codex) · Deep reasoning model", aliases: ["o3"] },
+  { id: "gemini-pro-orchestrator-neon", family: "gemini", text: "Orchestrator (Neon) · Frontier multi-agent /boost engine", aliases: ["gemini-pro-orchestrator-neon", "orchestrator (neon)", "orchestrator-neon"] },
   { id: "gemini-pro-orchestrator", family: "gemini", text: "Orchestrator (Carbon) · Multi-agent /boost engine", aliases: ["gemini-pro-orchestrator", "orchestrator", "orchestrator (carbon)"] },
   { id: "gemini-pro-orchestrator-argon", family: "gemini", text: "Orchestrator (Argon) · Fast multi-agent /boost engine", aliases: ["gemini-pro-orchestrator-argon", "orchestrator (argon)"] },
-  { id: "gemini-4-neon-xhigh", family: "gemini", text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", aliases: ["gemini-4-neon-xhigh", "gemini 4 neon (xhigh)"] },
-  { id: "gemini-4-hydrogen-high", family: "gemini", text: "Gemini 4 Hydrogen (High) · Deepest reasoning", aliases: ["gemini-4-hydrogen-high", "gemini 4 hydrogen (high)", "hydrogen"] },
+  { id: "gemini-4-neon-xhigh", family: "gemini", text: "Gemini 4 Neon (XHigh) · Highest-quality Brain reasoning", aliases: ["gemini-4-neon-xhigh", "gemini 4 neon (xhigh)", "gemini neon (xhigh)"] },
+  { id: "gemini-helium-xhigh", family: "gemini", text: "Gemini Helium (XHigh) · Flagship Helium deep reasoning", aliases: ["gemini-helium-xhigh", "gemini helium (xhigh)", "gemini-4-helium-xhigh", "helium xhigh"] },
+  { id: "gemini-helium-high", family: "gemini", text: "Gemini Helium (High) · Deep Helium reasoning", aliases: ["gemini-helium-high", "gemini helium (high)", "gemini-4-helium-high", "gemini-helium", "gemini helium", "helium"] },
+  { id: "gemini-helium-medium", family: "gemini", text: "Gemini Helium (Medium) · Balanced Helium reasoning", aliases: ["gemini-helium-medium", "gemini helium (medium)", "gemini-4-helium-medium", "helium medium"] },
+  { id: "gemini-helium-low", family: "gemini", text: "Gemini Helium (Low) · Fast low-effort Helium", aliases: ["gemini-helium-low", "gemini helium (low)", "gemini-4-helium-low", "helium low"] },
+  { id: "gemini-4-hydrogen-high", family: "gemini", text: "Gemini 4 Hydrogen (High) · Deepest reasoning", aliases: ["gemini-4-hydrogen-high", "gemini 4 hydrogen (high)", "gemini hydrogen (high)", "hydrogen"] },
   { id: "Gemini 4 Argon (Low)", family: "gemini", text: "Gemini 4 Argon (Low) · Fast low-effort reasoning", aliases: ["gemini-4-argon-low", "gemini 4 argon (low)", "gemini-4-argon", "gemini 4 argon"] },
   { id: "Gemini 4 Argon (Medium)", family: "gemini", text: "Gemini 4 Argon (Medium) · Balanced reasoning", aliases: ["gemini-4-argon-medium", "gemini 4 argon (medium)"] },
   { id: "Gemini 4 Argon (High)", family: "gemini", text: "Gemini 4 Argon (High) · Deep reasoning", aliases: ["gemini-4-argon-high", "gemini 4 argon (high)"] },
-  { id: "Gemini 4 Carbon (Low)", family: "gemini", text: "Gemini 4 Carbon (Low) · Fast low-effort Brain default", aliases: ["gemini-4-carbon-low", "gemini 4 carbon (low)", "gemini-4-carbon", "gemini 4 carbon"] },
-  { id: "Gemini 4 Carbon (Medium)", family: "gemini", text: "Gemini 4 Carbon (Medium) · Balanced frontier multimodal", aliases: ["gemini-4-carbon-medium", "gemini 4 carbon (medium)"] },
-  { id: "Gemini 4 Carbon (High)", family: "gemini", text: "Gemini 4 Carbon (High) · Frontier multimodal", aliases: ["gemini-4-carbon-high", "gemini 4 carbon (high)"] },
+  { id: "Gemini 4 Carbon (Low)", family: "gemini", text: "Gemini 4 Carbon (Low) · Fast low-effort Brain default", aliases: ["gemini-4-carbon-low", "gemini 4 carbon (low)", "gemini carbon (low)", "gemini-4-carbon", "gemini 4 carbon"] },
+  { id: "Gemini 4 Carbon (Medium)", family: "gemini", text: "Gemini 4 Carbon (Medium) · Balanced frontier multimodal", aliases: ["gemini-4-carbon-medium", "gemini 4 carbon (medium)", "gemini carbon (medium)"] },
+  { id: "Gemini 4 Carbon (High)", family: "gemini", text: "Gemini 4 Carbon (High) · Frontier multimodal", aliases: ["gemini-4-carbon-high", "gemini 4 carbon (high)", "gemini carbon (high)"] },
   { id: "Gemini 3.8 Flash (High)", family: "gemini", text: "Gemini 3.8 Flash (High) · High-speed agentic", aliases: ["gemini-3.8-flash-high", "gemini 3.8 flash (high)", "gemini 3.8 flash"] },
   { id: "gemini-3.1-pro-preview", family: "gemini", text: "Gemini 3.1 Pro · Google flagship multimodal agent", aliases: ["gemini-3.1-pro-preview", "gemini"] },
   { id: "kimi-code/kimi-for-coding", family: "kimi", text: "Kimi for Coding · Kimi subscription default", aliases: ["kimi", "kimi-for-coding", "kimi-code/kimi-for-coding"] },
@@ -57,33 +58,33 @@ function isHeadlessSession(session: Session | null): boolean {
 
 // The one filter both open and set use, so an index round-trips.
 function headlessCatalogFor(session: Session): HeadlessModelEntry[] {
-  // A desk turn passes the id as --model: its own family, never the router's "auto".
-  if (isDeskRow(session)) return HEADLESS_MODELS.filter((m) => m.family === session.agent && m.id !== "auto")
+  // A desk turn passes the id as --model: its own family (never "auto"); legacy Claude rows safely fall back to Gemini.
+  if (isDeskRow(session)) {
+    const familyModels = HEADLESS_MODELS.filter((m) => m.family === session.agent && m.id !== "auto")
+    return familyModels.length ? familyModels : HEADLESS_MODELS.filter((m) => m.family === "gemini" && m.id !== "auto")
+  }
   if (session.taskId === "brain") {
-    const pins = new Set(["gemini-4-neon-xhigh", "kimi-code/k3.1-pro", "claude-opus-5-5"])
+    const pins = new Set(["auto", "gemini-4-neon-xhigh", "gemini-helium-xhigh", "kimi-code/k3.1-pro"])
     return HEADLESS_MODELS.filter((m) => pins.has(m.id))
   }
   if (session.taskId === AGY_BRAIN_TASK_ID || (!session.taskId && session.agent === "gemini")) {
-    return HEADLESS_MODELS.filter((m) => m.family === "gemini")
+    return HEADLESS_MODELS.filter((m) => m.family === "gemini" && m.id !== "auto")
   }
-  if (session.taskId) return HEADLESS_MODELS.filter((m) => m.id !== "auto")
-  return HEADLESS_MODELS
+  return HEADLESS_MODELS.filter((m) => m.id !== "auto")
 }
 
 function buildHeadlessChoices(session: Session): ModelChoice[] {
   const catalog = headlessCatalogFor(session)
-  const fallbackModel = session.agent === "claude"
-    ? "claude-opus-5-5"
-    : session.agent === "codex"
-      ? "gpt-5.4"
-      : session.agent === "kimi"
-        ? "kimi-code/kimi-for-coding"
-        : session.taskId === "brain"
-          ? "gemini-4-carbon-low"
-          : "gemini-4-carbon-high"
+  const fallbackModel = session.agent === "codex"
+    ? "gpt-5.4"
+    : session.agent === "kimi"
+      ? "kimi-code/kimi-for-coding"
+      : session.taskId === "brain"
+        ? "auto"
+        : DEFAULT_GEMINI_WORKER_MODEL
   const rawCurrent = (
     session.taskId === "brain"
-      ? (session.model || getBrainModel())
+      ? (isBrainModelPinned() ? (session.model || getBrainModel()) : "auto")
       : session.taskId === AGY_BRAIN_TASK_ID
         ? (session.model || getAgyBrainModel())
         : (session.taskId ? workerSupervisor.getTask(session.taskId)?.model : null) || deskRunner.modelFor(session.sessionId) || session.model || fallbackModel
@@ -239,13 +240,24 @@ export async function handleModelRoute(req: Request, url: URL): Promise<Response
       const picked = catalog[index]!
       if (isDeskRow(session)) {
         // Hooks overwrite Session.model each turn: the pick lives in the desk runner, the pill follows the next reply.
+        // If a legacy Claude desk row switches to Gemini, migrate its session record to agent:"gemini" so subsequent turns run via agy.
         deskRunner.setModel(session.sessionId, picked.id)
+        let responseKey = session.key
+        if (session.agent !== picked.family) {
+          const recorded = recordSession({ ...session, agent: picked.family, model: picked.id }, { sessionIdConfirmed: true })
+          responseKey = recorded?.key ?? session.key
+          if (responseKey !== session.key) removeSessionByKey(session.key)
+        } else {
+          setSessionModel(session.key, picked.id)
+        }
         log(`set (desk) → "${picked.id}" scope=${scope} on ${session.label || session.key}`)
-        return Response.json({ ok: true, key: session.key, scope, chosen: { index, text: picked.text, current: true } })
+        return Response.json({ ok: true, key: responseKey, scope, chosen: { index, text: picked.text, current: true } })
       }
       let selectedSession = session
+      let persistedModel = picked.id
       if (session.taskId === "brain") {
         setBrainModel(picked.id)
+        if (picked.id === "auto") persistedModel = getBrainModel()
       } else if (session.taskId === AGY_BRAIN_TASK_ID) {
         setAgyBrainModel(picked.id)
       } else if (session.taskId) {
@@ -254,8 +266,8 @@ export async function handleModelRoute(req: Request, url: URL): Promise<Response
           ...session, agent: picked.family, sessionId: task?.sessionId ?? session.sessionId,
         }
       }
-      setSessionModel(selectedSession.key, picked.id)
-      const recorded = recordSession({ ...selectedSession, model: picked.id }, { sessionIdConfirmed: true })
+      setSessionModel(selectedSession.key, persistedModel)
+      const recorded = recordSession({ ...selectedSession, model: persistedModel }, { sessionIdConfirmed: true })
       const responseKey = recorded?.key ?? selectedSession.key
       if (responseKey !== session.key) removeSessionByKey(session.key)
       const chosen: ModelChoice = { index, text: picked.text, current: true }

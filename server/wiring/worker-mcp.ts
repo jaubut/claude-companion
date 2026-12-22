@@ -30,7 +30,7 @@ import { dispatchWiring } from "./dispatch"
 import { orchEmit } from "./orchestrator"
 
 const DEFAULT_FAMILY_MODELS = {
-  claude: "claude-sonnet-5-5",
+  claude: "",
   codex: "gpt-5.4",
   gemini: DEFAULT_GEMINI_WORKER_MODEL,
   kimi: "kimi-code/kimi-for-coding",
