@@ -1,5 +1,8 @@
+import { type ApnsPayload, apnsConfigured } from "./apns"
 import { BRAIN_THREAD } from "./brain"
+import { a2uiCardPushPayload } from "./notification-payloads"
 import { type Turn, type TurnCard, appendTurn, findA2UITurn, findAllA2UITurns, getTurn, setTurnCard } from "./orchestrator-chat"
+import { pushToAll } from "./push"
 import { broadcast as defaultBroadcast } from "../state"
 import { orchEmit } from "../wiring/orchestrator"
 
@@ -384,6 +387,7 @@ export interface A2UIEngineDeps {
   setCard?: typeof setTurnCard
   broadcast?: (frame: Record<string, unknown>) => void
   emitTurn?: (turn: Turn) => void
+  push?: (payload: ApnsPayload) => void
   /** Optional target turnId so updates mutate and broadcast for an exact turn even when surfaceIds collide. */
   turnId?: string
 }
@@ -416,6 +420,11 @@ export function createSurfaceTurn(
   }
   const turn = append("orchestrator", input.text, null, input.threadId ?? BRAIN_THREAD, card)
   emit(turn)
+  const pushPayload = a2uiCardPushPayload(turn, getSurfaceDataModel(card))
+  if (pushPayload) {
+    if (deps.push) deps.push(pushPayload)
+    else if (apnsConfigured()) void pushToAll(pushPayload)
+  }
   return turn
 }
 

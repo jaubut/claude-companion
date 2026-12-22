@@ -267,7 +267,7 @@
         },
         {
           "path": "lib/a2ui.ts",
-          "lines": 571,
+          "lines": 580,
           "kind": "lib",
           "exports": [
             "A2UI_VERSION",
@@ -315,8 +315,11 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/apns.ts",
             "lib/brain.ts",
+            "lib/notification-payloads.ts",
             "lib/orchestrator-chat.ts",
+            "lib/push.ts",
             "state.ts",
             "wiring/orchestrator.ts"
           ],
@@ -560,17 +563,24 @@
         },
         {
           "path": "lib/apns.ts",
-          "lines": 285,
+          "lines": 393,
           "kind": "lib",
           "exports": [
             "brokerConfigured",
             "apnsConfigured",
+            "invalidateApnsJwt",
+            "resetApnsAuthForTests",
             "ApnsPayload",
             "ApnsResult",
             "APNS_CONNECT_OPTIONS",
             "disableAutoSelectFamily",
+            "resolveInterruptionLevel",
+            "buildApnsBody",
+            "ApnsConnect",
             "getSession",
             "closeApnsSessions",
+            "DirectApnsDeps",
+            "sendApnsDirect",
             "sendApns"
           ],
           "state": [
@@ -4374,6 +4384,30 @@
           "externals": []
         },
         {
+          "path": "lib/notification-payloads.ts",
+          "lines": 120,
+          "kind": "lib",
+          "exports": [
+            "formatNotificationExcerpt",
+            "brainReplyPushPayload",
+            "a2uiCardPushPayload",
+            "workerTerminalPushPayload"
+          ],
+          "state": [],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [
+            "lib/apns.ts",
+            "lib/orchestrator-chat.ts",
+            "lib/worker-task.ts"
+          ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
           "path": "lib/ops-triage.ts",
           "lines": 327,
           "kind": "lib",
@@ -4924,10 +4958,13 @@
         },
         {
           "path": "lib/push.ts",
-          "lines": 28,
+          "lines": 92,
           "kind": "lib",
           "exports": [
             "PushDispatchResult",
+            "PushDeps",
+            "pushDeps",
+            "maskDeviceToken",
             "pushToAll"
           ],
           "state": [],
@@ -4937,7 +4974,8 @@
           "apiCalls": [],
           "imports": [
             "lib/push-tokens.ts",
-            "lib/apns.ts"
+            "lib/apns.ts",
+            "lib/log.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -8406,7 +8444,7 @@
         },
         {
           "path": "routes/api.ts",
-          "lines": 444,
+          "lines": 450,
           "kind": "route-host",
           "exports": [
             "handleApiRoute"
@@ -10483,7 +10521,7 @@
         },
         {
           "path": "wiring/brain.ts",
-          "lines": 598,
+          "lines": 600,
           "kind": "lib",
           "exports": [
             "BrainStatus",
@@ -10528,6 +10566,7 @@
             "lib/spawn-session.ts",
             "lib/push.ts",
             "lib/apns.ts",
+            "lib/notification-payloads.ts",
             "wiring/gauge.ts",
             "wiring/orchestrator.ts",
             "wiring/dispatch.ts",
@@ -11083,7 +11122,7 @@
         },
         {
           "path": "wiring/receipt-qa.ts",
-          "lines": 48,
+          "lines": 49,
           "kind": "lib",
           "exports": [
             "ReceiptQaSinks",
@@ -11508,11 +11547,12 @@
         },
         {
           "path": "wiring/worker-mcp.ts",
-          "lines": 228,
+          "lines": 247,
           "kind": "lib",
           "exports": [
             "syncWorkerTaskToSqld",
             "supervisorStateFile",
+            "notifyWorkerTerminal",
             "workerSupervisor",
             "runWorktreeSweep",
             "startWorkerSessionPrune",
@@ -11533,7 +11573,10 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "lib/apns.ts",
             "lib/brain.ts",
+            "lib/notification-payloads.ts",
+            "lib/push.ts",
             "lib/dashboard-client.ts",
             "lib/dashboard-dispatch.ts",
             "lib/dispatch-tasks.ts",
@@ -11866,6 +11909,7 @@
             "routes/orchestrator.ts#POST /api/orchestrator/send",
             "routes/worker-mcp.ts",
             "routes/worker-mcp.ts#* /hooks/brain/workers-mcp",
+            "wiring/worker-mcp.ts",
             "ws.ts"
           ]
         },
@@ -12505,6 +12549,7 @@
             "lib/context-pruning.ts",
             "lib/dispatch-poller.ts",
             "lib/front-door.ts",
+            "lib/notification-payloads.ts",
             "lib/orchestrator-brain.ts",
             "lib/worker-blocked.ts",
             "wiring/body.ts",
@@ -12950,6 +12995,22 @@
             "lib/a2ui-pr-state.ts"
           ]
         },
+        "ApnsPayload": {
+          "module": "lib/apns.ts",
+          "callers": [
+            "lib/a2ui.ts",
+            "lib/body-alert.ts",
+            "lib/body-investigate-engine.ts",
+            "lib/dispatch-poller.ts",
+            "lib/notification-payloads.ts",
+            "lib/push.ts",
+            "lib/worker-blocked.ts",
+            "wiring/body.ts",
+            "wiring/brain.ts",
+            "wiring/receipt-qa.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
         "TurnCard": {
           "module": "lib/orchestrator-chat.ts",
           "callers": [
@@ -12957,6 +13018,49 @@
             "lib/dispatch-poller.ts",
             "lib/worker-blocked.ts",
             "routes/orchestrator.ts"
+          ]
+        },
+        "a2uiCardPushPayload": {
+          "module": "lib/notification-payloads.ts",
+          "callers": [
+            "lib/a2ui.ts"
+          ]
+        },
+        "apnsConfigured": {
+          "module": "lib/apns.ts",
+          "callers": [
+            "lib/a2ui.ts",
+            "lib/push.ts",
+            "routes/api.ts#POST /api/register-token",
+            "routes/api.ts#GET /api/push/tokens",
+            "routes/hooks.ts#POST /hooks/stop",
+            "wiring/auto-compact.ts",
+            "wiring/body-investigate.ts",
+            "wiring/body.ts",
+            "wiring/brain.ts",
+            "wiring/dispatch.ts",
+            "wiring/events.ts",
+            "wiring/worker-mcp.ts"
+          ]
+        },
+        "pushToAll": {
+          "module": "lib/push.ts",
+          "callers": [
+            "lib/a2ui.ts",
+            "lib/records-expiry.ts",
+            "lib/secret-requests.ts",
+            "routes/api.ts#POST /api/push/test",
+            "routes/api.ts#POST /api/push/broadcast",
+            "routes/hooks.ts#POST /hooks/stop",
+            "wiring/auto-compact.ts",
+            "wiring/body-investigate.ts",
+            "wiring/body.ts",
+            "wiring/brain.ts",
+            "wiring/dispatch.ts",
+            "wiring/events.ts",
+            "wiring/receipt-qa.ts",
+            "wiring/worker-blocked.ts",
+            "wiring/worker-mcp.ts"
           ]
         },
         "PathState": {
@@ -13448,6 +13552,7 @@
             "lib/media.ts",
             "lib/merge-gate.ts",
             "lib/orphan-question.ts",
+            "lib/push.ts",
             "lib/question-hook.ts",
             "lib/receipt-capture.ts",
             "lib/receipt-qa-worker.ts",
@@ -14045,19 +14150,6 @@
             "lib/body-investigate-engine.ts",
             "routes/body.ts",
             "wiring/body-agent.ts"
-          ]
-        },
-        "ApnsPayload": {
-          "module": "lib/apns.ts",
-          "callers": [
-            "lib/body-alert.ts",
-            "lib/body-investigate-engine.ts",
-            "lib/dispatch-poller.ts",
-            "lib/push.ts",
-            "lib/worker-blocked.ts",
-            "wiring/body.ts",
-            "wiring/brain.ts",
-            "wiring/receipt-qa.ts"
           ]
         },
         "localBodyHost": {
@@ -16432,6 +16524,13 @@
             "lib/note-media.ts"
           ]
         },
+        "SupervisedTaskSnapshot": {
+          "module": "lib/worker-task.ts",
+          "callers": [
+            "lib/notification-payloads.ts",
+            "lib/worker-supervisor.ts"
+          ]
+        },
         "jevKeySources": {
           "module": "lib/jev.ts",
           "callers": [
@@ -16654,19 +16753,28 @@
             "wiring/resolver.ts"
           ]
         },
-        "apnsConfigured": {
+        "resolveInterruptionLevel": {
           "module": "lib/apns.ts",
           "callers": [
-            "lib/push.ts",
-            "routes/api.ts#POST /api/register-token",
-            "routes/api.ts#GET /api/push/tokens",
-            "routes/hooks.ts#POST /hooks/stop",
-            "wiring/auto-compact.ts",
-            "wiring/body-investigate.ts",
-            "wiring/body.ts",
-            "wiring/brain.ts",
-            "wiring/dispatch.ts",
-            "wiring/events.ts"
+            "lib/push.ts"
+          ]
+        },
+        "sendApns": {
+          "module": "lib/apns.ts",
+          "callers": [
+            "lib/push.ts"
+          ]
+        },
+        "ApnsResult": {
+          "module": "lib/apns.ts",
+          "callers": [
+            "lib/push.ts"
+          ]
+        },
+        "PushToken": {
+          "module": "lib/push-tokens.ts",
+          "callers": [
+            "lib/push.ts"
           ]
         },
         "listTokens": {
@@ -16675,12 +16783,6 @@
             "lib/push.ts",
             "routes/api.ts",
             "routes/api.ts#GET /api/push/tokens"
-          ]
-        },
-        "sendApns": {
-          "module": "lib/apns.ts",
-          "callers": [
-            "lib/push.ts"
           ]
         },
         "removeToken": {
@@ -17200,24 +17302,6 @@
           "module": "lib/records-store.ts",
           "callers": [
             "lib/records-expiry.ts"
-          ]
-        },
-        "pushToAll": {
-          "module": "lib/push.ts",
-          "callers": [
-            "lib/records-expiry.ts",
-            "lib/secret-requests.ts",
-            "routes/api.ts#POST /api/push/test",
-            "routes/api.ts#POST /api/push/broadcast",
-            "routes/hooks.ts#POST /hooks/stop",
-            "wiring/auto-compact.ts",
-            "wiring/body-investigate.ts",
-            "wiring/body.ts",
-            "wiring/brain.ts",
-            "wiring/dispatch.ts",
-            "wiring/events.ts",
-            "wiring/receipt-qa.ts",
-            "wiring/worker-blocked.ts"
           ]
         },
         "recordsDir": {
@@ -19096,12 +19180,6 @@
             "wiring/resolver.ts"
           ]
         },
-        "SupervisedTaskSnapshot": {
-          "module": "lib/worker-task.ts",
-          "callers": [
-            "lib/worker-supervisor.ts"
-          ]
-        },
         "workerStateFile": {
           "module": "lib/worker-task-store.ts",
           "callers": [
@@ -19419,6 +19497,12 @@
             "routes/model.ts#POST /api/model/set",
             "routes/model.ts#POST /api/model/cancel",
             "routes/orchestrator.ts#POST /api/orchestrator/send"
+          ]
+        },
+        "brokerConfigured": {
+          "module": "lib/apns.ts",
+          "callers": [
+            "routes/api.ts#GET /api/push/tokens"
           ]
         },
         "listLearned": {
@@ -22521,6 +22605,12 @@
             "wiring/brain.ts"
           ]
         },
+        "brainReplyPushPayload": {
+          "module": "lib/notification-payloads.ts",
+          "callers": [
+            "wiring/brain.ts"
+          ]
+        },
         "buildBrainClearFrame": {
           "module": "lib/brain-stream.ts",
           "callers": [
@@ -24068,6 +24158,12 @@
         },
         "createWorkerProgressTrace": {
           "module": "lib/worker-progress-trace.ts",
+          "callers": [
+            "wiring/worker-mcp.ts"
+          ]
+        },
+        "workerTerminalPushPayload": {
+          "module": "lib/notification-payloads.ts",
           "callers": [
             "wiring/worker-mcp.ts"
           ]

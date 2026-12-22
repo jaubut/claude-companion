@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto"
 import { mkdtempSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
+import { type ApnsPayload, apnsConfigured } from "../lib/apns"
 import { BRAIN_THREAD, LEAD_PREFIX, brainEnabled } from "../lib/brain"
+import { workerTerminalPushPayload } from "../lib/notification-payloads"
+import { pushToAll } from "../lib/push"
 import { markLiveSqld, shouldUseDashboard } from "../lib/dashboard-client"
 import { dashboardTransitionDispatchTask } from "../lib/dashboard-dispatch"
 import { DISPATCH_ID } from "../lib/dispatch-tasks"
@@ -23,7 +26,7 @@ import { recordWorkerSession } from "../lib/worker-session"
 import { type SupervisedTaskSnapshot, createWorkerSupervisor, workerStateFile } from "../lib/worker-supervisor"
 import { type WorkerReceipt, deliveredReceiptsFile, loadDeliveredKeys, saveDeliveredKeys } from "../lib/worker-task-store"
 import { HOST_INFO } from "../state"
-import { emitTrace, getBrainDeliver } from "./brain"
+import { brainWiring, emitTrace, getBrainDeliver } from "./brain"
 import { builderJobs } from "./builder-jobs"
 import { designStateHookContext } from "./design-state"
 import { dispatchWiring } from "./dispatch"
@@ -110,6 +113,18 @@ export function supervisorStateFile(env: NodeJS.ProcessEnv = process.env, home =
   return workerStateFile(home)
 }
 
+/** Notify on headless worker failures (always) or completions when Brain is unavailable to summarize. */
+export function notifyWorkerTerminal(
+  task: Pick<SupervisedTaskSnapshot, "taskId" | "repo" | "title" | "status" | "prUrl" | "error" | "result">,
+  opts: { brainUp: boolean; push: (payload: ApnsPayload) => void },
+): boolean {
+  if (task.status !== "failed" && !(task.status === "completed" && !opts.brainUp)) return false
+  const payload = workerTerminalPushPayload(task)
+  if (!payload) return false
+  opts.push(payload)
+  return true
+}
+
 // Live Inverted MCP worker supervisor & handler wired to Companion's BuilderJobStore and Session registry.
 export const workerSupervisor = createWorkerSupervisor({
   host: HOST_INFO.name,
@@ -135,6 +150,10 @@ export const workerSupervisor = createWorkerSupervisor({
   onTaskTerminal: (task, linkBound) => {
     void syncWorkerTaskToSqld(task, linkBound)
     if (brainEnabled()) progressTrace.finish(task)
+    notifyWorkerTerminal(task, {
+      brainUp: brainEnabled() && brainWiring.status().state === "up",
+      push: (payload) => { if (apnsConfigured()) void pushToAll(payload) },
+    })
   },
   // The receipt itself goes through the outbox, on every host: the brain host's relay posts it (kickReceiptRelay).
   onReceipt: () => kickReceiptRelay(),
