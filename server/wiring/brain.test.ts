@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { ApnsPayload } from "../lib/apns"
 import type { Session } from "../lib/sessions"
 import type { SpawnResult } from "../lib/spawn-session"
 
@@ -41,6 +42,7 @@ interface Harness {
   delivered: Array<{ text: string; key: string }>
   frames: Record<string, unknown>[]
   pushes: number
+  pushPayloads: ApnsPayload[]
   spawns: number
   stops: number
   set: {
@@ -60,7 +62,7 @@ interface Harness {
 
 function harness(opts: { eventCoalesceMs?: number; middayRollover?: boolean; laneIsolation?: boolean; triageEvents?: Parameters<typeof mod.createBrainWiring>[0]["triageEvents"] } = {}): Harness {
   const h: Harness = {
-    delivered: [], frames: [], pushes: 0, spawns: 0, stops: 0,
+    delivered: [], frames: [], pushes: 0, pushPayloads: [], spawns: 0, stops: 0,
     set: { alive: false, paused: false, sessions: [], reply: { status: 200, body: { ok: true } }, now: 1_000_000, spawn: { ok: true, herdrPane: "headless:brain", sessionName: "brain" }, agentPane: "", agentStatus: "", transcriptReply: "", resumes: [], interrupts: 0 },
   } as unknown as Harness
   h.w = mod.createBrainWiring({
@@ -77,7 +79,7 @@ function harness(opts: { eventCoalesceMs?: number; middayRollover?: boolean; lan
     interrupt: async () => { h.set.interrupts++ },
     deliver: async (text, key) => { h.delivered.push({ text, key }); return Response.json(h.set.reply.body, { status: h.set.reply.status }) },
     broadcast: (f) => { h.frames.push(f) },
-    push: () => { h.pushes++ },
+    push: (payload) => { h.pushes++; h.pushPayloads.push(payload) },
     paused: { read: () => h.set.paused, write: (on) => { h.set.paused = on } },
     contextPct: () => h.set.ctx ?? null,
     compact: async () => true,
@@ -138,6 +140,7 @@ describe("supervisor", () => {
     await h.w.tick()
     expect(h.w.status().state).toBe("down")
     expect(h.pushes).toBe(1)
+    expect(h.pushPayloads[0]).toMatchObject({ title: "Brain is down", category: "body_alert", interruptionLevel: "time-sensitive" })
     await h.w.tick()
     expect(h.spawns).toBe(3)
     expect(h.pushes).toBe(1)
@@ -1127,5 +1130,34 @@ describe("worker completion receipts & PR flow [event <id>] wakeups", () => {
       if (prevFlag === undefined) delete process.env.ENABLE_LANE_ISOLATION
       else process.env.ENABLE_LANE_ISOLATION = prevFlag
     }
+  })
+
+  test("Brain replies push active brain_reply notifications; quiet, interrupted, empty, and duplicate replies do not", async () => {
+    const h = harness()
+    await upBrain(h)
+    h.pushPayloads.length = 0
+    h.pushes = 0
+
+    h.w.enqueue(userTurn("Is wedding v8 ready?"))
+    await Bun.sleep(2)
+    await h.w.onStop("sid-brain", "**Wedding recap v8** is live on your review link.")
+    expect(h.pushPayloads).toHaveLength(1)
+    expect(h.pushPayloads[0]).toMatchObject({
+      title: "Brain",
+      body: "Wedding recap v8 is live on your review link.",
+      category: "brain_reply",
+      interruptionLevel: "active",
+      threadId: "brain",
+    })
+
+    // Duplicate late Stop with the same text must not push twice.
+    await h.w.onStop("sid-brain", "**Wedding recap v8** is live on your review link.")
+    expect(h.pushPayloads).toHaveLength(1)
+
+    // Quiet ('noted'), interrupted, and empty replies must not push.
+    await h.w.onStop("sid-brain", "noted")
+    await h.w.onStop("sid-brain", "interrupted")
+    await h.w.onStop("sid-brain", "   ")
+    expect(h.pushPayloads).toHaveLength(1)
   })
 })

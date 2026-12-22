@@ -25,6 +25,7 @@ import { type Session, getSessionByKey, listSessions, recordSession } from "../l
 import type { SpawnResult } from "../lib/spawn-session"
 import { pushToAll } from "../lib/push"
 import { type ApnsPayload, apnsConfigured } from "../lib/apns"
+import { brainReplyPushPayload } from "../lib/notification-payloads"
 import { gauge } from "./gauge"
 import { emitChannel, orchEmit } from "./orchestrator"
 import { type DispatchWiring, dispatchWiring } from "./dispatch"
@@ -101,7 +102,7 @@ export function createBrainWiring(deps: BrainDeps) {
     deps.log(`[brain] ${was} → ${next}`)
     deps.broadcast({ type: "brain", ...status() })
     if (next === "down") {
-      deps.push({ title: "Brain is down", body: `${restarts.length} restarts in 5 min — Settings ▸ Brain to restart.`, category: "body_alert", collapseId: "brain-down", userInfo: { kind: "brain" } })
+      deps.push({ title: "Brain is down", body: `${restarts.length} restarts in 5 min — Settings ▸ Brain to restart.`, category: "body_alert", interruptionLevel: "time-sensitive", collapseId: "brain-down", userInfo: { kind: "brain" } })
     }
   }
 
@@ -315,6 +316,7 @@ export function createBrainWiring(deps: BrainDeps) {
     if (!was && text && text !== lastReplyText && !isQuiet && !isInterrupted) {
       const turn = say(text, null, hadStream ? draftTurnId : null)
       if (hadStream && draftTurnId) deps.broadcast(buildBrainDoneFrame(draftTurnId, turn, blockIdx) as unknown as Record<string, unknown>)
+      deps.push(brainReplyPushPayload(turn))
     } else if (draftTurnId && (isQuiet || (hadStream && (isInterrupted || !!was || !text)))) {
       deps.broadcast(buildBrainClearFrame(draftTurnId, isQuiet ? "quiet_reply" : "interrupted", blockIdx) as unknown as Record<string, unknown>)
     }

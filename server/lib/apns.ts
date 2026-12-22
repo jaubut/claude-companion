@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs"
 import http2 from "node:http2"
 import net from "node:net"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import type { ApnsEnv } from "./push-tokens"
 
 // Read env lazily — cli.ts loads ~/.claude-companion/.env AFTER all ES module
@@ -8,7 +10,11 @@ import type { ApnsEnv } from "./push-tokens"
 // strings. Instead, every call site goes through these getters.
 function teamId(): string { return process.env.APNS_TEAM_ID ?? "" }
 function keyId(): string { return process.env.APNS_KEY_ID ?? "" }
-function p8Path(): string { return process.env.APNS_KEY_P8_PATH ?? "" }
+function p8Path(): string {
+  const raw = (process.env.APNS_KEY_P8_PATH ?? "").trim()
+  if (raw.startsWith("~/")) return join(homedir(), raw.slice(2))
+  return raw
+}
 function bundleId(): string { return process.env.APNS_BUNDLE_ID ?? "" }
 
 // Broker mode — if BROKER_URL + BROKER_TOKEN are set, forward sends to a
@@ -42,7 +48,10 @@ function getSigningKey(): Promise<CryptoKey> {
         false,
         ["sign"],
       )
-    })()
+    })().catch((err) => {
+      keyPromise = null
+      throw err
+    })
   }
   return keyPromise
 }
@@ -50,6 +59,15 @@ function getSigningKey(): Promise<CryptoKey> {
 // JWT is valid up to 1h per Apple; refresh a bit early.
 const JWT_TTL_MS = 50 * 60 * 1000
 let cachedJwt: { token: string; issuedAt: number } | null = null
+
+export function invalidateApnsJwt(): void {
+  cachedJwt = null
+}
+
+export function resetApnsAuthForTests(): void {
+  keyPromise = null
+  cachedJwt = null
+}
 
 function b64url(input: string | Uint8Array): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input
@@ -82,12 +100,13 @@ export interface ApnsPayload {
   // auto_compact: userInfo.cancelPath for a future iOS "Cancel" action (not
   // registered yet — a tap just opens the app; the push body says to type in
   // the pane). Contract: docs/auto-compact-api.md.
-  category: "approval" | "question" | "waiting_input" | "briefing" | "body_alert" | "dispatch_task" | "auto_compact" | "auto_compact_done" | "secret_request"
+  category: "approval" | "question" | "waiting_input" | "briefing" | "body_alert" | "dispatch_task" | "auto_compact" | "auto_compact_done" | "secret_request" | "brain_reply" | "a2ui"
   /**
-   * Overrides the category-derived level (approval/question → time-sensitive,
-   * everything else → passive). `passive` = no sound, priority 5; `active` and
-   * `time-sensitive` = sound, priority 10. Direct sends only — the broker
-   * receives the payload as-is and may ignore it.
+   * Overrides the category-derived level (`approval`/`question`/`secret_request` →
+   * time-sensitive; `brain_reply`/`a2ui`/`dispatch_task`/`body_alert` → active;
+   * `waiting_input`/`briefing`/`auto_compact*` → passive). `passive` = no sound,
+   * priority 5; `active` and `time-sensitive` = sound, priority 10. Direct sends
+   * only — the broker receives the payload as-is and may ignore it.
    */
   interruptionLevel?: "passive" | "active" | "time-sensitive"
   threadId?: string
@@ -132,10 +151,52 @@ export function disableAutoSelectFamily(): boolean {
   }
 }
 
-type Connect = (authority: string, options: http2.SecureClientSessionOptions) => http2.ClientHttp2Session
+export function resolveInterruptionLevel(
+  payload: Pick<ApnsPayload, "category" | "interruptionLevel">,
+): "passive" | "active" | "time-sensitive" {
+  if (payload.interruptionLevel) return payload.interruptionLevel
+  if (payload.category === "approval" || payload.category === "question" || payload.category === "secret_request") {
+    return "time-sensitive"
+  }
+  if (
+    payload.category === "brain_reply" ||
+    payload.category === "a2ui" ||
+    payload.category === "dispatch_task" ||
+    payload.category === "body_alert"
+  ) {
+    return "active"
+  }
+  return "passive"
+}
+
+export function buildApnsBody(payload: ApnsPayload): Record<string, unknown> {
+  const level = resolveInterruptionLevel(payload)
+  const interruptive = level !== "passive"
+  const alert: Record<string, string> = { title: payload.title, body: payload.body }
+  if (payload.subtitle) alert.subtitle = payload.subtitle
+  const aps: Record<string, unknown> = {
+    alert,
+    "interruption-level": level,
+    "thread-id": payload.threadId ?? payload.category,
+    category: payload.category,
+  }
+  // Apple APNs expects `sound` to be omitted for silent/passive notifications.
+  if (interruptive) aps.sound = "default"
+  return {
+    aps,
+    ...(payload.userInfo ?? {}),
+  }
+}
+
+export type ApnsConnect = (authority: string, options: http2.SecureClientSessionOptions) => http2.ClientHttp2Session
+
+function dropSession(env: ApnsEnv, session: http2.ClientHttp2Session): void {
+  if (sessions.get(env) === session) sessions.delete(env)
+  try { session.close() } catch { /* already closed */ }
+}
 
 // `connect` is a test seam (a fake that emits 'error' like a failed dial).
-export function getSession(env: ApnsEnv, connect: Connect = http2.connect): http2.ClientHttp2Session {
+export function getSession(env: ApnsEnv, connect: ApnsConnect = http2.connect): http2.ClientHttp2Session {
   const existing = sessions.get(env)
   if (existing && !existing.closed && !existing.destroyed) return existing
   const host = env === "production" ? "https://api.push.apple.com" : "https://api.sandbox.push.apple.com"
@@ -144,45 +205,49 @@ export function getSession(env: ApnsEnv, connect: Connect = http2.connect): http
   const session = connect(host, { ...APNS_CONNECT_OPTIONS } as http2.SecureClientSessionOptions)
   session.on("error", () => { if (sessions.get(env) === session) sessions.delete(env) })
   session.on("close", () => { if (sessions.get(env) === session) sessions.delete(env) })
+  session.on("goaway", () => { dropSession(env, session) })
   sessions.set(env, session)
   return session
 }
 
 export function closeApnsSessions(): void {
-  for (const s of sessions.values()) { try { s.close() } catch { /* ignore */ } }
+  for (const s of sessions.values()) { try { s.close() } catch { /* already closed */ } }
   sessions.clear()
 }
 
-export async function sendApns(deviceToken: string, env: ApnsEnv, payload: ApnsPayload): Promise<ApnsResult> {
-  if (brokerConfigured()) return sendViaBroker(deviceToken, env, payload)
-  if (!apnsConfigured()) return { token: deviceToken, ok: false, status: 0, reason: "not-configured" }
-  const level = payload.interruptionLevel
-    ?? (payload.category === "approval" || payload.category === "question" ? "time-sensitive" : "passive")
-  const interruptive = level !== "passive"
-  const alert: Record<string, string> = { title: payload.title, body: payload.body }
-  if (payload.subtitle) alert.subtitle = payload.subtitle
-  const body: Record<string, unknown> = {
-    aps: {
-      alert,
-      sound: interruptive ? "default" : "",
-      "interruption-level": level,
-      "thread-id": payload.threadId ?? payload.category,
-      category: payload.category,
-    },
-    ...(payload.userInfo ?? {}),
-  }
+export interface DirectApnsDeps {
+  connect?: ApnsConnect
+  getJwt?: () => Promise<string>
+  invalidateJwt?: () => void
+  topic?: () => string
+  timeoutMs?: number
+}
 
+function isRetryableJwtError(res: ApnsResult): boolean {
+  return res.status === 403 && (res.reason === "ExpiredProviderToken" || res.reason === "InvalidProviderToken")
+}
+
+async function sendDirectOnce(
+  deviceToken: string,
+  env: ApnsEnv,
+  payload: ApnsPayload,
+  bodyBytes: Buffer,
+  interruptive: boolean,
+  deps: DirectApnsDeps,
+): Promise<{ result: ApnsResult; session: http2.ClientHttp2Session | null }> {
+  let session: http2.ClientHttp2Session | null = null
   try {
-    const jwt = await getJwt()
-    const session = getSession(env)
-    const bodyBytes = Buffer.from(JSON.stringify(body))
+    const jwt = await (deps.getJwt ?? getJwt)()
+    session = getSession(env, deps.connect ?? http2.connect)
+    const activeSession = session
+    const timeoutMs = deps.timeoutMs ?? 10_000
 
-    return await new Promise<ApnsResult>((resolve) => {
-      const req = session.request({
+    const result = await new Promise<ApnsResult>((resolve) => {
+      const req = activeSession.request({
         ":method": "POST",
         ":path": `/3/device/${deviceToken}`,
         authorization: `bearer ${jwt}`,
-        "apns-topic": bundleId(),
+        "apns-topic": (deps.topic ?? bundleId)(),
         "apns-push-type": "alert",
         "apns-priority": interruptive ? "10" : "5",
         "content-type": "application/json",
@@ -196,16 +261,16 @@ export async function sendApns(deviceToken: string, env: ApnsEnv, payload: ApnsP
       // so listeners stack up and Node fires MaxListenersExceededWarning
       // after ~11 pushes. A plain setTimeout has no socket affinity.
       let settled = false
-      const settle = (result: ApnsResult): void => {
+      const settle = (r: ApnsResult): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        resolve(result)
+        resolve(r)
       }
       const timer = setTimeout(() => {
         req.close()
         settle({ token: deviceToken, ok: false, status: 0, reason: "timeout" })
-      }, 10_000)
+      }, timeoutMs)
 
       let status = 0
       const chunks: Buffer[] = []
@@ -231,9 +296,52 @@ export async function sendApns(deviceToken: string, env: ApnsEnv, payload: ApnsP
 
       req.end(bodyBytes)
     })
+    return { result, session }
   } catch (err) {
-    return { token: deviceToken, ok: false, status: 0, reason: err instanceof Error ? err.message : "send-failed" }
+    return {
+      result: { token: deviceToken, ok: false, status: 0, reason: err instanceof Error ? err.message : "send-failed" },
+      session,
+    }
   }
+}
+
+/** Direct HTTP/2 APNs send with one automatic retry after stale-session eviction or JWT refresh. */
+export async function sendApnsDirect(
+  deviceToken: string,
+  env: ApnsEnv,
+  payload: ApnsPayload,
+  deps: DirectApnsDeps = {},
+): Promise<ApnsResult> {
+  const level = resolveInterruptionLevel(payload)
+  const interruptive = level !== "passive"
+  const bodyBytes = Buffer.from(JSON.stringify(buildApnsBody(payload)))
+
+  const first = await sendDirectOnce(deviceToken, env, payload, bodyBytes, interruptive, deps)
+  if (first.result.ok) return first.result
+
+  if (first.result.status === 0 && first.session) {
+    // Idle APNs HTTP/2 connections can close silently or return GOAWAY; reconnect once.
+    dropSession(env, first.session)
+    const retry = await sendDirectOnce(deviceToken, env, payload, bodyBytes, interruptive, deps)
+    if (!retry.result.ok && retry.result.status === 0 && retry.session) {
+      dropSession(env, retry.session)
+    }
+    return retry.result
+  }
+
+  if (isRetryableJwtError(first.result)) {
+    ;(deps.invalidateJwt ?? invalidateApnsJwt)()
+    const retry = await sendDirectOnce(deviceToken, env, payload, bodyBytes, interruptive, deps)
+    return retry.result
+  }
+
+  return first.result
+}
+
+export async function sendApns(deviceToken: string, env: ApnsEnv, payload: ApnsPayload): Promise<ApnsResult> {
+  if (brokerConfigured()) return sendViaBroker(deviceToken, env, payload)
+  if (!apnsConfigured()) return { token: deviceToken, ok: false, status: 0, reason: "not-configured" }
+  return sendApnsDirect(deviceToken, env, payload)
 }
 
 // Broker path — POST {deviceToken, env, payload} to BROKER_URL with a Bearer
