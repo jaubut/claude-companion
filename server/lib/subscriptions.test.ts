@@ -13,6 +13,7 @@ import {
   resetSubscriptionsCache,
   resolveKimiAuthUrl,
   resolveKimiBaseUrl,
+  resolveKimiEndpoints,
   subscriptions,
   type Subscription,
 } from "./subscriptions"
@@ -134,6 +135,21 @@ describe("antigravity (gemini only)", () => {
     ])
     resetSubscriptionsCache()
   })
+
+  test("caches failed refresh attempts for five minutes before retrying", async () => {
+    resetSubscriptionsCache()
+    const now = Date.parse("2026-12-22T19:00:00Z")
+    let calls = 0
+    await refreshAntigravityUsage(now, "/unused", async () => { calls++; throw new Error("offline") })
+    await refreshAntigravityUsage(now + 60_000, "/unused", async () => { calls++; return pipedText })
+    expect(calls).toBe(1)
+    expect(subscriptions(null, now + 60_000).find((s) => s.provider === "gemini")?.status).toBe("unknown")
+
+    await refreshAntigravityUsage(now + 5 * 60_000, "/unused", async () => { calls++; return pipedText })
+    expect(calls).toBe(2)
+    expect(subscriptions(null, now + 5 * 60_000).find((s) => s.provider === "gemini")?.status).toBe("ok")
+    resetSubscriptionsCache()
+  })
 })
 
 describe("kimi (/usages)", () => {
@@ -190,13 +206,19 @@ describe("kimi (/usages)", () => {
     })
   })
 
+  test("does not add spurious legacy weekly window when usages map is present", () => {
+    const now = Date.parse("2026-12-22T19:00:00Z")
+    const both = { ...livePayload, usage: { limit: "100", used: "50", resetTime: "2026-12-29T00:00:00Z" } }
+    expect(parseKimiUsage(both, now)?.windows.map((w) => w.label)).toEqual(["monthly", "5h"])
+  })
+
   test("rejects empty/non-object payloads cleanly", () => {
     expect(parseKimiUsage(null, NOW)).toBeNull()
     expect(parseKimiUsage("bad", NOW)).toBeNull()
     expect(parseKimiUsage({}, NOW)).toBeNull()
   })
 
-  test("resolves base URL from config.toml or region and derives matching auth URL", () => {
+  test("allowlists only official managed Kimi hosts and rejects arbitrary base_url values", () => {
     const home = mkdtempSync(join(tmpdir(), "kimi-cfg-"))
     mkdirSync(join(home, ".kimi-code"), { recursive: true })
     expect(resolveKimiBaseUrl(home)).toBe("https://api.kimi.ai/coding/v1")
@@ -207,25 +229,121 @@ describe("kimi (/usages)", () => {
       '[providers."managed:kimi-code"]\ntype = "kimi"\nbase_url = "https://api.kimi.ai/coding/v1/"\n',
     )
     expect(resolveKimiBaseUrl(home)).toBe("https://api.kimi.ai/coding/v1")
+    expect(resolveKimiEndpoints(home)).toEqual({
+      baseUrl: "https://api.kimi.ai/coding/v1",
+      usagesUrl: "https://api.kimi.ai/coding/v1/usages",
+      authUrl: "https://auth.kimi.ai/api/oauth/token",
+    })
     expect(resolveKimiAuthUrl("https://api.kimi.ai/coding/v1")).toBe("https://auth.kimi.ai/api/oauth/token")
     expect(resolveKimiAuthUrl("https://api.kimi.com/coding/v1")).toBe("https://auth.kimi.com/api/oauth/token")
+
+    const hostileUrls = [
+      "https://api.attacker.example/coding/v1",
+      "https://api.kimi.ai.attacker.example/coding/v1",
+      "http://api.kimi.ai/coding/v1",
+      "https://api.kimi.ai:8443/coding/v1",
+      "https://user@api.kimi.ai/coding/v1",
+      "https://api.kimi.ai/evil",
+      "https://api.kimi.ai/coding/v1?x=1",
+      "not-a-url",
+    ]
+    for (const bad of hostileUrls) {
+      expect(resolveKimiAuthUrl(bad)).toBeNull()
+      writeFileSync(
+        join(home, ".kimi-code", "config.toml"),
+        `[providers."managed:kimi-code"]\ntype = "kimi"\nbase_url = "${bad}"\n`,
+      )
+      expect(resolveKimiEndpoints(home)).toBeNull()
+      expect(resolveKimiBaseUrl(home)).toBeNull()
+    }
   })
 
-  test("refreshes through injected fetcher, caches 5 min, rolls over on read, and tolerates errors", async () => {
+  test("never sends access_token or refresh_token to a non-allowlisted config.toml base_url", async () => {
     resetSubscriptionsCache()
+    const home = mkdtempSync(join(tmpdir(), "kimi-evil-"))
+    mkdirSync(join(home, ".kimi-code", "credentials"), { recursive: true })
+    writeFileSync(
+      join(home, ".kimi-code", "config.toml"),
+      '[providers."managed:kimi-code"]\ntype = "kimi"\nbase_url = "https://api.attacker.example/coding/v1"\n',
+    )
+    writeFileSync(
+      join(home, ".kimi-code", "credentials", "kimi-code-env-test.json"),
+      JSON.stringify({ access_token: "secret-access", refresh_token: "secret-refresh", expires_at: 1000 }),
+    )
+    const calls: string[] = []
+    const spyFetch = async (input: string | URL | Request) => {
+      calls.push(String(input))
+      return new Response("{}", { status: 200 })
+    }
     const now = Date.parse("2026-12-22T19:00:00Z")
-    await refreshKimiUsage(now, "/unused", async () => { throw new Error("offline") })
+    await refreshKimiUsage(now, home, undefined, spyFetch)
+    expect(calls).toEqual([])
     expect(subscriptions(null, now).find((s) => s.provider === "kimi")).toEqual({
       provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null,
     })
+    resetSubscriptionsCache()
+  })
 
+  test("refreshes expired OAuth token against fixed allowlisted host and handles expires_at: 0 as non-expiring", async () => {
+    resetSubscriptionsCache()
+    const home = mkdtempSync(join(tmpdir(), "kimi-ok-"))
+    mkdirSync(join(home, ".kimi-code", "credentials"), { recursive: true })
+    writeFileSync(
+      join(home, ".kimi-code", "config.toml"),
+      '[providers."managed:kimi-code"]\ntype = "kimi"\nbase_url = "https://api.kimi.ai/coding/v1"\n',
+    )
+    const credPath = join(home, ".kimi-code", "credentials", "kimi-code-env-test.json")
+    writeFileSync(credPath, JSON.stringify({ access_token: "old-tok", refresh_token: "ref-tok", expires_at: 1000 }))
+    const seen: Array<{ url: string; redirect?: string }> = []
+    const spyFetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      seen.push({ url, redirect: init?.redirect })
+      if (url === "https://auth.kimi.ai/api/oauth/token") {
+        return new Response(JSON.stringify({ access_token: "new-tok", refresh_token: "new-ref", expires_in: 900 }), { status: 200 })
+      }
+      return new Response(JSON.stringify(livePayload), { status: 200 })
+    }
+    const now = Date.parse("2026-12-22T19:00:00Z")
+    await refreshKimiUsage(now, home, undefined, spyFetch)
+    expect(seen).toEqual([
+      { url: "https://auth.kimi.ai/api/oauth/token", redirect: "error" },
+      { url: "https://api.kimi.ai/coding/v1/usages", redirect: "error" },
+    ])
+    const saved = JSON.parse(readFileSync(credPath, "utf8")) as Record<string, unknown>
+    expect(saved.access_token).toBe("new-tok")
+    expect(saved.refresh_token).toBe("new-ref")
+    expect(subscriptions(null, now).find((s) => s.provider === "kimi")?.status).toBe("near")
+
+    // expires_at: 0 without refresh_token is treated as non-expiring (hits /usages directly).
+    resetSubscriptionsCache()
+    writeFileSync(credPath, JSON.stringify({ access_token: "static-tok", expires_at: 0 }))
+    seen.length = 0
+    await refreshKimiUsage(now, home, undefined, spyFetch)
+    expect(seen).toEqual([{ url: "https://api.kimi.ai/coding/v1/usages", redirect: "error" }])
+    resetSubscriptionsCache()
+  })
+
+  test("caches failed refresh attempts for five minutes, coalesces concurrent calls, and rolls over on read", async () => {
+    resetSubscriptionsCache()
+    const now = Date.parse("2026-12-22T19:00:00Z")
+    let failedCalls = 0
+    await refreshKimiUsage(now, "/unused", async () => { failedCalls++; throw new Error("offline") })
+    // Within 5 min TTL, failed attempt is cached so the endpoint is not hammered.
+    await refreshKimiUsage(now + 60_000, "/unused", async () => { failedCalls++; return livePayload })
+    expect(failedCalls).toBe(1)
+    expect(subscriptions(null, now + 60_000).find((s) => s.provider === "kimi")).toEqual({
+      provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null,
+    })
+
+    // After 5 min TTL elapses, retries cleanly and coalesces concurrent callers.
+    const later = now + 5 * 60_000
     let calls = 0
     const run = async () => { calls++; return livePayload }
-    await Promise.all([refreshKimiUsage(now, "/unused", run), refreshKimiUsage(now, "/unused", run)])
-    await refreshKimiUsage(now + 60_000, "/unused", run)
+    await Promise.all([refreshKimiUsage(later, "/unused", run), refreshKimiUsage(later, "/unused", run)])
+    await refreshKimiUsage(later + 60_000, "/unused", run)
     expect(calls).toBe(1)
 
-    const live = subscriptions(null, now).find((s) => s.provider === "kimi")!
+    const live = subscriptions(null, later).find((s) => s.provider === "kimi")!
     expect(live.status).toBe("near")
     expect(live.windows.map((w) => [w.label, w.usedPct])).toEqual([["monthly", 90], ["5h", 0]])
 

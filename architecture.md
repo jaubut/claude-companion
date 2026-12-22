@@ -29,13 +29,13 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/canvas-event-log.ts` | 578 | lib | 19 | state: let defaultStore |
 | `routes/hooks.ts` | 565 | route-host | 1 | emits: user_prompt · routes: 8 |
 | `wiring/brain-handoff.ts` | 564 | lib | 10 | state: let retryTimer, let retryDueAt, activeFlushes: Map |
+| `lib/subscriptions.ts` | 562 | lib | 14 | state: let agyCache, let agyRefresh, let kimiCache, let kimiRefresh, let cache |
 | `lib/keyboard-inject.ts` | 552 | lib | 4 | state: let injectQueue |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
 | `routes/brain.ts` | 544 | lib | 3 |  |
 | `lib/resolver.ts` | 534 | lib | 46 | state: CLOSABLE: Set, REJECTABLE: Set, HELD_WHY: Set |
 | `lib/gemini4-orchestrator-client.ts` | 531 | lib | 10 |  |
 | `lib/link-media.ts` | 526 | lib | 22 | state: inflight: Map |
-| `lib/subscriptions.ts` | 521 | lib | 12 | state: let agyCache, let agyRefresh, let kimiCache, let kimiRefresh, let cache |
 | `lib/triage.ts` | 514 | lib | 47 | state: DESTRUCTIVE: Set |
 | `lib/worker-invocation.ts` | 510 | lib | 46 |  |
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |

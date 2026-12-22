@@ -28,8 +28,24 @@ const CACHE_MS = 5 * 60_000
 const NEAR_PCT = 80
 const TAIL_BYTES = 512 * 1024
 const ROLLOUTS_MAX = 8
-const KIMI_DEFAULT_BASE_URL = "https://api.kimi.ai/coding/v1"
-const KIMI_CN_BASE_URL = "https://api.kimi.com/coding/v1"
+export interface KimiEndpoints {
+  baseUrl: string
+  usagesUrl: string
+  authUrl: string
+}
+
+const KIMI_ALLOWED_HOSTS: Readonly<Record<string, KimiEndpoints>> = {
+  "api.kimi.ai": {
+    baseUrl: "https://api.kimi.ai/coding/v1",
+    usagesUrl: "https://api.kimi.ai/coding/v1/usages",
+    authUrl: "https://auth.kimi.ai/api/oauth/token",
+  },
+  "api.kimi.com": {
+    baseUrl: "https://api.kimi.com/coding/v1",
+    usagesUrl: "https://api.kimi.com/coding/v1/usages",
+    authUrl: "https://auth.kimi.com/api/oauth/token",
+  },
+}
 const KIMI_OAUTH_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098"
 const KIMI_TOKEN_SKEW_MS = 30_000
 
@@ -205,7 +221,7 @@ export function parseAntigravityUsage(text: string, now = Date.now()): Subscript
   return windows.length ? { provider: "gemini", plan: null, windows, status: statusOf(windows), updatedAt: iso(now) } : null
 }
 
-let agyCache: { at: number; subscription: Subscription } | null = null
+let agyCache: { at: number; subscription: Subscription | null } | null = null
 let agyRefresh: Promise<void> | null = null
 
 export async function refreshAntigravityUsage(
@@ -227,8 +243,10 @@ export async function refreshAntigravityUsage(
   })
   agyRefresh = execute().then((text) => {
     const subscription = parseAntigravityUsage(text, now)
-    if (subscription) agyCache = { at: now, subscription }
-  }).catch(() => undefined).finally(() => { agyRefresh = null })
+    agyCache = { at: now, subscription: subscription ?? agyCache?.subscription ?? null }
+  }).catch(() => {
+    agyCache = { at: now, subscription: agyCache?.subscription ?? null }
+  }).finally(() => { agyRefresh = null })
   return agyRefresh
 }
 
@@ -321,7 +339,7 @@ export function parseKimiUsage(raw: unknown, now = Date.now()): Subscription | n
   }
 
   // Legacy / alternate Kimi Code API shape: top-level `usage` (weekly) + `limits[]` sliding windows.
-  addWindow(parseKimiWindowDetail(obj.usage, "weekly", now))
+  if (!usages) addWindow(parseKimiWindowDetail(obj.usage, "weekly", now))
   if (Array.isArray(obj.limits)) {
     for (const entry of obj.limits) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
@@ -345,7 +363,22 @@ export function parseKimiUsage(raw: unknown, now = Date.now()): Subscription | n
   }
 }
 
-export function resolveKimiBaseUrl(home = homedir()): string {
+function allowlistedKimiEndpoints(rawUrl: string): KimiEndpoints | null {
+  try {
+    const u = new URL(rawUrl.trim())
+    if (u.protocol !== "https:" || u.port !== "" || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") {
+      return null
+    }
+    const path = u.pathname.replace(/\/+$/, "")
+    if (path !== "/coding/v1") return null
+    const host = u.hostname.toLowerCase()
+    return Object.hasOwn(KIMI_ALLOWED_HOSTS, host) ? KIMI_ALLOWED_HOSTS[host]! : null
+  } catch {
+    return null
+  }
+}
+
+export function resolveKimiEndpoints(home = homedir()): KimiEndpoints | null {
   const configPath = join(home, ".kimi-code", "config.toml")
   if (existsSync(configPath)) {
     try {
@@ -358,26 +391,26 @@ export function resolveKimiBaseUrl(home = homedir()): string {
           continue
         }
         if (!inKimiProvider) continue
-        const m = /^base_url\s*=\s*"([^"]+)"/.exec(line)
-        if (m?.[1] && /^https:\/\//i.test(m[1])) return m[1].replace(/\/+$/, "")
+        const m = /^base_url\s*=\s*"([^"]*)"/.exec(line)
+        if (m) return allowlistedKimiEndpoints(m[1]!)
       }
     } catch { /* fallback to region */ }
   }
   const regionPath = join(home, ".kimi-code", "region")
   if (existsSync(regionPath)) {
     try {
-      if (readFileSync(regionPath, "utf8").trim().toLowerCase() === "cn") return KIMI_CN_BASE_URL
+      if (readFileSync(regionPath, "utf8").trim().toLowerCase() === "cn") return KIMI_ALLOWED_HOSTS["api.kimi.com"]!
     } catch { /* default global */ }
   }
-  return KIMI_DEFAULT_BASE_URL
+  return KIMI_ALLOWED_HOSTS["api.kimi.ai"]!
 }
 
-export function resolveKimiAuthUrl(baseUrl: string): string {
-  try {
-    const u = new URL(baseUrl)
-    if (u.hostname.startsWith("api.")) return `https://auth.${u.hostname.slice(4)}/api/oauth/token`
-  } catch { /* fallback below */ }
-  return "https://auth.kimi.ai/api/oauth/token"
+export function resolveKimiBaseUrl(home = homedir()): string | null {
+  return resolveKimiEndpoints(home)?.baseUrl ?? null
+}
+
+export function resolveKimiAuthUrl(baseUrl: string): string | null {
+  return allowlistedKimiEndpoints(baseUrl)?.authUrl ?? null
 }
 
 interface KimiCredential {
@@ -413,7 +446,7 @@ function readKimiCredential(home: string): KimiCredential | null {
       const refreshToken = typeof data.refresh_token === "string" && data.refresh_token.trim() ? data.refresh_token.trim() : null
       if (!accessToken && !refreshToken) continue
       const rawExp = finiteNumber(data.expires_at)
-      const expiresAtMs = rawExp !== null ? (rawExp < 1e12 ? rawExp * 1000 : rawExp) : null
+      const expiresAtMs = rawExp !== null && rawExp > 0 ? (rawExp < 1e12 ? rawExp * 1000 : rawExp) : null
       return { path: file.path, data, accessToken, refreshToken, expiresAtMs }
     } catch { /* malformed credential file */ }
   }
@@ -430,17 +463,20 @@ function persistKimiCredential(cred: KimiCredential, next: Record<string, unknow
   }
 }
 
-async function refreshKimiOAuthToken(cred: KimiCredential, baseUrl: string, now: number): Promise<string | null> {
+type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+async function refreshKimiOAuthToken(cred: KimiCredential, authUrl: string, now: number, fetchFn: FetchLike): Promise<string | null> {
   if (!cred.refreshToken) return null
   const body = new URLSearchParams({
     client_id: KIMI_OAUTH_CLIENT_ID,
     grant_type: "refresh_token",
     refresh_token: cred.refreshToken,
   })
-  const res = await fetch(resolveKimiAuthUrl(baseUrl), {
+  const res = await fetchFn(authUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body,
+    redirect: "error",
     signal: AbortSignal.timeout(10_000),
   })
   if (!res.ok) return null
@@ -462,43 +498,48 @@ async function refreshKimiOAuthToken(cred: KimiCredential, baseUrl: string, now:
   return accessToken
 }
 
-async function fetchKimiUsageJson(baseUrl: string, token: string): Promise<{ status: number; json: unknown }> {
-  const res = await fetch(`${baseUrl}/usages`, {
+async function fetchKimiUsageJson(usagesUrl: string, token: string, fetchFn: FetchLike): Promise<{ status: number; json: unknown }> {
+  const res = await fetchFn(usagesUrl, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    redirect: "error",
     signal: AbortSignal.timeout(10_000),
   })
   if (!res.ok) return { status: res.status, json: null }
   return { status: res.status, json: await res.json().catch(() => null) }
 }
 
-let kimiCache: { at: number; subscription: Subscription } | null = null
+let kimiCache: { at: number; subscription: Subscription | null } | null = null
 let kimiRefresh: Promise<void> | null = null
 
 export async function refreshKimiUsage(
-  now = Date.now(), home = homedir(), run?: () => Promise<unknown>,
+  now = Date.now(), home = homedir(), run?: () => Promise<unknown>, fetchFn?: FetchLike,
 ): Promise<void> {
-  if (!run && process.env.NODE_ENV === "test") return
+  if (!run && !fetchFn && process.env.NODE_ENV === "test") return
   if (kimiCache && now - kimiCache.at < CACHE_MS) return
   if (kimiRefresh) return kimiRefresh
+  const httpFetch: FetchLike = fetchFn ?? fetch
   const execute = run ?? (async () => {
+    const endpoints = resolveKimiEndpoints(home)
+    if (!endpoints) return null
     const cred = readKimiCredential(home)
     if (!cred) return null
-    const baseUrl = resolveKimiBaseUrl(home)
     const tokenFresh = Boolean(cred.accessToken && (cred.expiresAtMs === null || cred.expiresAtMs > now + KIMI_TOKEN_SKEW_MS))
     if (tokenFresh && cred.accessToken) {
-      const first = await fetchKimiUsageJson(baseUrl, cred.accessToken)
+      const first = await fetchKimiUsageJson(endpoints.usagesUrl, cred.accessToken, httpFetch)
       if (first.status >= 200 && first.status < 300) return first.json
       if (first.status !== 401) return null
     }
-    const refreshed = await refreshKimiOAuthToken(cred, baseUrl, now)
+    const refreshed = await refreshKimiOAuthToken(cred, endpoints.authUrl, now, httpFetch)
     if (!refreshed) return null
-    const second = await fetchKimiUsageJson(baseUrl, refreshed)
+    const second = await fetchKimiUsageJson(endpoints.usagesUrl, refreshed, httpFetch)
     return second.status >= 200 && second.status < 300 ? second.json : null
   })
   kimiRefresh = execute().then((raw) => {
     const subscription = parseKimiUsage(raw, now)
-    if (subscription) kimiCache = { at: now, subscription }
-  }).catch(() => undefined).finally(() => { kimiRefresh = null })
+    kimiCache = { at: now, subscription: subscription ?? kimiCache?.subscription ?? null }
+  }).catch(() => {
+    kimiCache = { at: now, subscription: kimiCache?.subscription ?? null }
+  }).finally(() => { kimiRefresh = null })
   return kimiRefresh
 }
 
@@ -512,8 +553,8 @@ export function subscriptions(_account: unknown = null, now = Date.now(), home =
   }
   return [
     chatgptSubscription(cache.chatgpt, now),
-    agyCache ? rollSubscription(agyCache.subscription, now) : { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
-    kimiCache ? rollSubscription(kimiCache.subscription, now) : { provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null },
+    agyCache?.subscription ? rollSubscription(agyCache.subscription, now) : { provider: "gemini", plan: null, windows: [], status: "unknown", updatedAt: null },
+    kimiCache?.subscription ? rollSubscription(kimiCache.subscription, now) : { provider: "kimi", plan: null, windows: [], status: "unknown", updatedAt: null },
   ]
 }
 
