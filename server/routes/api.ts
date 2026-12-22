@@ -23,7 +23,7 @@ import {
   removeToken,
   tokenCount,
 } from "../lib/push-tokens"
-import { apnsConfigured } from "../lib/apns"
+import { apnsConfigured, brokerConfigured } from "../lib/apns"
 import { pushToAll } from "../lib/push"
 import { HOST_INFO, broadcast, clientInfo, clients, describeClient } from "../state"
 import { dialogWatcher } from "../wiring/dialogs"
@@ -85,7 +85,8 @@ export async function handleApiRoute(req: Request, url: URL): Promise<Response |
       environment: t.environment,
       deviceName: t.deviceName,
     }))
-    return Response.json({ configured: apnsConfigured(), count: tokens.length, tokens })
+    const mode = brokerConfigured() ? "broker" : apnsConfigured() ? "direct" : "none"
+    return Response.json({ configured: apnsConfigured(), mode, count: tokens.length, tokens })
   }
   if (url.pathname === "/api/push/test" && req.method === "POST") {
     const body = await jsonObject<{ category?: "approval" | "question" | "waiting_input"; body?: string }>(req)
@@ -121,6 +122,7 @@ export async function handleApiRoute(req: Request, url: URL): Promise<Response |
       subtitle?: string
       body?: string
       category?: "approval" | "waiting_input" | "briefing"
+      interruptionLevel?: "passive" | "active" | "time-sensitive"
       threadId?: string
       userInfo?: Record<string, string>
     }>(req), { title: "string", body: "string" })
@@ -130,11 +132,15 @@ export async function handleApiRoute(req: Request, url: URL): Promise<Response |
       return Response.json({ ok: false, error: "title-and-body-required" }, { status: 400 })
     }
     const category = body.category ?? "briefing"
+    const interruptionLevel = body.interruptionLevel === "passive" || body.interruptionLevel === "active" || body.interruptionLevel === "time-sensitive"
+      ? body.interruptionLevel
+      : "active"
     const result = await pushToAll({
       title,
       subtitle: body.subtitle,
       body: text,
       category,
+      interruptionLevel,
       threadId: body.threadId,
       userInfo: body.userInfo ?? {},
     })

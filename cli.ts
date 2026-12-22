@@ -204,6 +204,8 @@ import { startBodyInvestigate } from "./server/wiring/body-investigate"
 import { startTriage } from "./server/wiring/triage"
 import { startTrips } from "./server/wiring/trips"
 import { startMyTasksWatch } from "./server/routes/my-tasks"
+import { apnsConfigured, brokerConfigured } from "./server/lib/apns"
+import { tokenCount } from "./server/lib/push-tokens"
 import { startDrawerArchive, startWorkerReceiptRelay, startWorkerSessionPrune } from "./server/wiring/worker-mcp"
 
 const PORT = Number(process.env.COMPANION_PORT) || 4245
@@ -240,6 +242,8 @@ const reset = "\x1b[0m"
 const cyan = "\x1b[36m"
 const bold = "\x1b[1m"
 
+const apnsMode = brokerConfigured() ? "broker" : apnsConfigured() ? "direct" : "not configured"
+companionLog(`[push] APNs mode=${apnsMode} devices=${tokenCount()}`)
 console.log(`${dim}Claude Companion → http://0.0.0.0:${PORT}${reset}`)
 console.log()
 console.log(`${bold}Pairing${reset}`)

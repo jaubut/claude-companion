@@ -25,6 +25,7 @@ export function receiptPushPayload(item: QaItem): ApnsPayload {
     title: "Receipt needs you",
     body: `${merchant} · ${amount(item.total)} $${first ? ` — ${first.problem}` : ""}`.slice(0, 240),
     category: "briefing",
+    interruptionLevel: "active",
     threadId: "receipt-qa",
     collapseId: `receipt-${item.expense_id}`.slice(0, 64),
     userInfo: { kind: "receipt_review", expense_id: item.expense_id },
