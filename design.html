@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Companion A2UI v2 — Exact OpenAI Intelligent UI Design System</title>
+<style>
+:root{
+  --oai-bg:#ffffff;--oai-surface:#f9f9f9;--oai-surface-card:#ffffff;
+  --oai-pill-track:#f4f4f4;--oai-pill-active:#ffffff;
+  --oai-ink:#0d0d0d;--oai-ink-secondary:#5d5d5d;--oai-ink-muted:#8e8ea0;
+  --oai-hairline:#ebebeb;--oai-border:#e5e5e5;
+  --oai-cta-bg:#0d0d0d;--oai-cta-ink:#ffffff;--oai-cta-hover:#262626;
+  --oai-accent:#2563eb;--oai-accent-soft:rgba(37,99,235,.08);
+  --oai-positive:#15803d;--oai-positive-soft:rgba(21,128,61,.09);
+  --oai-warning:#b45309;--oai-warning-soft:rgba(180,83,9,.09);
+  --oai-danger:#b91c1c;--oai-danger-soft:rgba(185,28,28,.09);
+  --oai-radius-card:16px;--oai-radius-inner:12px;--oai-radius-pill:9999px;
+  --oai-shadow-pill:0 1px 2px rgba(0,0,0,.06);
+  --oai-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;
+  --oai-mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
+}
+[data-theme="dark"]{
+  --oai-bg:#212121;--oai-surface:#2a2a2a;--oai-surface-card:#262626;
+  --oai-pill-track:#2f2f2f;--oai-pill-active:#424242;
+  --oai-ink:#ececec;--oai-ink-secondary:#a3a3a3;--oai-ink-muted:#7d7d8a;
+  --oai-hairline:rgba(255,255,255,.10);--oai-border:rgba(255,255,255,.12);
+  --oai-cta-bg:#ffffff;--oai-cta-ink:#0d0d0d;--oai-cta-hover:#e5e5e5;
+  --oai-accent:#60a5fa;--oai-accent-soft:rgba(96,165,250,.14);
+  --oai-positive:#4ade80;--oai-positive-soft:rgba(74,222,128,.13);
+  --oai-warning:#fbbf24;--oai-warning-soft:rgba(251,191,36,.13);
+  --oai-danger:#f87171;--oai-danger-soft:rgba(248,113,113,.13);
+  --oai-shadow-pill:0 1px 2px rgba(0,0,0,.28);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--oai-bg);color:var(--oai-ink);font:15px/1.55 var(--oai-font);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.oai-tnum{font-variant-numeric:tabular-nums}.oai-mono{font-family:var(--oai-mono);font-size:12.5px}
+.bar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--oai-bg) 92%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--oai-hairline)}
+.bar-in,.page{max-width:780px;margin:0 auto;padding:10px 20px}
+.bar-in{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.page{padding:24px 20px 64px;display:flex;flex-direction:column;gap:32px}
+.sec{display:flex;flex-direction:column;gap:14px}
+.sec-h{margin:0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--oai-ink-muted);padding-bottom:8px;border-bottom:1px solid var(--oai-hairline)}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.sw{border:1px solid var(--oai-hairline);border-radius:12px;overflow:hidden;background:var(--oai-surface-card)}
+.sw-chip{height:40px;border-bottom:1px solid var(--oai-hairline)}
+.sw-meta{padding:8px 10px;font-size:11.5px;line-height:1.35}
+.sw-meta strong{display:block;font-weight:600;color:var(--oai-ink)}
+.sw-meta span{color:var(--oai-ink-secondary);font-family:var(--oai-mono);font-size:11px}
+
+/* Real OpenAI A2UI v2 CSS classes */
+.oai-card{background:var(--oai-surface-card);border:1px solid var(--oai-border);border-radius:var(--oai-radius-card);padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.oai-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.oai-text--title{margin:0;font-size:16px;font-weight:600;letter-spacing:-.015em;line-height:1.35}
+.oai-text--subtitle{margin:0;font-size:14px;font-weight:500;letter-spacing:-.01em}
+.oai-text--body{margin:0;font-size:15px;line-height:1.55;color:var(--oai-ink)}
+.oai-text--caption{margin:0;font-size:13px;line-height:1.4;color:var(--oai-ink-secondary)}
+.oai-divider{height:1px;background:var(--oai-hairline);border:0;margin:0}
+.oai-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:var(--oai-radius-pill);font-size:12px;font-weight:500;background:var(--oai-pill-track);color:var(--oai-ink-secondary);white-space:nowrap}
+.oai-badge--accent{background:var(--oai-accent-soft);color:var(--oai-accent)}
+.oai-badge--positive{background:var(--oai-positive-soft);color:var(--oai-positive)}
+.oai-badge--warning{background:var(--oai-warning-soft);color:var(--oai-warning)}
+.oai-badge--danger{background:var(--oai-danger-soft);color:var(--oai-danger)}
+.oai-btn{min-height:40px;padding:0 16px;border-radius:var(--oai-radius-pill);border:1px solid var(--oai-border);background:transparent;color:var(--oai-ink);font:500 13.5px/1 var(--oai-font);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.oai-btn:hover:not(:disabled){background:var(--oai-pill-track)}
+.oai-btn--primary{background:var(--oai-cta-bg);color:var(--oai-cta-ink);border-color:transparent}
+.oai-btn--primary:hover:not(:disabled){background:var(--oai-cta-hover)}
+.oai-btn--ghost{border-color:transparent}
+.oai-tabs{display:inline-flex;gap:2px;padding:3px;border-radius:var(--oai-radius-pill);background:var(--oai-pill-track);align-self:flex-start;max-width:100%}
+.oai-tab{min-height:36px;padding:0 14px;border:0;border-radius:var(--oai-radius-pill);background:transparent;color:var(--oai-ink-secondary);font:500 13px/1 var(--oai-font);cursor:pointer;white-space:nowrap}
+.oai-tab[aria-selected="true"]{background:var(--oai-pill-active);color:var(--oai-ink);box-shadow:var(--oai-shadow-pill)}
+.oai-callout{display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:var(--oai-radius-inner);background:var(--oai-surface);border:1px solid var(--oai-hairline);font-size:13.5px;color:var(--oai-ink-secondary);line-height:1.45}
+.oai-callout strong{color:var(--oai-ink);font-weight:600}
+.oai-callout-ic{flex-shrink:0;width:18px;height:18px;border-radius:50%;background:var(--oai-accent-soft);color:var(--oai-accent);display:grid;place-items:center;font:700 11px var(--oai-font);margin-top:2px}
+.oai-grid{display:grid;gap:12px}
+.oai-grid--2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.oai-grid--3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.oai-metric{display:flex;flex-direction:column;gap:4px;min-width:0}
+.oai-metric--tile{background:var(--oai-surface-card);border:1px solid var(--oai-border);border-radius:var(--oai-radius-card);padding:16px}
+.oai-metric-lbl{font-size:13px;color:var(--oai-ink-secondary);font-weight:500}
+.oai-metric-val{font-size:28px;font-weight:600;letter-spacing:-.025em;line-height:1.15;color:var(--oai-ink)}
+.oai-metric--compact .oai-metric-val{font-size:20px;letter-spacing:-.02em}
+.oai-metric-sub{font-size:12.5px;color:var(--oai-ink-secondary)}
+.oai-kv-list{border-top:1px solid var(--oai-hairline);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.oai-kv{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.oai-kv span:first-child{color:var(--oai-ink-secondary)}.oai-kv span:last-child{font-weight:500;color:var(--oai-ink)}
+.oai-disclosure{border-top:1px solid var(--oai-hairline)}
+.oai-disclosure-btn{width:100%;min-height:44px;padding:6px 0;border:0;background:transparent;color:var(--oai-ink);font:500 13.5px/1.3 var(--oai-font);display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left}
+.oai-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.oai-table th{text-align:left;font-size:12px;font-weight:500;color:var(--oai-ink-secondary);padding:10px 8px;border-bottom:1px solid var(--oai-hairline)}
+.oai-table td{padding:11px 8px;border-bottom:1px solid var(--oai-hairline);color:var(--oai-ink);vertical-align:middle}
+.oai-table tr:last-child td{border-bottom:0}
+.oai-table .num{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+.dot-pill{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--oai-accent)}
+.dot-pill.full{background:var(--oai-accent)}
+@media(max-width:580px){
+  .bar-in{padding:8px 14px}.page{padding:16px 14px 48px;gap:24px}
+  .oai-grid--2,.oai-grid--3{grid-template-columns:1fr}
+  .oai-btn,.oai-tab{min-height:44px}
+  .oai-tabs{width:100%;display:grid;grid-template-columns:auto 1fr auto}
+  .oai-tab{padding:0 8px;font-size:12.5px}
+  .oai-card{padding:16px}
+}
+</style>
+</head>
+<body>
+<header class="bar"><div class="bar-in">
+  <strong style="font-size:14.5px;letter-spacing:-.01em">Companion A2UI v2 · Design System</strong>
+  <button class="oai-btn" id="themeToggle" type="button">Dark mode</button>
+</div></header>
+
+<main class="page">
+  <section class="sec">
+    <h2 class="sec-h">01 · Color Tokens (Exact OpenAI Intelligent UI)</h2>
+    <div class="swatches">
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-bg)"></div><div class="sw-meta"><strong>Canvas</strong><span>--oai-bg</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-surface)"></div><div class="sw-meta"><strong>Surface</strong><span>--oai-surface</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-pill-track)"></div><div class="sw-meta"><strong>Pill Track</strong><span>--oai-pill-track</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-ink)"></div><div class="sw-meta"><strong>Primary Ink</strong><span>--oai-ink</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-ink-secondary)"></div><div class="sw-meta"><strong>Secondary Ink</strong><span>--oai-ink-secondary</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-hairline)"></div><div class="sw-meta"><strong>Hairline 1px</strong><span>--oai-hairline</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-accent)"></div><div class="sw-meta"><strong>Cobalt Accent</strong><span>--oai-accent</span></div></div>
+      <div class="sw"><div class="sw-chip" style="background:var(--oai-positive)"></div><div class="sw-meta"><strong>Positive</strong><span>--oai-positive</span></div></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2 class="sec-h">02 · Typography &amp; Semantic Badges / Capsule CTAs</h2>
+    <div class="oai-card">
+      <p class="oai-text--title">Title · Invoice Backfill Batch (16px / 600)</p>
+      <p class="oai-text--body">Body prose stays calm and legible at 15px / 1.55 line-height with tabular numerals like <strong class="oai-tnum">$4,284.51</strong> and <strong class="oai-tnum">12.2%</strong>.</p>
+      <p class="oai-text--caption">Caption · TLS Billing → Vault sync · <span class="oai-mono">sha 6e0d751</span></p>
+      <hr class="oai-divider">
+      <div class="oai-row" style="justify-content:flex-start">
+        <span class="oai-badge">Neutral</span>
+        <span class="oai-badge oai-badge--accent">Accent</span>
+        <span class="oai-badge oai-badge--positive">Positive · CI green</span>
+        <span class="oai-badge oai-badge--warning">Warning · Draft</span>
+        <span class="oai-badge oai-badge--danger">Danger · Failed</span>
+      </div>
+      <div class="oai-row" style="justify-content:flex-start">
+        <button class="oai-btn oai-btn--primary oai-tnum" type="button">Backfill 18 invoices · $4,284.51</button>
+        <button class="oai-btn" type="button">Reset</button>
+        <button class="oai-btn oai-btn--ghost" type="button">Cancel</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2 class="sec-h">03 · Comparison Grid + Metric Tiles (OpenAI frame_03)</h2>
+    <div class="oai-grid oai-grid--2 oai-tnum">
+      <div class="oai-metric oai-metric--tile">
+        <div class="oai-row"><span class="oai-metric-lbl">FY26 · Actual</span><span class="oai-badge oai-badge--positive">5,640 h</span></div>
+        <div class="oai-metric-val">12.2%</div>
+        <div class="oai-metric-sub">3.2% QC DPE + 9.0% Fed SBD</div>
+        <div class="oai-kv-list">
+          <div class="oai-kv"><span>SBD limit</span><span>$500,000</span></div>
+          <div class="oai-kv"><span>Taxable income</span><span>$180,000</span></div>
+          <div class="oai-kv"><span>Combined tax</span><span>$21,960</span></div>
+        </div>
+      </div>
+      <div class="oai-metric oai-metric--tile">
+        <div class="oai-row"><span class="oai-metric-lbl">FY27 · Projected</span><span class="oai-badge oai-badge--accent">5,500 h target</span></div>
+        <div class="oai-metric-val">12.2%</div>
+        <div class="oai-metric-sub">15.4% risk if &lt; 5,000 paid hrs</div>
+        <div class="oai-kv-list">
+          <div class="oai-kv"><span>SBD limit</span><span>$500,000</span></div>
+          <div class="oai-kv"><span>Taxable income</span><span>$200,000</span></div>
+          <div class="oai-kv"><span>Combined tax</span><span>$24,400</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2 class="sec-h">04 · Tabs, Callout, Open Inline Metrics, Disclosure &amp; Pure Hairline Table (frame_02)</h2>
+    <div class="oai-card">
+      <div class="oai-row">
+        <div><h3 class="oai-text--title">Invoice Backfill Decision</h3><p class="oai-text--caption">Zero nested boxes — open inline metrics + pure hairline rules</p></div>
+        <span class="oai-badge oai-badge--accent">Ready</span>
+      </div>
+      <div class="oai-tabs" role="tablist">
+        <button class="oai-tab" role="tab" aria-selected="true" type="button">Summary</button>
+        <button class="oai-tab" role="tab" aria-selected="false" type="button">Dec Clinic (16)</button>
+        <button class="oai-tab" role="tab" aria-selected="false" type="button">Sep Shoot (2)</button>
+      </div>
+      <div class="oai-callout">
+        <span class="oai-callout-ic">i</span>
+        <div><strong>Loi 25 boundary:</strong> Client names stay inside the Québec TLS vault. Only invoice IDs, cost centers, and CAD totals sync.</div>
+      </div>
+      <div class="oai-grid oai-grid--3 oai-tnum" style="padding:4px 0">
+        <div class="oai-metric oai-metric--compact"><span class="oai-metric-lbl">Dec Clinic → Chantal</span><span class="oai-metric-val">$1,945.00</span><span class="oai-metric-sub">16 of 16 selected</span></div>
+        <div class="oai-metric oai-metric--compact"><span class="oai-metric-lbl">Sep Shoot → Jeremie</span><span class="oai-metric-val">$2,339.51</span><span class="oai-metric-sub">2 of 2 selected</span></div>
+        <div class="oai-metric oai-metric--compact"><span class="oai-metric-lbl">Test Draft</span><span class="oai-metric-val">$0.00</span><span class="oai-metric-sub">0 of 1 ($114.98)</span></div>
+      </div>
+      <div class="oai-disclosure">
+        <button class="oai-disclosure-btn" type="button"><span>Line items (pure horizontal hairlines)</span><span>▾</span></button>
+        <table class="oai-table">
+          <thead><tr><th>Invoice</th><th>Description</th><th>Center</th><th class="num">Total</th></tr></thead>
+          <tbody>
+            <tr><td class="oai-mono">INV-1201</td><td>Dec 02 · Clinic portrait</td><td>Chantal</td><td class="num">$120.00</td></tr>
+            <tr><td class="oai-mono">INV-0914</td><td>Sep 14 · Half-day shoot &amp; edit</td><td>Jeremie</td><td class="num">$1,195.00</td></tr>
+            <tr><td class="oai-mono">INV-TEST</td><td>Sep 30 · Smoke test draft</td><td>Draft</td><td class="num">$114.98</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+document.getElementById('themeToggle').onclick=()=>{
+  const dark=document.documentElement.dataset.theme==='dark';
+  document.documentElement.dataset.theme=dark?'light':'dark';
+  document.getElementById('themeToggle').textContent=dark?'Dark mode':'Light mode';
+};
+document.querySelectorAll('.oai-tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.oai-tab').forEach(x=>x.setAttribute('aria-selected',String(x===t)));
+});
+</script>
+</body>
+</html>

@@ -37,6 +37,7 @@ import {
   isPrGateSurface,
   prSurfaceId,
 } from "./a2ui-pr-state"
+import { executeA2UIJsxMacro } from "./a2ui-v2-macro"
 import { markLiveSqld } from "./dashboard-client"
 import { headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { type GhFn, realGh } from "./triage-pr"
@@ -590,6 +591,8 @@ export async function executeA2UIMacro(
       body: { ok: true, macro: "custom", turnId: lastTurn?.id ?? null, surfaceId, turn: lastTurn },
     }
   }
+
+  if (macro === "jsx") return executeA2UIJsxMacro(body, deps)
 
   return fail(400, "unknown_macro")
 }

@@ -1,4 +1,5 @@
 import { type ApnsPayload, apnsConfigured } from "./apns"
+import { A2UI_COMPANION_CATALOG_2_0, type A2UIV2ComponentType, validateA2UIComponentV2 } from "./a2ui-catalog-v2"
 import { BRAIN_THREAD } from "./brain"
 import { a2uiCardPushPayload } from "./notification-payloads"
 import { type Turn, type TurnCard, appendTurn, findA2UITurn, findAllA2UITurns, getTurn, setTurnCard } from "./orchestrator-chat"
@@ -25,7 +26,7 @@ export const A2UI_BASIC_COMPONENTS = [
   "TextField",
 ] as const
 
-export type A2UIComponentType = (typeof A2UI_BASIC_COMPONENTS)[number]
+export type A2UIComponentType = (typeof A2UI_BASIC_COMPONENTS)[number] | A2UIV2ComponentType
 
 const ALLOWED_COMPONENTS = new Set<string>(A2UI_BASIC_COMPONENTS)
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"])
@@ -57,6 +58,7 @@ export interface A2UIComponent {
   action?: A2UIActionSpec
   disabled?: boolean | A2UIPathBinding
   placeholder?: string
+  [prop: string]: unknown
 }
 
 export interface A2UICreateSurfacePayload {
@@ -74,6 +76,7 @@ export interface A2UIUpdateDataModelPayload {
 
 export interface A2UIUpdateComponentsPayload {
   surfaceId: string
+  catalogId?: string
   components: A2UIComponent[]
 }
 
@@ -213,7 +216,11 @@ export function resolveA2UIContext(
   return resolved
 }
 
-export function validateA2UIComponent(raw: unknown): { ok: true; component: A2UIComponent } | { ok: false; error: string } {
+export function validateA2UIComponent(
+  raw: unknown,
+  catalogId: string = A2UI_BASIC_CATALOG_ID,
+): { ok: true; component: A2UIComponent } | { ok: false; error: string } {
+  if (catalogId === A2UI_COMPANION_CATALOG_2_0) return validateA2UIComponentV2(raw)
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "invalid_component" }
   if (containsHtmlOrScript(raw)) return { ok: false, error: "html_not_allowed" }
   const c = raw as Record<string, unknown>
@@ -269,10 +276,13 @@ export function validateA2UIMessage(raw: unknown): { ok: true; message: A2UIMess
     const surfaceId = typeof cs.surfaceId === "string" && SURFACE_ID_RE.test(cs.surfaceId) ? cs.surfaceId : ""
     if (!surfaceId) return { ok: false, error: "invalid_surface_id" }
     const catalogId = typeof cs.catalogId === "string" && cs.catalogId.trim() ? cs.catalogId.trim() : A2UI_BASIC_CATALOG_ID
+    if (catalogId !== A2UI_BASIC_CATALOG_ID && catalogId !== A2UI_COMPANION_CATALOG_2_0) {
+      return { ok: false, error: `unsupported_catalog:${catalogId}` }
+    }
     if (!Array.isArray(cs.components) || cs.components.length === 0) return { ok: false, error: "components_required" }
     const components: A2UIComponent[] = []
     for (const item of cs.components) {
-      const v = validateA2UIComponent(item)
+      const v = validateA2UIComponent(item, catalogId)
       if (!v.ok) return v
       components.push(v.component)
     }
@@ -317,9 +327,13 @@ export function validateA2UIMessage(raw: unknown): { ok: true; message: A2UIMess
   const surfaceId = typeof uc.surfaceId === "string" && SURFACE_ID_RE.test(uc.surfaceId) ? uc.surfaceId : ""
   if (!surfaceId) return { ok: false, error: "invalid_surface_id" }
   if (!Array.isArray(uc.components) || uc.components.length === 0) return { ok: false, error: "components_required" }
+  const ucCatalogId = typeof uc.catalogId === "string" && uc.catalogId.trim() ? uc.catalogId.trim() : A2UI_BASIC_CATALOG_ID
+  if (ucCatalogId !== A2UI_BASIC_CATALOG_ID && ucCatalogId !== A2UI_COMPANION_CATALOG_2_0) {
+    return { ok: false, error: `unsupported_catalog:${ucCatalogId}` }
+  }
   const components: A2UIComponent[] = []
   for (const item of uc.components) {
-    const v = validateA2UIComponent(item)
+    const v = validateA2UIComponent(item, ucCatalogId)
     if (!v.ok) return v
     components.push(v.component)
   }
@@ -328,7 +342,7 @@ export function validateA2UIMessage(raw: unknown): { ok: true; message: A2UIMess
     surfaceId,
     message: {
       version: A2UI_VERSION,
-      updateComponents: { surfaceId, components },
+      updateComponents: { surfaceId, ...(uc.catalogId ? { catalogId: ucCatalogId } : {}), components },
     },
   }
 }
@@ -510,12 +524,6 @@ export function updateSurfaceComponents(
 ): { ok: true; turn: Turn; frame: A2UIFrame } | { ok: false; status: number; error: string } {
   if (!SURFACE_ID_RE.test(surfaceId)) return { ok: false, status: 400, error: "invalid_surface_id" }
   if (!Array.isArray(components) || components.length === 0) return { ok: false, status: 400, error: "components_required" }
-  const validated: A2UIComponent[] = []
-  for (const item of components) {
-    const v = validateA2UIComponent(item)
-    if (!v.ok) return { ok: false, status: 400, error: v.error }
-    validated.push(v.component)
-  }
 
   const find = deps.findTurn ?? findA2UITurn
   const findAll = deps.findAllTurns ?? findAllA2UITurns
@@ -529,6 +537,14 @@ export function updateSurfaceComponents(
     : find(surfaceId)
   if (!existing || existing.card?.kind !== "a2ui") {
     return { ok: false, status: 404, error: "surface_not_found" }
+  }
+  const existingCreate = (existing.card.messages ?? []).find((m): m is A2UICreateSurfaceMessage => "createSurface" in m)
+  const surfaceCatalogId = existingCreate?.createSurface.catalogId ?? A2UI_BASIC_CATALOG_ID
+  const validated: A2UIComponent[] = []
+  for (const item of components) {
+    const v = validateA2UIComponent(item, surfaceCatalogId)
+    if (!v.ok) return { ok: false, status: 400, error: v.error }
+    validated.push(v.component)
   }
 
   const foldComponents = (msgs: A2UIMessage[]): A2UIMessage[] => {

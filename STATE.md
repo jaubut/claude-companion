@@ -218,6 +218,62 @@ Last updated: 2026-12-07
 
 ## Change Plans
 
+### Change Plan — a2ui-v2-phase1 (2027-01-01)
+**Request:** Implement Companion A2UI v2 Phase 1 (`companion_catalog_2_0`) following the picked **`Safe` (Exact OpenAI ChatGPT Intelligent UI)** direction: design system (`design.md`, `design.html`, root `CLAUDE.md` pointer), 6 zero-prop semantic primitives (`Grid`, `Metric`, `Callout`, `Disclosure`, `DataTable`, `Tabs`), declarative `@when`/`@each`, `/ui/*` local client state surviving streaming patches, safe static JSX -> typed A2UI v2 compiler, React web renderer under `client/` passing `bundle-budget.json`, and 100% `basic_catalog_1_0` backward compatibility.
+**Done when:** `bunx tsc --noEmit -p .`, `bun --bun run lint`, `(cd client && bun install --frozen-lockfile && bun run build) && bun run bundle:budget`, `bun run tools/archmap/cli.ts . --check --lint`, and `bun test --isolate` are all green; `design.html` and the real React A2UI v2 surfaces pass visual QA at `1440×900` and `390×844` (Light + Dark) with zero faults; `$PROTO` scratch folder deleted; PR open on `dispatch/998623ae8dcf5abce68e707aaf9d1604`.
+**Prior art (`build` / borrow semantics):**
+- **OpenAI Intelligent UI** (proprietary; local reference frames `frame_02/03/04/06/07/09`): borrow visual craft (calm light/dark surfaces, 1px horizontal hairlines, 2-up comparison grids, solid capsule CTAs, zero-prop defaults) and client runtime local-state reconciliation across progressive streams.
+- **Google A2UI v1.0** (Apache 2.0): reuse existing `createSurface` / `updateComponents` / `updateDataModel` + `{ "@path": "/..." }` envelope in `server/lib/a2ui.ts`; extend additively via `catalogId: "companion_catalog_2_0"`.
+- **assistant-ui** (MIT) & **CopilotKit** (MIT core): borrow declarative registry mapping and client-vs-server state slice separation; avoid pulling full UI framework dependencies to stay well below `client/bundle-budget.json` (`120 KB` gzip JS).
+- **Vercel AI SDK RSC** (Apache 2.0): skipped (Next.js/RSC-coupled, incompatible with Bun server + native iOS SwiftUI client).
+
+**State decisions**
+- Wire envelope stays `version: "1.0"` with `catalogId: "basic_catalog_1_0" | "companion_catalog_2_0"` so existing SQLite persistence (`TurnCard`), WebSocket `type: "a2ui"` broadcast, and shipped iOS decoders remain 100% backward compatible.
+- Client-owned interactive state lives strictly under `/ui/*` JSON pointers (`Tab` selection, `Disclosure` open state, `DataTable` checked row keys & sort state). Incoming server `updateDataModel` / `createSurface` stream patches NEVER clobber existing `/ui/*` keys unless `forceResetUi: true` is explicitly passed; defaults initialize missing `/ui/*` keys only.
+- Declarative `@when` and `@each` use a bounded, pure-JSON predicate AST (max depth 6, zero `eval`, zero `new Function`).
+- Server modules stay strictly below the 600-line `archmap` cap (`a2ui.ts` 579 lines, `a2ui-macros.ts` 595 lines): new catalog/validator, JSX compiler, and `jsx` macro live in dedicated sibling modules (`a2ui-catalog-v2.ts`, `a2ui-jsx-compiler.ts`, `a2ui-v2-macro.ts`).
+- Native SwiftUI iOS client lives in the separate `~/apps/claude companion` repo (`archmap.json` `refs: [{ name: "ios" }]`), not in this repo; iOS Phase 1 SwiftUI parity is scoped as a follow-up in that repo.
+
+**Contracts touched**
+| contract | kind | change | consumers / callers | compat |
+|---|---|---|---|---|
+| `POST /hooks/brain/ui` (`macro: "custom"`) | HTTP route + A2UI validator | Additive: accept `catalogId: "companion_catalog_2_0"` with 6 Phase 1 components + `@when`/`@each`; default `basic_catalog_1_0` unchanged | `brain/bin/ui`, `server/routes/brain.ts`, `server/lib/a2ui-macros.ts` | 100% backward compatible |
+| `POST /hooks/brain/ui` (`macro: "jsx"`) | HTTP route macro | Additive: compile strict JSX subset -> validated `companion_catalog_2_0` surface; inherits `pr-*`/`outbound-*` readonly guards | `brain/bin/ui jsx`, `server/routes/brain.ts` | 100% additive |
+| `TurnCard` (`kind: "a2ui"`) & WS `type: "a2ui"` | persisted SQLite + WS frame | Additive optional component types + `@when`/`@each` fields on `companion_catalog_2_0` surfaces; v1.0 frames untouched | iOS `claude-companion` app, `client/` React renderer, `server/lib/a2ui.ts` | Additive; v1.0 cards unchanged |
+| `POST /api/brain/a2ui/action` | HTTP route | Unchanged (`pr-*` & `outbound-*` guards preserved) | iOS app, `client/` renderer | 100% unchanged |
+| `client/bundle-budget.json` | CI build gate | Armed now that `client/package.json` builds `client/dist/index.html`; must stay under 120 KB gzip JS / 30 KB gzip CSS | `.github/workflows/ci.yml`, `scripts/check-bundle-budget.ts` | Enforced in CI |
+
+**Files — one owner each**
+| file | change | cap check |
+|---|---|---|
+| `design.md`, `design.html`, `CLAUDE.md` | Exact OpenAI Intelligent UI design system tokens, specimen page, root pointer | — |
+| `docs/statecharts.md` | Add Section 2C (`/ui/*` local-state preservation across streaming patches) | — |
+| `server/lib/a2ui-catalog-v2.ts` | `companion_catalog_2_0` schema, strict zero-prop token validator, `@when`/`@each` evaluator, `/ui/*` merge engine | new (<450 lines) ✓ |
+| `server/lib/a2ui-jsx-compiler.ts` | Pure TS static JSX tokenizer/parser/compiler with security & allowlist diagnostics (zero `eval`) | new (<500 lines) ✓ |
+| `server/lib/a2ui-v2-macro.ts` | `macro: "jsx"` handler enforcing readonly surface/action/model guards | new (<120 lines) ✓ |
+| `server/lib/a2ui.ts` | Wire `companion_catalog_2_0` catalog dispatch into `validateA2UIComponent`/`validateA2UIMessage` | 579 → ~592 (<600) ✓ |
+| `server/lib/a2ui-macros.ts` | Dispatch `macro === "jsx"` to `a2ui-v2-macro.ts` | 595 → ~597 (<600) ✓ |
+| `brain/bin/ui` | Add optional `jsx` subcommand (`--jsx`, `--surface`, `--data`, `--text`); existing `email`/`pr`/`patch`/`custom` untouched | bash ✓ |
+| `contracts/a2ui/surface.v2.json` | Canonical Phase 1 `companion_catalog_2_0` contract fixture | fixture ✓ |
+| `client/package.json`, `client/bun.lock`, `client/tsconfig.json`, `client/index.html`, `client/build.ts`, `client/src/**` | React 19 A2UI v2 Phase 1 renderer matching OpenAI Intelligent UI (`design.md`), zero `useEffect` in components, Light/Dark + responsive 390px/1440px | under bundle budget ✓ |
+| `tsconfig.json` | Exclude `client` from root server-only typecheck (typechecked in `client/package.json` build step) | config ✓ |
+| `server/lib/a2ui-v2.test.ts`, `client/src/components/a2ui/a2ui.test.tsx` | Unit + integration + security + SSR tests for catalog v2, JSX compiler, `/ui/*` stream survival, `@when`/`@each`, v1.0 compat | tests ✓ |
+| `architecture.{json,md,refs.json}`, `featuremap.json`, `STATE.md` | Regenerated archmap + recorded plan | generated ✓ |
+
+**Risks**
+- `a2ui.ts` (579 lines) and `a2ui-macros.ts` (595 lines) sit near the 600-line archmap cap -> keep logic in new sibling modules (`a2ui-catalog-v2.ts`, `a2ui-jsx-compiler.ts`, `a2ui-v2-macro.ts`) and verify `--lint --baseline`.
+- Root `tsc --noEmit -p .` runs before `client` install in CI -> keep `client` excluded from root `tsconfig.json` and run `tsc --noEmit` inside `client` build script.
+- `lint/rules/no-component-raw-use-effect.yml` forbids `useEffect` in `client/src/components/a2ui/**/*.tsx` -> derive state during render and place any external/stream timer hook in `client/src/hooks/`.
+- iOS SwiftUI renderer lives in sibling repo `~/apps/claude companion` -> document exact SwiftUI primitive mapping in PR body for follow-up parity PR.
+
+**Verify**
+1. `bunx tsc --noEmit -p .`
+2. `bun --bun run lint`
+3. `(cd client && bun install --frozen-lockfile && bun run build) && bun run bundle:budget`
+4. `bun run tools/archmap/cli.ts . --quiet && bun run tools/archmap/cli.ts . --check --lint --baseline /tmp/archmap-base.json`
+5. `bun test --isolate`
+6. Headless Chromium screenshots (`1440×900` + `390×844`, Light + Dark) of `design.html` and built `client/dist/index.html` compared against OpenAI `frame_02/03/04.jpg`.
+
 ### Change Plan — de-turso-rename (2026-12-05) — reconciled with 3 analyst reports
 **Request:** De-Turso rename in claude-companion, code and docs only, ONE PR: `server/lib/turso.ts`→`tls-sqld.ts` (it is GCP tls-sqld on Cloud Run, a hand-rolled Hrana client); rename `TursoUnreachable` + `turso-test-*`; `TLS_SQLD_*` env with `TURSO_*` back-compat fallback (the only turso strings left in code); server emits `tls_sqld_unreachable`, old literal accepted everywhere the repo matches it (iOS pins it). Builds on 8d054d3 (docs lexicon done).
 **Done when:** `bun test` + `bun run typecheck` green; archmap `--check --lint` clean; the mechanical grep gate (Verify 3) passes — every surviving turso string is in the enumerated allowlist A1-A7; Jeremie's manual pass clean.
