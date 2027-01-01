@@ -11,6 +11,7 @@ import {
   evaluateWhen,
   getPointer,
   isPathBinding,
+  isValidPointer,
   resolveContextBindings,
   resolveEachItems,
 } from "../../../../packages/protocol/src/a2ui"
@@ -53,7 +54,13 @@ export function A2UISurface({ surface, onUiChange, onAction }: A2UISurfaceProps)
     onAction(action, resolveContextBindings(action.context, model))
   }
 
-  const renderNode = (id: string, model: Record<string, unknown>, keyPrefix = ""): ReactNode => {
+  const renderNode = (
+    id: string,
+    model: Record<string, unknown>,
+    ancestors: ReadonlySet<string>,
+    keyPrefix = "",
+  ): ReactNode => {
+    if (ancestors.has(id)) return null
     const comp = byId.get(id)
     if (!comp) return null
 
@@ -61,21 +68,33 @@ export function A2UISurface({ surface, onUiChange, onAction }: A2UISurfaceProps)
       return null
     }
 
+    const nextAncestors = new Set(ancestors)
+    nextAncestors.add(id)
+
     if (comp["@each"]) {
       const items = resolveEachItems(comp["@each"] as A2UIEachDirective, model)
       return items.map((entry) =>
-        renderSingle(comp, entry.scopedModel, `${keyPrefix}${comp.id}:${entry.key}`),
+        renderSingle(comp, entry.scopedModel, nextAncestors, `${keyPrefix}${comp.id}:${entry.key}`),
       )
     }
 
-    return renderSingle(comp, model, `${keyPrefix}${comp.id}`)
+    return renderSingle(comp, model, nextAncestors, `${keyPrefix}${comp.id}`)
   }
 
-  const renderChildren = (ids: string[] | undefined, model: Record<string, unknown>, keyPrefix: string): ReactNode =>
-    (ids ?? []).map((cid) => renderNode(cid, model, keyPrefix))
+  const renderChildren = (
+    ids: string[] | undefined,
+    model: Record<string, unknown>,
+    ancestors: ReadonlySet<string>,
+    keyPrefix: string,
+  ): ReactNode => (ids ?? []).map((cid) => renderNode(cid, model, ancestors, keyPrefix))
 
-  const renderSingle = (comp: A2UIWireComponent, model: Record<string, unknown>, reactKey: string): ReactNode => {
-    const kids = renderChildren(comp.children, model, `${reactKey}:`)
+  const renderSingle = (
+    comp: A2UIWireComponent,
+    model: Record<string, unknown>,
+    ancestors: ReadonlySet<string>,
+    reactKey: string,
+  ): ReactNode => {
+    const kids = renderChildren(comp.children, model, ancestors, `${reactKey}:`)
 
     switch (comp.component) {
       case "Card":
@@ -153,7 +172,8 @@ export function A2UISurface({ surface, onUiChange, onAction }: A2UISurfaceProps)
 
       case "CheckBox": {
         const checked = Boolean(resolveValue(comp.checked, model))
-        const path = isPathBinding(comp.checked) ? comp.checked["@path"] : null
+        const rawPath = isPathBinding(comp.checked) ? comp.checked["@path"] : null
+        const path = rawPath && rawPath.length > 0 && isValidPointer(rawPath) ? rawPath : null
         return (
           <label key={reactKey} className="oai-checkbox-row">
             <input
@@ -171,10 +191,16 @@ export function A2UISurface({ surface, onUiChange, onAction }: A2UISurfaceProps)
       }
 
       case "ChoicePicker": {
-        const options = comp.options ?? []
+        const options = Array.isArray(comp.options)
+          ? comp.options.filter(
+              (o): o is { value: string; label: string } =>
+                Boolean(o) && typeof o === "object" && typeof o.value === "string" && typeof o.label === "string",
+            )
+          : []
         const val = resolveValue(comp.value, model)
         const selected = Array.isArray(val) ? val.map(String) : typeof val === "string" ? [val] : []
-        const path = isPathBinding(comp.value) ? comp.value["@path"] : null
+        const rawPath = isPathBinding(comp.value) ? comp.value["@path"] : null
+        const path = rawPath && rawPath.length > 0 && isValidPointer(rawPath) ? rawPath : null
         return (
           <div key={reactKey} className="oai-row oai-row--start">
             {comp.label ? <span className="oai-text--caption">{resolveText(comp.label, model)}</span> : null}
@@ -204,7 +230,8 @@ export function A2UISurface({ surface, onUiChange, onAction }: A2UISurfaceProps)
       }
 
       case "TextField": {
-        const path = isPathBinding(comp.value) ? comp.value["@path"] : null
+        const rawPath = isPathBinding(comp.value) ? comp.value["@path"] : null
+        const path = rawPath && rawPath.length > 0 && isValidPointer(rawPath) ? rawPath : null
         return (
           <label key={reactKey} className="oai-col" style={{ gap: 4 }}>
             {comp.label ? <span className="oai-text--caption">{resolveText(comp.label, model)}</span> : null}
@@ -337,7 +364,7 @@ export function A2UISurface({ surface, onUiChange, onAction }: A2UISurfaceProps)
     }
   }
 
-  return <>{renderNode(root.id, surface.dataModel)}</>
+  return <>{renderNode(root.id, surface.dataModel, new Set())}</>
 }
 
 function renderDataTable(
@@ -346,9 +373,16 @@ function renderDataTable(
   reactKey: string,
   onUiChange: (path: string, value: unknown) => void,
 ): ReactNode {
-  const columns = Array.isArray(comp.columns) ? (comp.columns as A2UIDataTableColumn[]) : []
+  const columns = Array.isArray(comp.columns)
+    ? (comp.columns as unknown[]).filter(
+        (c): c is A2UIDataTableColumn =>
+          Boolean(c) && typeof c === "object" && !Array.isArray(c) && typeof (c as Record<string, unknown>).key === "string" && typeof (c as Record<string, unknown>).label === "string",
+      )
+    : []
   const rawRows = resolveValue(comp.rows, model)
-  const baseRows = Array.isArray(rawRows) ? (rawRows as Array<Record<string, unknown>>) : []
+  const baseRows = Array.isArray(rawRows)
+    ? rawRows.filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object" && !Array.isArray(r))
+    : []
   const rowKey = typeof comp.rowKey === "string" ? comp.rowKey : "id"
   const selectable = comp.selectable === true
   const sortable = comp.sortable === true

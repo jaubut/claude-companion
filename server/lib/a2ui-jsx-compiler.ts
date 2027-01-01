@@ -7,6 +7,7 @@ import {
   containsHtmlOrScript,
   isValidJsonPointer,
   validateA2UIComponent,
+  validateA2UIMessage,
 } from "./a2ui"
 import {
   A2UI_CATALOG_2_0_COMPONENTS,
@@ -14,6 +15,7 @@ import {
   A2UI_V2_PHASE1_COMPONENTS,
   DISALLOWED_STYLE_PROPS,
   containsRawColorValue,
+  isSupportedCatalogId,
 } from "./a2ui-catalog-v2"
 
 // Pure TypeScript static JSX -> typed A2UI v2 compiler.
@@ -383,6 +385,12 @@ export function compileJsxToA2UI(source: string, options: JsxCompileOptions = {}
   if (!SURFACE_ID_RE.test(surfaceId)) {
     return { ok: false, diagnostics: [{ code: "invalid_surface_id", message: `Invalid surfaceId "${surfaceId}"`, line: 1, col: 1 }] }
   }
+  if (options.catalogId !== undefined && !isSupportedCatalogId(options.catalogId.trim())) {
+    return {
+      ok: false,
+      diagnostics: [{ code: "unsupported_catalog", message: `Unsupported catalogId "${options.catalogId}"`, line: 1, col: 1 }],
+    }
+  }
   const dataModel = options.dataModel ? structuredClone(options.dataModel) : {}
   if (containsHtmlOrScript(dataModel)) {
     return { ok: false, diagnostics: [{ code: "html_not_allowed", message: "HTML or script markup is not allowed in dataModel", line: 1, col: 1 }] }
@@ -403,8 +411,7 @@ export function compileJsxToA2UI(source: string, options: JsxCompileOptions = {}
   let usesV2 = options.catalogId === A2UI_COMPANION_CATALOG_2_0
 
   const nextId = (tag: string, explicit?: string): string => {
-    if (explicit) {
-      if (usedIds.has(explicit)) return explicit
+    if (explicit && !usedIds.has(explicit)) {
       usedIds.add(explicit)
       return explicit
     }
@@ -521,7 +528,7 @@ export function compileJsxToA2UI(source: string, options: JsxCompileOptions = {}
     if (rid) rootIds.push(rid)
   }
   if (roots.length > 1 && rootIds.length > 1) {
-    const wrapId = nextId("Column", "root")
+    const wrapId = usedIds.has("root") ? nextId("Column") : nextId("Column", "root")
     components.unshift({ id: wrapId, component: "Column", children: rootIds })
   }
 
@@ -536,7 +543,7 @@ export function compileJsxToA2UI(source: string, options: JsxCompileOptions = {}
     }
   }
 
-  const catalogId = options.catalogId ?? (usesV2 ? A2UI_COMPANION_CATALOG_2_0 : A2UI_BASIC_CATALOG_ID)
+  const catalogId = options.catalogId?.trim() || (usesV2 ? A2UI_COMPANION_CATALOG_2_0 : A2UI_BASIC_CATALOG_ID)
   const validated: A2UIComponent[] = []
   for (const comp of components) {
     const v = validateA2UIComponent(comp, catalogId)
@@ -548,17 +555,19 @@ export function compileJsxToA2UI(source: string, options: JsxCompileOptions = {}
   }
   if (diagnostics.length > 0) return { ok: false, diagnostics }
 
-  const messages: A2UIMessage[] = [
-    {
-      version: A2UI_VERSION,
-      createSurface: {
-        surfaceId,
-        catalogId,
-        components: validated,
-        dataModel,
-      },
+  const createMsg: A2UIMessage = {
+    version: A2UI_VERSION,
+    createSurface: {
+      surfaceId,
+      catalogId,
+      components: validated,
+      dataModel,
     },
-  ]
+  }
+  const envCheck = validateA2UIMessage(createMsg, catalogId)
+  if (!envCheck.ok) {
+    return { ok: false, diagnostics: [{ code: envCheck.error, message: `Compiled surface envelope invalid: ${envCheck.error}`, line: 1, col: 1 }] }
+  }
 
-  return { ok: true, surfaceId, catalogId, components: validated, dataModel, messages }
+  return { ok: true, surfaceId, catalogId, components: validated, dataModel, messages: [envCheck.message] }
 }

@@ -17,28 +17,27 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/discover.ts` | 614 ⚠ 614 > cap 600 | lib | 18 | state: let firstDone, let firstExpected, let resolveFirst |
 | `lib/worker-supervisor.ts` | 600 | lib | 5 |  |
 | `wiring/brain.ts` | 600 | lib | 10 | state: let deliverFn · emits: brain_trace, brain |
-| `lib/a2ui-macros.ts` | 599 | lib | 14 |  |
 | `lib/auto-compact.ts` | 599 | lib | 18 |  |
 | `lib/a2ui-actions.ts` | 597 | lib | 1 | state: inFlightActions: Map |
-| `lib/a2ui.ts` | 596 | lib | 35 | state: ALLOWED_COMPONENTS: Set, DANGEROUS_KEYS: Set |
 | `lib/dispatch-tasks.ts` | 596 | lib | 55 |  |
 | `wiring/brain-stuck-events.ts` | 595 | lib | 9 | state: PR_GATE_CARD_KINDS: Set |
 | `lib/tasks-agent.ts` | 592 | lib | 39 |  |
 | `lib/activity.ts` | 586 | lib | 17 | state: activityListeners: Set, sessionKeyOf: WeakMap, let lastSessions, let pruneTimer, let pollTimer, progress: WeakMap, agentStatusByKey: Map |
 | `wiring/brain-headless.ts` | 586 | lib | 9 |  |
 | `lib/canvas-event-log.ts` | 578 | lib | 19 | state: let defaultStore |
-| `lib/a2ui-jsx-compiler.ts` | 565 | lib | 4 | state: ALLOWED_TAGS: Set, V2_ONLY_TAGS: Set, DANGEROUS_KEYS: Set, COMMON_PROPS: Set |
+| `lib/a2ui-jsx-compiler.ts` | 574 | lib | 4 | state: ALLOWED_TAGS: Set, V2_ONLY_TAGS: Set, DANGEROUS_KEYS: Set, COMMON_PROPS: Set |
 | `routes/hooks.ts` | 565 | route-host | 1 | emits: user_prompt · routes: 8 |
 | `wiring/brain-handoff.ts` | 564 | lib | 10 | state: let retryTimer, let retryDueAt, activeFlushes: Map |
 | `lib/subscriptions.ts` | 562 | lib | 14 | state: let agyCache, let agyRefresh, let kimiCache, let kimiRefresh, let cache |
 | `lib/keyboard-inject.ts` | 552 | lib | 4 | state: let injectQueue |
 | `lib/transcript.ts` | 551 | lib | 15 | state: states: Map, busyImages: WeakMap |
 | `routes/brain.ts` | 544 | lib | 3 |  |
+| `lib/a2ui.ts` | 540 | lib | 34 | state: ALLOWED_COMPONENTS: Set, DANGEROUS_KEYS: Set |
 | `lib/resolver.ts` | 534 | lib | 46 | state: CLOSABLE: Set, REJECTABLE: Set, HELD_WHY: Set |
 | `lib/gemini4-orchestrator-client.ts` | 531 | lib | 10 |  |
 | `lib/link-media.ts` | 526 | lib | 22 | state: inflight: Map |
-| `lib/a2ui-catalog-v2.ts` | 523 | lib | 35 | state: ALLOWED_V2: Set, TONE_SET: Set, DENSITY_SET: Set, ICON_SET: Set, METRIC_VARIANT_SET: Set, BUTTON_VARIANT_SET: Set, TEXT_VARIANT_SET: Set, DANGEROUS_IDENT: Set |
 | `lib/triage.ts` | 514 | lib | 47 | state: DESTRUCTIVE: Set |
+| `lib/a2ui-macros.ts` | 511 | lib | 14 |  |
 | `lib/worker-invocation.ts` | 510 | lib | 46 |  |
 | `lib/secret-store.ts` | 503 | lib | 30 | state: FLAGS: Set, let lock |
 | `wiring/triage.ts` | 502 | lib | 11 | state: let liveResolver, let live, prCacheDrop: WeakMap |
@@ -79,6 +78,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/gauge.ts` | 362 | lib | 19 |  |
 | `routes/model.ts` | 359 | route-host | 1 | state: inFlight: Set · routes: 3 |
 | `lib/codex-feed.ts` | 355 | lib | 1 | state: offsets: Map, lineCounts: Map, callsByThread: Map, let timer |
+| `lib/a2ui-catalog-v2.ts` | 354 | lib | 11 | state: ALLOWED_V2: Set, TONE_SET: Set, DENSITY_SET: Set, ICON_SET: Set, METRIC_VARIANT_SET: Set, BUTTON_VARIANT_SET: Set, TEXT_VARIANT_SET: Set, DANGEROUS_IDENT: Set |
 | `wiring/brain-lead.ts` | 353 | lib | 12 | state: runtimeLeadStarting: Set |
 | `lib/dashboard-dispatch.ts` | 352 | lib | 22 |  |
 | `lib/board-url-resolve.ts` | 351 | lib | 14 |  |
@@ -141,6 +141,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/learned-allow.ts` | 224 | lib | 9 | state: let db, MULTI_VERB_BINARIES: Set, NEVER_LEARN: Set |
 | `wiring/events.ts` | 224 | lib | 0 | state: modelProbed: Set · emits: approval, resolved, question, approval_history, event, feed_pruned, activity, sessions · listens: onApprovalRequest, onApprovalExpired, onApprovalResolved, onQuestionRequest, onQuestionExpired, onQuestionResolved, onApprovalHistory, onAutoHistoryFlush, onFeed, onFeedReset, onActivity, onSessions |
 | `wiring/brain-pr-close.ts` | 222 | lib | 6 |  |
+| `lib/a2ui-v2-macro.ts` | 220 | lib | 2 |  |
 | `wiring/canvas.ts` | 220 | lib | 8 | state: let store, let deliver, let lastStatus · emits: canvas · listens: onSessions, onActivity |
 | `wiring/github-webhook.ts` | 220 | lib | 6 |  |
 | `lib/resolver-work.ts` | 219 | lib | 5 |  |
@@ -268,7 +269,6 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `lib/git-config-lock.ts` | 83 | lib | 3 | state: let libc |
 | `lib/secret-redact.ts` | 82 | lib | 4 | state: let sourceOverride, let cache |
 | `lib/tasks-agent-testdb.test-util.ts` | 82 | lib | 4 |  |
-| `lib/a2ui-v2-macro.ts` | 80 | lib | 1 |  |
 | `lib/board-assets.ts` | 80 | lib | 9 |  |
 | `lib/rehydrate.ts` | 79 | lib | 1 |  |
 | `routes/brain-sweeps.ts` | 79 | lib | 6 |  |
@@ -525,7 +525,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `DashboardUnreachable()` | `lib/dashboard-client.ts` | `lib/dashboard-activity.ts`, `lib/dashboard-dispatch.ts`, `lib/dashboard-reads.ts`, `lib/dashboard-tasks-agent.ts`, `lib/dispatch-tasks.ts`, `lib/my-tasks.ts`, `lib/note-media.ts`, `lib/receipt-capture.ts`, `lib/receipt-qa-worker.ts`, `lib/trip-dashboard.ts`, `lib/voice-memo.ts`, `lib/worker-db-mcp.ts`, `routes/capture.ts`, `routes/goals.ts#GET /api/goals`, `routes/my-tasks.ts`, `routes/notes.ts`, `routes/taste.ts`, `routes/trips.ts`, `wiring/brain-handoff.ts` |
 | `orchEmit()` | `wiring/orchestrator.ts` | `lib/a2ui-actions.ts`, `lib/a2ui.ts`, `routes/orchestrator.ts`, `routes/orchestrator.ts#POST /api/orchestrator/send`, `wiring/auto-deploy.ts`, `wiring/brain-pr-close.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-stuck-events.ts`, `wiring/brain-task-cancel.ts`, `wiring/brain.ts`, `wiring/front-door.ts`, `wiring/proposals.ts`, `wiring/resolver.ts`, `wiring/tasks-agent.ts`, `wiring/triage.ts`, `wiring/worker-mcp.ts` |
 | `recordSession()` | `lib/sessions.ts` | `lib/agy-feed.ts`, `lib/desk-runner.ts`, `lib/discover.ts`, `lib/kimi-feed.ts`, `lib/rehydrate.ts`, `lib/worker-session.ts`, `routes/hooks.ts`, `routes/hooks.ts#POST /hooks/pre-tool-use`, `routes/hooks.ts#POST /hooks/post-tool-use`, `routes/hooks.ts#POST /hooks/user-prompt-submit`, `routes/hooks.ts#POST /hooks/permission-request`, `routes/hooks.ts#POST /hooks/stop`, `routes/hooks.ts#POST /hooks/session-start`, `routes/hooks.ts#POST /hooks/session-end`, `routes/model.ts#POST /api/model/set`, `wiring/brain-headless.ts`, `wiring/brain.ts` |
-| `Turn()` | `lib/orchestrator-chat.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui.ts`, `lib/brain-lane-isolation.ts`, `lib/brain-stream.ts`, `lib/context-pruning.ts`, `lib/dispatch-poller.ts`, `lib/front-door.ts`, `lib/notification-payloads.ts`, `lib/orchestrator-brain.ts`, `lib/worker-blocked.ts`, `wiring/body.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain.ts`, `wiring/orchestrator.ts` |
+| `Turn()` | `lib/orchestrator-chat.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts`, `lib/a2ui.ts`, `lib/brain-lane-isolation.ts`, `lib/brain-stream.ts`, `lib/context-pruning.ts`, `lib/dispatch-poller.ts`, `lib/front-door.ts`, `lib/notification-payloads.ts`, `lib/orchestrator-brain.ts`, `lib/worker-blocked.ts`, `wiring/body.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain.ts`, `wiring/orchestrator.ts` |
 | `pushToAll()` | `lib/push.ts` | `lib/a2ui.ts`, `lib/records-expiry.ts`, `lib/secret-requests.ts`, `routes/api.ts#POST /api/push/test`, `routes/api.ts#POST /api/push/broadcast`, `routes/hooks.ts#POST /hooks/stop`, `wiring/auto-compact.ts`, `wiring/body-investigate.ts`, `wiring/body.ts`, `wiring/brain.ts`, `wiring/dispatch.ts`, `wiring/events.ts`, `wiring/receipt-qa.ts`, `wiring/worker-blocked.ts`, `wiring/worker-mcp.ts` |
 | `TLS_SQLD_UNREACHABLE()` | `lib/tls-sqld.ts` | `routes/body.ts`, `routes/goals.ts#GET /api/goals`, `routes/my-tasks.ts`, `routes/orchestrator.ts`, `routes/tasks-agent.ts`, `wiring/body-agent.ts`, `wiring/brain-handoff.ts`, `wiring/brain-pr-close.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts`, `wiring/brain-task-cancel.ts`, `wiring/brain-todo.ts`, `wiring/orchestrator.ts`, `wiring/repo-view.ts` |
 | `sqldQuery()` | `lib/tls-sqld.ts` | `companion-server.ts`, `lib/body-sqlite.ts`, `lib/receipt-qa-worker.ts`, `lib/tls-sqld-test-db.test-util.ts`, `lib/worker-db-mcp.ts`, `routes/goals.ts`, `routes/my-tasks.ts`, `wiring/auto-compact.ts`, `wiring/canvas.ts`, `wiring/dispatch.ts`, `wiring/resolver-dry-run.ts`, `wiring/tasks-agent.ts`, `wiring/triage.ts`, `wiring/trips.ts` |
@@ -580,6 +580,7 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `isDeskRow()` | `lib/desk-runner.ts` | `lib/question-hook.ts`, `routes/dialogs.ts#POST /api/dialog/key`, `routes/dialogs.ts#POST /api/dialog/pick`, `routes/model.ts`, `routes/model.ts#POST /api/model/set`, `wiring/auto-compact.ts`, `wiring/desk-deliver.ts` |
 | `clip()` | `lib/triage.ts` | `lib/repo-rework.ts`, `lib/repo-view.ts`, `lib/resolver-work.ts`, `lib/resolver.ts`, `lib/triage-repos.ts`, `lib/triage-sources.ts`, `wiring/triage.ts` |
 | `Phrase()` | `lib/triage.ts` | `lib/resolver-engine.ts`, `lib/resolver-store.ts`, `lib/resolver-work.ts`, `lib/resolver.ts`, `lib/triage-engine.ts`, `lib/triage-store.ts`, `wiring/triage.ts` |
+| `findA2UITurn()` | `lib/orchestrator-chat.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `lib/a2ui-v2-macro.ts`, `lib/a2ui.ts`, `wiring/brain-stuck-events.ts` |
 | `appendFeedEvent()` | `lib/feed.ts` | `lib/activity.ts`, `lib/agy-feed.ts`, `lib/codex-feed.ts`, `lib/kimi-feed.ts`, `lib/transcript-artifacts.ts`, `lib/transcript.ts` |
 | `clampLong()` | `lib/tool-format.ts` | `lib/activity.ts`, `lib/agy-feed.ts`, `lib/codex-feed.ts`, `lib/kimi-feed.ts`, `lib/transcript-backfill.ts`, `lib/transcript.ts` |
 | `FeedEvent()` | `lib/feed.ts` | `lib/agy-feed.ts`, `lib/codex-feed.ts`, `lib/kimi-feed.ts`, `lib/transcript-artifacts.ts`, `lib/transcript-backfill.ts`, `wiring/events.ts` |
@@ -601,10 +602,10 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `createProposal()` | `lib/orchestrator-chat.ts` | `wiring/body-agent.ts`, `wiring/body-investigate.ts`, `wiring/brain-handoff.ts`, `wiring/orchestrator.ts`, `wiring/proposals.ts`, `wiring/repo-view.ts` |
 | `WsData()` | `state.ts` | `companion-server.ts`, `wiring/board.ts`, `wiring/pane-mirror.ts`, `wiring/shell-sessions.ts`, `ws.ts` |
 | `A2UIEngineDeps()` | `lib/a2ui.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `routes/brain.ts`, `wiring/brain-stuck-events.ts` |
+| `getSurfaceDataModel()` | `lib/a2ui.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `lib/a2ui-v2-macro.ts`, `wiring/brain-stuck-events.ts` |
 | `getTurn()` | `lib/orchestrator-chat.ts` | `lib/a2ui-actions.ts`, `lib/a2ui.ts`, `wiring/brain-handoff.ts`, `wiring/brain.ts`, `wiring/worker-blocked.ts` |
 | `setTurnCard()` | `lib/orchestrator-chat.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui.ts`, `wiring/brain.ts`, `wiring/worker-blocked.ts` |
 | `hasLedgerApproval()` | `lib/pr-review-ledger.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-pr-resolve-conflicts.ts`, `wiring/brain-pr-update-branch.ts` |
-| `findA2UITurn()` | `lib/orchestrator-chat.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `lib/a2ui.ts`, `wiring/brain-stuck-events.ts` |
 | `OutboundStore()` | `lib/outbound.ts` | `lib/a2ui-macros.ts`, `routes/brain.ts`, `routes/triage.ts`, `wiring/outbound.ts`, `wiring/triage.ts` |
 | `readTailLines()` | `lib/transcript-cursor.ts` | `lib/agy-feed.ts`, `lib/brain-stream.ts`, `lib/kimi-feed.ts`, `lib/transcript-backfill.ts`, `lib/transcript.ts` |
 | `cancelQuestionsFor()` | `lib/questions.ts` | `lib/agy-feed.ts`, `lib/orphan-question.ts`, `routes/hooks.ts`, `wiring/desk-deliver.ts`, `wiring/dialogs.ts` |
@@ -637,11 +638,11 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `bodySnapshot()` | `wiring/body.ts` | `routes/body.ts`, `routes/orchestrator.ts#GET /api/orchestrator/thread`, `wiring/body-investigate.ts`, `wiring/front-door.ts`, `wiring/triage.ts` |
 | `isBrainHook()` | `lib/brain.ts` | `routes/hooks.ts#POST /hooks/pre-tool-use`, `routes/hooks.ts#POST /hooks/post-tool-use`, `routes/hooks.ts#POST /hooks/user-prompt-submit`, `routes/hooks.ts#POST /hooks/stop`, `routes/hooks.ts#POST /hooks/session-start` |
 | `checkBearerHeaderOnly()` | `lib/auth.ts` | `companion-server.ts#* /ws`, `lib/vault-guard.ts`, `routes/records.ts`, `routes/vault.ts` |
-| `getSurfaceDataModel()` | `lib/a2ui.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `wiring/brain-stuck-events.ts` |
+| `updateSurfaceData()` | `lib/a2ui.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts`, `wiring/brain-stuck-events.ts` |
 | `headReview()` | `lib/pr-review-ledger.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `wiring/brain-pr-merge.ts`, `wiring/brain-stuck-events.ts` |
 | `A2UIComponent()` | `lib/a2ui.ts` | `lib/a2ui-catalog-v2.ts`, `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts` |
-| `A2UIMessage()` | `lib/a2ui.ts` | `lib/a2ui-catalog-v2.ts`, `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts`, `lib/orchestrator-chat.ts` |
 | `containsHtmlOrScript()` | `lib/a2ui.ts` | `lib/a2ui-catalog-v2.ts`, `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts` |
+| `A2UIMessage()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts`, `lib/orchestrator-chat.ts` |
 | `createSurfaceTurn()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts`, `routes/triage.ts`, `wiring/brain-stuck-events.ts` |
 | `OutboundSender()` | `lib/outbound.ts` | `lib/a2ui-macros.ts`, `routes/brain.ts`, `wiring/outbound.ts`, `wiring/triage.ts` |
 | `TurnCard()` | `lib/orchestrator-chat.ts` | `lib/a2ui.ts`, `lib/dispatch-poller.ts`, `lib/worker-blocked.ts`, `routes/orchestrator.ts` |
@@ -711,14 +712,14 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `keyCommandGate()` | `lib/vault-guard.ts` | `companion-server.ts#* /ws`, `routes/api.ts#* /api/feed`, `routes/orchestrator.ts#POST /api/orchestrator/send` |
 | `shellNetworkRefusal()` | `lib/terminal-bridge.ts` | `companion-server.ts#* /ws`, `routes/api.ts#POST /api/spawn-session`, `routes/api.ts#POST /api/shell/close` |
 | `getShellSession()` | `lib/shell-sessions.ts` | `companion-server.ts#* /ws`, `routes/command.ts#POST /api/command/list`, `wiring/shell-sessions.ts` |
-| `updateSurfaceData()` | `lib/a2ui.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
 | `prSurfaceId()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
 | `mergeAgentPr()` | `wiring/brain-pr-merge.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `routes/brain.ts` |
 | `closeDeadPr()` | `wiring/brain-pr-close.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts`, `routes/brain.ts` |
 | `autoDeploy()` | `wiring/auto-deploy.ts` | `lib/a2ui-actions.ts`, `routes/brain-sweeps.ts`, `routes/brain.ts` |
-| `isValidJsonPointer()` | `lib/a2ui.ts` | `lib/a2ui-catalog-v2.ts`, `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts` |
-| `updateSurfaceComponents()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-pr-state.ts`, `wiring/brain-stuck-events.ts` |
+| `SURFACE_ID_RE()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts` |
+| `isSupportedCatalogId()` | `lib/a2ui-catalog-v2.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-v2-macro.ts`, `lib/a2ui.ts` |
 | `outboundStore()` | `wiring/outbound.ts` | `lib/a2ui-macros.ts`, `routes/triage.ts`, `wiring/triage.ts` |
+| `updateSurfaceComponents()` | `lib/a2ui.ts` | `lib/a2ui-pr-state.ts`, `lib/a2ui-v2-macro.ts`, `wiring/brain-stuck-events.ts` |
 | `extractToolResult()` | `lib/tool-format.ts` | `lib/activity.ts`, `lib/agy-feed.ts`, `lib/kimi-feed.ts` |
 | `normalizeAgyCliModelFlag()` | `lib/worker-invocation.ts` | `lib/adaptive-routing.ts`, `lib/agy-feed.ts`, `lib/worker-supervisor.ts` |
 | `sanitizeThinkingLevel()` | `lib/orchestrator-telemetry.ts` | `lib/adaptive-routing.ts`, `lib/brain-turn-harness.ts`, `lib/gemini4-orchestrator-client.ts` |
@@ -849,19 +850,18 @@ Claude Companion server: an always-on Bun service on each host (macOS, Linux) th
 | `isDeployRepo()` | `wiring/auto-deploy.ts` | `lib/a2ui-actions.ts`, `routes/brain.ts` |
 | `policyRefusal()` | `lib/outbound.ts` | `lib/a2ui-actions.ts`, `lib/a2ui-macros.ts` |
 | `gmailSender()` | `wiring/outbound.ts` | `lib/a2ui-actions.ts`, `wiring/triage.ts` |
-| `setJsonPointer()` | `lib/a2ui.ts` | `lib/a2ui-catalog-v2.ts`, `lib/a2ui-macros.ts` |
 | `A2UI_BASIC_CATALOG_ID()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts` |
 | `A2UI_VERSION()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts` |
-| `SURFACE_ID_RE()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts` |
-| `A2UI_COMPANION_CATALOG_2_0()` | `lib/a2ui-catalog-v2.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui.ts` |
-| `A2UICreateSurfaceMessage()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
+| `isValidJsonPointer()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-macros.ts` |
+| `validateA2UIMessage()` | `lib/a2ui.ts` | `lib/a2ui-jsx-compiler.ts`, `lib/a2ui-v2-macro.ts` |
+| `setJsonPointer()` | `lib/a2ui.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts` |
 | `GhCheck()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
-| `checkComponentActionsGuard()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts` |
 | `checkDataModelGuard()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts` |
 | `checkSurfaceWriteGuard()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `lib/a2ui-v2-macro.ts` |
 | `computeCiState()` | `lib/a2ui-pr-state.ts` | `lib/a2ui-macros.ts`, `wiring/brain-stuck-events.ts` |
 | `DeployResult()` | `wiring/auto-deploy.ts` | `lib/a2ui-macros.ts`, `routes/brain.ts` |
 | `findAllA2UITurns()` | `lib/orchestrator-chat.ts` | `lib/a2ui-macros.ts`, `lib/a2ui.ts` |
+| `A2UICreateSurfaceMessage()` | `lib/a2ui.ts` | `lib/a2ui-v2-macro.ts`, `wiring/brain-stuck-events.ts` |
 | `verbFor()` | `lib/tool-format.ts` | `lib/activity.ts`, `lib/agy-feed.ts` |
 | `HistorySession()` | `lib/transcript-backfill.ts` | `lib/agy-feed.ts`, `lib/kimi-feed.ts` |
 | `workerOwnsConvo()` | `lib/worker-session.ts` | `lib/agy-feed.ts`, `lib/discover.ts` |

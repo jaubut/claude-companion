@@ -117,6 +117,7 @@
         }
       ],
       "files": [
+        "packages/protocol/src/a2ui.ts",
         "server/lib/a2ui-actions.ts",
         "server/lib/a2ui-catalog-v2.ts",
         "server/lib/a2ui-jsx-compiler.ts",
@@ -1308,6 +1309,7 @@
       ],
       "api": [],
       "files": [
+        "packages/protocol/src/a2ui.ts",
         "packages/protocol/src/canvas.ts",
         "server/lib/a2ui-actions.ts",
         "server/lib/a2ui-catalog-v2.ts",
@@ -1997,6 +1999,7 @@
       ],
       "files": [
         "canvas-lib/byq/manifest.json",
+        "packages/protocol/src/a2ui.ts",
         "packages/protocol/src/canvas.ts",
         "server/companion-server.ts",
         "server/lib/a2ui-actions.ts",

@@ -53,6 +53,33 @@
   --oai-shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --oai-bg: #212121;
+    --oai-surface: #2a2a2a;
+    --oai-surface-card: #262626;
+    --oai-pill-track: #2f2f2f;
+    --oai-pill-active: #424242;
+    --oai-ink: #ececec;
+    --oai-ink-secondary: #a3a3a3;
+    --oai-ink-muted: #7d7d8a;
+    --oai-hairline: rgba(255, 255, 255, 0.10);
+    --oai-border: rgba(255, 255, 255, 0.12);
+    --oai-cta-bg: #ffffff;
+    --oai-cta-ink: #0d0d0d;
+    --oai-cta-hover: #e5e5e5;
+    --oai-accent: #60a5fa;
+    --oai-accent-soft: rgba(96, 165, 250, 0.14);
+    --oai-positive: #4ade80;
+    --oai-positive-soft: rgba(74, 222, 128, 0.13);
+    --oai-warning: #fbbf24;
+    --oai-warning-soft: rgba(251, 191, 36, 0.13);
+    --oai-danger: #f87171;
+    --oai-danger-soft: rgba(248, 113, 113, 0.13);
+    --oai-shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
   margin: 0;
@@ -72,6 +99,9 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 20;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   background: color-mix(in srgb, var(--oai-bg) 90%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--oai-hairline);
@@ -110,7 +140,7 @@ html, body {
 .oai-thread {
   max-width: 720px;
   margin: 0 auto;
-  padding: 16px 16px 64px;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(64px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -394,7 +424,41 @@ html, body {
   height: 36px;
   cursor: pointer;
 }
-.oai-chk { width: 16px; height: 16px; accent-color: var(--oai-ink); cursor: pointer; }
+.oai-chk {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border-radius: 4px;
+  border: 1.5px solid var(--oai-border);
+  background: var(--oai-bg);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.oai-chk:checked,
+.oai-chk:indeterminate {
+  background: var(--oai-cta-bg);
+  border-color: var(--oai-cta-bg);
+}
+.oai-chk:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--oai-cta-ink);
+  border-bottom: 2px solid var(--oai-cta-ink);
+  transform: rotate(-45deg) translate(0.5px, -1px);
+}
+.oai-chk:indeterminate::after {
+  content: "";
+  width: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--oai-cta-ink);
+}
 
 /* v1.0 input controls */
 .oai-checkbox-row {
@@ -416,16 +480,24 @@ html, body {
   font: 14px/1.4 var(--oai-font);
 }
 
+/* Coarse pointer (iPhone / iPad): >=44px touch targets & >=16px inputs to prevent iOS zoom */
+@media (pointer: coarse) {
+  .oai-btn, .oai-tab, .oai-disclosure-btn, .oai-checkbox-row, .oai-th-btn { min-height: 44px; }
+  .oai-chk-hit { min-width: 44px; min-height: 44px; }
+  .oai-input { font-size: 16px; min-height: 44px; }
+}
+
 /* Mobile 390px: >=44px tap targets, zero horizontal overflow */
 .oai-mobile-list { display: none; }
 @media (max-width: 580px) {
   .oai-topbar-in { padding: 6px 12px; gap: 6px; }
   .oai-brand .oai-badge { display: none; }
   .oai-topbar-in .oai-btn { padding: 0 12px; font-size: 13px; }
-  .oai-thread { padding: 12px 12px 48px; gap: 18px; }
+  .oai-thread { padding: 12px max(12px, env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); gap: 18px; }
   .oai-card { padding: 14px 14px; gap: 12px; }
-  .oai-btn, .oai-tab { min-height: 44px; }
-  .oai-tabs { width: 100%; display: grid; grid-template-columns: auto 1fr auto; }
+  .oai-btn, .oai-tab, .oai-checkbox-row, .oai-th-btn { min-height: 44px; }
+  .oai-input { font-size: 16px; min-height: 44px; }
+  .oai-tabs { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .oai-tab { padding: 0 8px; font-size: 12.5px; }
   .oai-grid--cols-2, .oai-grid--cols-3 { grid-template-columns: 1fr; }
   .oai-table-desktop { display: none; }

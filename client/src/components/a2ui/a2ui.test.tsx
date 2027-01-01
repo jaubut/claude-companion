@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { applyA2UIMessagesPreservingUi } from "../../../../packages/protocol/src/a2ui"
+import {
+  A2UI_COMPANION_CATALOG_2_0,
+  type A2UISurfaceState,
+  applyA2UIMessagesPreservingUi,
+} from "../../../../packages/protocol/src/a2ui"
 import { A2UISurface } from "./A2UISurface"
-import { createInvoiceSurface, createPrGateSurface, createTaxComparisonSurface } from "../../demo/surfaces"
+import { createInvoiceSurface, createPrGateSurface, createTaxComparisonSurface, deriveInvoiceModel } from "../../demo/surfaces"
 
 describe("A2UISurface React renderer (Exact OpenAI Intelligent UI)", () => {
   test("renders Invoice Backfill Phase 1 primitives (Tabs, Callout, Grid, Metric, Disclosure, DataTable)", () => {
@@ -71,5 +75,56 @@ describe("A2UISurface React renderer (Exact OpenAI Intelligent UI)", () => {
     }
     const shownHtml = renderToStaticMarkup(<A2UISurface surface={shownSurface} onUiChange={() => {}} />)
     expect(shownHtml).toContain("Loi 25 boundary")
+  })
+
+  test("defensively renders cyclic graphs, malformed ChoicePicker.options, and null DataTable.rows without crashing", () => {
+    const hostileSurface: A2UISurfaceState = {
+      surfaceId: "hostile-rt",
+      catalogId: A2UI_COMPANION_CATALOG_2_0,
+      components: [
+        { id: "a", component: "Column", children: ["b", "cp", "dt"] },
+        { id: "b", component: "Column", children: ["a"] },
+        { id: "cp", component: "ChoicePicker", label: "Bad", options: {} as unknown as [] },
+        {
+          id: "dt",
+          component: "DataTable",
+          columns: [{ key: "id", label: "ID" }],
+          rows: [null, "bad", { id: "INV-OK" }] as unknown as Record<string, unknown>[],
+        },
+      ],
+      dataModel: {},
+    }
+    const html = renderToStaticMarkup(<A2UISurface surface={hostileSurface} onUiChange={() => {}} />)
+    expect(html).toContain("INV-OK")
+    expect(html).toContain("oai-table")
+  })
+
+  test("mid-replay user selection/tab changes survive subsequent progressive stream ticks", () => {
+    // Simulates App.tsx functional update during Replay Stream ticks (step 1 -> user toggles row & tab -> step 2..5)
+    let state = createInvoiceSurface()
+    const applyTick = (prev: A2UISurfaceState, rowCap: number): A2UISurfaceState => {
+      const ui = (prev.dataModel.ui ?? {}) as Record<string, unknown>
+      const sel = Array.isArray(ui.selectedIds) ? ui.selectedIds.map(String) : []
+      const tab = String(ui.activeTab ?? "summary")
+      const derived = deriveInvoiceModel(sel, tab, false, rowCap)
+      return applyA2UIMessagesPreservingUi(prev, [
+        { version: "1.0", updateDataModel: { surfaceId: prev.surfaceId, path: "/batch", value: derived.batch } },
+      ])!
+    }
+
+    state = applyTick(state, 3)
+    // User unchecks INV-1201 and switches to "clinic" tab mid-stream!
+    const ui = state.dataModel.ui as Record<string, unknown>
+    const nextSel = (ui.selectedIds as string[]).filter((id) => id !== "INV-1201")
+    state = { ...state, dataModel: { ...state.dataModel, ui: { ...ui, selectedIds: nextSel, activeTab: "clinic" } } }
+
+    // Subsequent stream ticks arrive (rowCap 9, then 99) -> user selection & tab MUST stay intact and totals reflect 17 invoices ($4,164.51)
+    state = applyTick(state, 9)
+    state = applyTick(state, 99)
+    const finalUi = state.dataModel.ui as Record<string, unknown>
+    const finalBatch = state.dataModel.batch as Record<string, unknown>
+    expect(finalUi.activeTab).toBe("clinic")
+    expect((finalUi.selectedIds as string[]).includes("INV-1201")).toBe(false)
+    expect(finalBatch.ctaLabel).toBe("Backfill 17 invoices · $4,164.51")
   })
 })

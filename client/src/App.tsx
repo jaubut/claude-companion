@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
+import { applyA2UIMessagesPreservingUi } from "../../packages/protocol/src/a2ui"
 import { A2UISurface } from "./components/a2ui/A2UISurface"
 import {
   INVOICE_ROWS,
@@ -12,21 +13,52 @@ import { useA2UISurface, useStreamReplay } from "./hooks/useA2UISurface"
 function readInitialTheme(): "light" | "dark" {
   if (typeof window === "undefined") return "light"
   const q = new URLSearchParams(window.location.search).get("theme")
-  if (q === "dark") {
-    document.documentElement.dataset.theme = "dark"
-    return "dark"
+  if (q === "dark" || q === "light") {
+    document.documentElement.dataset.theme = q
+    return q
   }
-  return "light"
+  const prefersDark = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches
+  const resolved = prefersDark ? "dark" : "light"
+  document.documentElement.dataset.theme = resolved
+  return resolved
 }
 
 export function App() {
   const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme)
   const [committed, setCommitted] = useState(false)
   const [streamStep, setStreamStep] = useState(5)
+  const committedRef = useRef(committed)
+  committedRef.current = committed
 
   const invoice = useA2UISurface(createInvoiceSurface())
   const tax = useA2UISurface(createTaxComparisonSurface())
   const pr = useA2UISurface(createPrGateSurface())
+
+  const onStreamTick = useCallback(
+    (step: number) => {
+      setStreamStep(step)
+      const rowCap = step <= 1 ? 3 : step === 2 ? 9 : 99
+      invoice.updateSurface((prev) => {
+        const ui = (prev.dataModel.ui ?? {}) as Record<string, unknown>
+        const sel = Array.isArray(ui.selectedIds) ? ui.selectedIds.map(String) : []
+        const tab = String(ui.activeTab ?? "summary")
+        const derived = deriveInvoiceModel(sel, tab, committedRef.current, rowCap)
+        return (
+          applyA2UIMessagesPreservingUi(prev, [
+            {
+              version: "1.0",
+              updateDataModel: {
+                surfaceId: prev.surfaceId,
+                path: "/batch",
+                value: derived.batch,
+              },
+            },
+          ]) ?? prev
+        )
+      })
+    },
+    [invoice.updateSurface],
+  )
 
   const recomputeInvoice = useCallback(
     (nextSel: string[], nextTab: string, nextCommitted: boolean, rowCap = 99) => {
@@ -99,18 +131,6 @@ export function App() {
       }
     },
     [pr],
-  )
-
-  const onStreamTick = useCallback(
-    (step: number) => {
-      setStreamStep(step)
-      const ui = (invoice.surface.dataModel.ui ?? {}) as Record<string, unknown>
-      const sel = Array.isArray(ui.selectedIds) ? ui.selectedIds.map(String) : []
-      const tab = String(ui.activeTab ?? "summary")
-      const rowCap = step <= 1 ? 3 : step === 2 ? 9 : 99
-      recomputeInvoice(sel, tab, committed, rowCap)
-    },
-    [committed, invoice.surface.dataModel.ui, recomputeInvoice],
   )
 
   const { streaming, replay } = useStreamReplay(onStreamTick)

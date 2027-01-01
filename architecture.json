@@ -186,44 +186,20 @@
         },
         {
           "path": "lib/a2ui-catalog-v2.ts",
-          "lines": 523,
+          "lines": 354,
           "kind": "lib",
           "exports": [
-            "A2UI_COMPANION_CATALOG_2_0",
-            "A2UI_V2_PHASE1_COMPONENTS",
-            "A2UIV2ComponentType",
-            "A2UI_CATALOG_2_0_COMPONENTS",
-            "A2UICatalog2ComponentType",
-            "A2UI_TONES",
-            "A2UITone",
-            "A2UI_DENSITIES",
-            "A2UIDensity",
-            "A2UI_CALLOUT_ICONS",
-            "A2UICalloutIcon",
-            "A2UI_METRIC_VARIANTS",
-            "A2UIMetricVariant",
-            "A2UI_BUTTON_VARIANTS",
-            "A2UI_TEXT_VARIANTS",
             "DISALLOWED_STYLE_PROPS",
-            "A2UIPrimitive",
-            "A2UIWhenPredicate",
-            "A2UIWhenExpr",
-            "A2UIEachDirective",
-            "A2UIMetricRow",
-            "A2UIDataTableColumn",
-            "A2UITabSpec",
-            "A2UISurfaceState",
-            "isUiPointer",
+            "isSupportedCatalogId",
+            "isNonRootPointer",
             "containsRawColorValue",
             "isStringOrBinding",
             "isScalarOrBinding",
+            "validateInputPathBindings",
+            "validateComponentGraph",
             "validateWhenExpr",
-            "evaluateWhen",
             "validateEachDirective",
-            "resolveEachItems",
-            "validateA2UIComponentV2",
-            "mergeServerDataModelPreservingUi",
-            "applyA2UIMessagesPreservingUi"
+            "validateA2UIComponentV2"
           ],
           "state": [
             "ALLOWED_V2: Set",
@@ -240,6 +216,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "../packages/protocol/src/a2ui.ts",
             "lib/a2ui.ts"
           ],
           "listeners": [],
@@ -248,7 +225,7 @@
         },
         {
           "path": "lib/a2ui-jsx-compiler.ts",
-          "lines": 565,
+          "lines": 574,
           "kind": "lib",
           "exports": [
             "JsxCompileDiagnostic",
@@ -276,7 +253,7 @@
         },
         {
           "path": "lib/a2ui-macros.ts",
-          "lines": 599,
+          "lines": 511,
           "kind": "lib",
           "exports": [
             "REPO_RE",
@@ -358,9 +335,10 @@
         },
         {
           "path": "lib/a2ui-v2-macro.ts",
-          "lines": 80,
+          "lines": 220,
           "kind": "lib",
           "exports": [
+            "executeA2UICustomMacro",
             "executeA2UIJsxMacro"
           ],
           "state": [],
@@ -370,9 +348,11 @@
           "apiCalls": [],
           "imports": [
             "lib/a2ui.ts",
+            "lib/a2ui-catalog-v2.ts",
             "lib/a2ui-jsx-compiler.ts",
             "lib/a2ui-pr-state.ts",
-            "lib/a2ui-macros.ts"
+            "lib/a2ui-macros.ts",
+            "lib/orchestrator-chat.ts"
           ],
           "listeners": [],
           "sheets": 0,
@@ -380,7 +360,7 @@
         },
         {
           "path": "lib/a2ui.ts",
-          "lines": 596,
+          "lines": 540,
           "kind": "lib",
           "exports": [
             "A2UI_VERSION",
@@ -407,7 +387,6 @@
             "isValidJsonPointer",
             "getJsonPointer",
             "setJsonPointer",
-            "isPathBinding",
             "resolveA2UIContext",
             "validateA2UIComponent",
             "validateA2UIMessage",
@@ -428,6 +407,7 @@
           "endpoints": [],
           "apiCalls": [],
           "imports": [
+            "../packages/protocol/src/a2ui.ts",
             "lib/apns.ts",
             "lib/a2ui-catalog-v2.ts",
             "lib/brain.ts",
@@ -12458,6 +12438,7 @@
             "lib/a2ui-actions.ts",
             "lib/a2ui-macros.ts",
             "lib/a2ui-pr-state.ts",
+            "lib/a2ui-v2-macro.ts",
             "wiring/brain-stuck-events.ts"
           ]
         },
@@ -12472,6 +12453,7 @@
           "callers": [
             "lib/a2ui-actions.ts",
             "lib/a2ui-macros.ts",
+            "lib/a2ui-v2-macro.ts",
             "wiring/brain-stuck-events.ts"
           ]
         },
@@ -12661,6 +12643,7 @@
           "callers": [
             "lib/a2ui-actions.ts",
             "lib/a2ui-macros.ts",
+            "lib/a2ui-v2-macro.ts",
             "lib/a2ui.ts",
             "lib/brain-lane-isolation.ts",
             "lib/brain-stream.ts",
@@ -12857,6 +12840,7 @@
             "lib/a2ui-actions.ts",
             "lib/a2ui-macros.ts",
             "lib/a2ui-pr-state.ts",
+            "lib/a2ui-v2-macro.ts",
             "lib/a2ui.ts",
             "wiring/brain-stuck-events.ts"
           ]
@@ -12876,21 +12860,6 @@
             "lib/a2ui-pr-state.ts"
           ]
         },
-        "A2UIMessage": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-catalog-v2.ts",
-            "lib/a2ui-jsx-compiler.ts",
-            "lib/a2ui-macros.ts",
-            "lib/orchestrator-chat.ts"
-          ]
-        },
-        "A2UIPathBinding": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-catalog-v2.ts"
-          ]
-        },
         "containsHtmlOrScript": {
           "module": "lib/a2ui.ts",
           "callers": [
@@ -12898,33 +12867,6 @@
             "lib/a2ui-jsx-compiler.ts",
             "lib/a2ui-macros.ts",
             "lib/a2ui-v2-macro.ts"
-          ]
-        },
-        "getJsonPointer": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-catalog-v2.ts"
-          ]
-        },
-        "isPathBinding": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-catalog-v2.ts"
-          ]
-        },
-        "isValidJsonPointer": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-catalog-v2.ts",
-            "lib/a2ui-jsx-compiler.ts",
-            "lib/a2ui-macros.ts"
-          ]
-        },
-        "setJsonPointer": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-catalog-v2.ts",
-            "lib/a2ui-macros.ts"
           ]
         },
         "A2UI_BASIC_CATALOG_ID": {
@@ -12941,7 +12883,24 @@
             "lib/a2ui-macros.ts"
           ]
         },
+        "A2UIMessage": {
+          "module": "lib/a2ui.ts",
+          "callers": [
+            "lib/a2ui-jsx-compiler.ts",
+            "lib/a2ui-macros.ts",
+            "lib/a2ui-v2-macro.ts",
+            "lib/orchestrator-chat.ts"
+          ]
+        },
         "SURFACE_ID_RE": {
+          "module": "lib/a2ui.ts",
+          "callers": [
+            "lib/a2ui-jsx-compiler.ts",
+            "lib/a2ui-macros.ts",
+            "lib/a2ui-v2-macro.ts"
+          ]
+        },
+        "isValidJsonPointer": {
           "module": "lib/a2ui.ts",
           "callers": [
             "lib/a2ui-jsx-compiler.ts",
@@ -12954,23 +12913,11 @@
             "lib/a2ui-jsx-compiler.ts"
           ]
         },
-        "A2UI_CATALOG_2_0_COMPONENTS": {
-          "module": "lib/a2ui-catalog-v2.ts",
-          "callers": [
-            "lib/a2ui-jsx-compiler.ts"
-          ]
-        },
-        "A2UI_COMPANION_CATALOG_2_0": {
-          "module": "lib/a2ui-catalog-v2.ts",
+        "validateA2UIMessage": {
+          "module": "lib/a2ui.ts",
           "callers": [
             "lib/a2ui-jsx-compiler.ts",
-            "lib/a2ui.ts"
-          ]
-        },
-        "A2UI_V2_PHASE1_COMPONENTS": {
-          "module": "lib/a2ui-catalog-v2.ts",
-          "callers": [
-            "lib/a2ui-jsx-compiler.ts"
+            "lib/a2ui-v2-macro.ts"
           ]
         },
         "DISALLOWED_STYLE_PROPS": {
@@ -12985,11 +12932,12 @@
             "lib/a2ui-jsx-compiler.ts"
           ]
         },
-        "A2UICreateSurfaceMessage": {
-          "module": "lib/a2ui.ts",
+        "isSupportedCatalogId": {
+          "module": "lib/a2ui-catalog-v2.ts",
           "callers": [
-            "lib/a2ui-macros.ts",
-            "wiring/brain-stuck-events.ts"
+            "lib/a2ui-jsx-compiler.ts",
+            "lib/a2ui-v2-macro.ts",
+            "lib/a2ui.ts"
           ]
         },
         "createSurfaceTurn": {
@@ -13001,18 +12949,11 @@
             "wiring/brain-stuck-events.ts"
           ]
         },
-        "updateSurfaceComponents": {
+        "setJsonPointer": {
           "module": "lib/a2ui.ts",
           "callers": [
             "lib/a2ui-macros.ts",
-            "lib/a2ui-pr-state.ts",
-            "wiring/brain-stuck-events.ts"
-          ]
-        },
-        "validateA2UIMessages": {
-          "module": "lib/a2ui.ts",
-          "callers": [
-            "lib/a2ui-macros.ts"
+            "lib/a2ui-v2-macro.ts"
           ]
         },
         "OutboundAccount": {
@@ -13063,13 +13004,6 @@
           "module": "lib/a2ui-pr-state.ts",
           "callers": [
             "lib/a2ui-macros.ts"
-          ]
-        },
-        "checkComponentActionsGuard": {
-          "module": "lib/a2ui-pr-state.ts",
-          "callers": [
-            "lib/a2ui-macros.ts",
-            "lib/a2ui-v2-macro.ts"
           ]
         },
         "checkDataModelGuard": {
@@ -13179,6 +13113,12 @@
             "lib/a2ui.ts"
           ]
         },
+        "executeA2UICustomMacro": {
+          "module": "lib/a2ui-v2-macro.ts",
+          "callers": [
+            "lib/a2ui-macros.ts"
+          ]
+        },
         "executeA2UIJsxMacro": {
           "module": "lib/a2ui-v2-macro.ts",
           "callers": [
@@ -13191,19 +13131,52 @@
             "lib/a2ui-pr-state.ts"
           ]
         },
+        "updateSurfaceComponents": {
+          "module": "lib/a2ui.ts",
+          "callers": [
+            "lib/a2ui-pr-state.ts",
+            "lib/a2ui-v2-macro.ts",
+            "wiring/brain-stuck-events.ts"
+          ]
+        },
+        "A2UICreateSurfaceMessage": {
+          "module": "lib/a2ui.ts",
+          "callers": [
+            "lib/a2ui-v2-macro.ts",
+            "wiring/brain-stuck-events.ts"
+          ]
+        },
+        "validateA2UIMessages": {
+          "module": "lib/a2ui.ts",
+          "callers": [
+            "lib/a2ui-v2-macro.ts"
+          ]
+        },
+        "checkComponentActionsGuard": {
+          "module": "lib/a2ui-pr-state.ts",
+          "callers": [
+            "lib/a2ui-v2-macro.ts"
+          ]
+        },
         "compileJsxToA2UI": {
           "module": "lib/a2ui-jsx-compiler.ts",
           "callers": [
             "lib/a2ui-v2-macro.ts"
           ]
         },
-        "A2UIV2ComponentType": {
+        "validateA2UIComponentV2": {
           "module": "lib/a2ui-catalog-v2.ts",
           "callers": [
             "lib/a2ui.ts"
           ]
         },
-        "validateA2UIComponentV2": {
+        "validateComponentGraph": {
+          "module": "lib/a2ui-catalog-v2.ts",
+          "callers": [
+            "lib/a2ui.ts"
+          ]
+        },
+        "validateInputPathBindings": {
           "module": "lib/a2ui-catalog-v2.ts",
           "callers": [
             "lib/a2ui.ts"

@@ -3,7 +3,6 @@ import {
   A2UI_BASIC_CATALOG_ID,
   A2UI_VERSION,
   type A2UIComponent,
-  type A2UICreateSurfaceMessage,
   type A2UIEngineDeps,
   type A2UIMessage,
   SURFACE_ID_RE,
@@ -12,9 +11,7 @@ import {
   getSurfaceDataModel,
   isValidJsonPointer,
   setJsonPointer,
-  updateSurfaceComponents,
   updateSurfaceData,
-  validateA2UIMessages,
 } from "./a2ui"
 import { type Turn, findA2UITurn, findAllA2UITurns, setTurnCard } from "./orchestrator-chat"
 import {
@@ -28,7 +25,6 @@ import {
   type GhCheck,
   backsOutbound,
   backsPrGate,
-  checkComponentActionsGuard,
   checkDataModelGuard,
   checkSurfaceWriteGuard,
   computeCiState,
@@ -37,7 +33,7 @@ import {
   isPrGateSurface,
   prSurfaceId,
 } from "./a2ui-pr-state"
-import { executeA2UIJsxMacro } from "./a2ui-v2-macro"
+import { executeA2UICustomMacro, executeA2UIJsxMacro } from "./a2ui-v2-macro"
 import { markLiveSqld } from "./dashboard-client"
 import { headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { type GhFn, realGh } from "./triage-pr"
@@ -506,91 +502,7 @@ export async function executeA2UIMacro(
     }
   }
 
-  if (macro === "custom") {
-    let rawPayload: unknown = body.json ?? body.messages ?? body.message
-    if (typeof rawPayload === "string") {
-      try {
-        rawPayload = JSON.parse(rawPayload) as unknown
-      } catch {
-        return fail(400, "bad_custom_json")
-      }
-    }
-    if (rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload) && Array.isArray((rawPayload as Record<string, unknown>).messages)) {
-      rawPayload = (rawPayload as Record<string, unknown>).messages
-    }
-    const validated = validateA2UIMessages(rawPayload)
-    if (!validated.ok) return fail(400, validated.error)
-    const { messages, surfaceId } = validated
-    const preGuard = checkSurfaceWriteGuard(surfaceId, deps.engine)
-    if (preGuard) return fail(403, preGuard)
-    for (const msg of messages) {
-      const comps = "createSurface" in msg ? msg.createSurface.components : "updateComponents" in msg ? msg.updateComponents.components : null
-      if (comps) {
-        const actGuard = checkComponentActionsGuard(comps)
-        if (actGuard) return fail(403, actGuard)
-      }
-    }
-    const first = messages[0]!
-    if ("createSurface" in first) {
-      const summary = typeof body.text === "string" && body.text.trim() ? body.text.trim() : `A2UI surface [${surfaceId}]`
-      if (containsHtmlOrScript(summary)) return fail(400, "html_not_allowed")
-      const foldedCreate: A2UICreateSurfaceMessage = structuredClone(first)
-      for (const msg of messages.slice(1)) {
-        if ("createSurface" in msg) return fail(400, "duplicate_create_surface")
-        if ("updateDataModel" in msg) {
-          try {
-            foldedCreate.createSurface.dataModel = setJsonPointer(
-              foldedCreate.createSurface.dataModel,
-              msg.updateDataModel.path,
-              msg.updateDataModel.value,
-            )
-          } catch {
-            return fail(400, "invalid_json_pointer_target")
-          }
-        } else if ("updateComponents" in msg) {
-          for (const comp of msg.updateComponents.components) {
-            const idx = foldedCreate.createSurface.components.findIndex((c) => c.id === comp.id)
-            if (idx >= 0) foldedCreate.createSurface.components[idx] = comp
-            else foldedCreate.createSurface.components.push(comp)
-          }
-        }
-      }
-      const modelGuard = checkDataModelGuard(foldedCreate.createSurface.dataModel)
-      if (modelGuard) return fail(403, modelGuard)
-      const turn = createSurfaceTurn({ surfaceId, text: summary, messages: [foldedCreate] }, deps.engine)
-      return { status: 200, body: { ok: true, macro: "custom", turnId: turn.id, surfaceId, turn } }
-    }
-
-    const existing = (deps.engine?.findTurn ?? findA2UITurn)(surfaceId)
-    let simModel = existing?.card?.kind === "a2ui" ? getSurfaceDataModel(existing.card) : {}
-    for (const msg of messages) {
-      if ("updateDataModel" in msg) {
-        try {
-          simModel = setJsonPointer(simModel, msg.updateDataModel.path, msg.updateDataModel.value)
-        } catch {
-          return fail(400, "invalid_json_pointer_target")
-        }
-        const postGuard = checkDataModelGuard(simModel)
-        if (postGuard) return fail(403, postGuard)
-      }
-    }
-    let lastTurn: Turn | null = null
-    for (const msg of messages) {
-      if ("updateDataModel" in msg) {
-        const u = updateSurfaceData(surfaceId, msg.updateDataModel.path, msg.updateDataModel.value, deps.engine)
-        if (!u.ok) return fail(u.status, u.error)
-        lastTurn = u.turn
-      } else if ("updateComponents" in msg) {
-        const u = updateSurfaceComponents(surfaceId, msg.updateComponents.components, deps.engine)
-        if (!u.ok) return fail(u.status, u.error)
-        lastTurn = u.turn
-      }
-    }
-    return {
-      status: 200,
-      body: { ok: true, macro: "custom", turnId: lastTurn?.id ?? null, surfaceId, turn: lastTurn },
-    }
-  }
+  if (macro === "custom") return executeA2UICustomMacro(body, deps)
 
   if (macro === "jsx") return executeA2UIJsxMacro(body, deps)
 

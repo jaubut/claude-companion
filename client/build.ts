@@ -39,10 +39,10 @@ const cssLinks = cssOutputs
   .join("\n")
 
 const html = `<!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Companion — A2UI v2 (OpenAI Intelligent UI)</title>
 ${cssLinks}
 </head>
