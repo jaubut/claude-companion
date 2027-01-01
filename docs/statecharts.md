@@ -139,3 +139,33 @@ stateDiagram-v2
     cancelled --> cancelled : email.confirm / email.cancel [409 already_decided]
     confirmed --> confirmed : email.confirm / email.cancel [409 already_decided]
 ```
+
+### 2C. A2UI v2 Local Client State (`/ui/*`) Across Progressive Streaming
+
+**Code owners:** `server/lib/a2ui-catalog-v2.ts`, `client/src/hooks/useA2UISurface.ts`
+
+```mermaid
+stateDiagram-v2
+    state "Hydrated (server dataModel + /ui/* defaults)" as hydrated
+    state "Streaming (incoming updateDataModel / updateComponents)" as streaming
+    state "UserMutated (/ui/* dirty keys owned by client)" as mutated
+    state "Submitted (actionKey sent, pending/settled)" as submitted
+
+    [*] --> hydrated : createSurface [seed missing /ui/* defaults only]
+    hydrated --> streaming : WS updateDataModel / updateComponents
+    streaming --> hydrated : non-/ui/* patch applied [layout + data updated]
+
+    hydrated --> mutated : client interaction (Tab / Disclosure / DataTable checkbox / sort)
+    mutated --> mutated : local /ui/* pointer update [instant, no server round-trip]
+    mutated --> streaming : incoming server patch during interaction
+    streaming --> mutated : mergeServerDataModelPreservingUi [server data merged, existing /ui/* preserved]
+
+    mutated --> hydrated : explicit reset (forceResetUi=true or Reset action)
+    mutated --> submitted : primary Button action [resolved /ui/* context + actionKey]
+    submitted --> mutated : user toggles row/tab again [clears local submitted state]
+```
+
+**Invariants:**
+- Server `updateDataModel` patches outside `/ui/*` merge freely without touching `model.ui`.
+- Server patches under `/ui/*` only seed missing keys unless `forceResetUi: true` is explicitly requested, guaranteeing interactive tabs, disclosures, and checkboxes survive progressive streaming.
+- Component updates (`updateComponents`) reconcile by stable component `id` without resetting client `/ui/*` state.

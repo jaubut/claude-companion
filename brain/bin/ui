@@ -5,19 +5,20 @@
 #   bin/ui pr --repo <owner/name> --pr <n> [--deploy-repo <name>] [--reason "<why>"] [--surface <id>]
 #   bin/ui patch --surface <id> --path <json-pointer> --value <json>
 #   bin/ui custom --json <a2ui-v1-json> [--text "<summary>"]
+#   bin/ui jsx --jsx "<a2ui-v2-jsx>" [--data <json>] [--surface <id>] [--text "<summary>"]
 #
 # Auth is the caller's identity: loopback only, X-Companion-Task-Id: brain and
 # the pid of the calling claude/codex/gemini/agy process (walked up the parent chain).
 set -euo pipefail
 
 SUB="${1:-}"
-[ -n "$SUB" ] || { echo "ui: usage: bin/ui <email|pr|patch|custom> [flags]" >&2; exit 2; }
+[ -n "$SUB" ] || { echo "ui: usage: bin/ui <email|pr|patch|custom|jsx> [flags]" >&2; exit 2; }
 shift
 
 TO="" CC="" SUBJECT="" EMAIL_BODY="" DRAFT_ID="" GMAIL_THREAD=""
 ACCOUNT="" IN_REPLY_TO="" WHY="" DRY_RUN=""
 REPO="" PR="" DEPLOY_REPO="" REASON=""
-SURFACE="" JSON_PATH="" VALUE="" CUSTOM_JSON="" TEXT_SUMMARY=""
+SURFACE="" JSON_PATH="" VALUE="" CUSTOM_JSON="" JSX_SRC="" DATA_MODEL="" TEXT_SUMMARY=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -39,6 +40,8 @@ while [ $# -gt 0 ]; do
     --path) JSON_PATH="${2:-}"; shift 2 ;;
     --value) VALUE="${2:-}"; shift 2 ;;
     --json) CUSTOM_JSON="${2:-}"; shift 2 ;;
+    --jsx) JSX_SRC="${2:-}"; shift 2 ;;
+    --data) DATA_MODEL="${2:-}"; shift 2 ;;
     --text) TEXT_SUMMARY="${2:-}"; shift 2 ;;
     *) echo "ui: unknown flag $1" >&2; exit 2 ;;
   esac
@@ -69,8 +72,14 @@ case "$SUB" in
       exit 2
     fi
     ;;
+  jsx)
+    if [ -z "$JSX_SRC" ]; then
+      echo "ui jsx: --jsx is required" >&2
+      exit 2
+    fi
+    ;;
   *)
-    echo "ui: unknown subcommand $SUB (expected email, pr, patch, or custom)" >&2
+    echo "ui: unknown subcommand $SUB (expected email, pr, patch, custom, or jsx)" >&2
     exit 2
     ;;
 esac
@@ -88,7 +97,7 @@ claude_pid() {
   echo "${PPID}"
 }
 
-BODY=$(SUB="$SUB" TO="$TO" CC="$CC" SUBJECT="$SUBJECT" EMAIL_BODY="$EMAIL_BODY" ACCOUNT="$ACCOUNT" IN_REPLY_TO="$IN_REPLY_TO" WHY="$WHY" DRY_RUN="$DRY_RUN" DRAFT_ID="$DRAFT_ID" GMAIL_THREAD="$GMAIL_THREAD" REPO="$REPO" PR="$PR" DEPLOY_REPO="$DEPLOY_REPO" REASON="$REASON" SURFACE="$SURFACE" JSON_PATH="$JSON_PATH" VALUE="$VALUE" CUSTOM_JSON="$CUSTOM_JSON" TEXT_SUMMARY="$TEXT_SUMMARY" python3 -c '
+BODY=$(SUB="$SUB" TO="$TO" CC="$CC" SUBJECT="$SUBJECT" EMAIL_BODY="$EMAIL_BODY" ACCOUNT="$ACCOUNT" IN_REPLY_TO="$IN_REPLY_TO" WHY="$WHY" DRY_RUN="$DRY_RUN" DRAFT_ID="$DRAFT_ID" GMAIL_THREAD="$GMAIL_THREAD" REPO="$REPO" PR="$PR" DEPLOY_REPO="$DEPLOY_REPO" REASON="$REASON" SURFACE="$SURFACE" JSON_PATH="$JSON_PATH" VALUE="$VALUE" CUSTOM_JSON="$CUSTOM_JSON" JSX_SRC="$JSX_SRC" DATA_MODEL="$DATA_MODEL" TEXT_SUMMARY="$TEXT_SUMMARY" python3 -c '
 import json, os, sys
 
 sub = os.environ["SUB"]
@@ -142,6 +151,18 @@ elif sub == "custom":
     except Exception as e:
         sys.stderr.write(f"ui custom: invalid --json: {e}\n")
         sys.exit(2)
+    if os.environ["TEXT_SUMMARY"]:
+        payload["text"] = os.environ["TEXT_SUMMARY"]
+elif sub == "jsx":
+    payload["jsx"] = os.environ["JSX_SRC"]
+    if os.environ["SURFACE"]:
+        payload["surfaceId"] = os.environ["SURFACE"]
+    if os.environ["DATA_MODEL"]:
+        try:
+            payload["dataModel"] = json.loads(os.environ["DATA_MODEL"])
+        except Exception as e:
+            sys.stderr.write(f"ui jsx: invalid --data: {e}\n")
+            sys.exit(2)
     if os.environ["TEXT_SUMMARY"]:
         payload["text"] = os.environ["TEXT_SUMMARY"]
 

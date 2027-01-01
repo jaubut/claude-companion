@@ -1,0 +1,122 @@
+{
+  "version": "1.0",
+  "createSurface": {
+    "surfaceId": "invoice-backfill-v2-01",
+    "catalogId": "companion_catalog_2_0",
+    "components": [
+      { "id": "root", "component": "Card", "children": ["col"] },
+      {
+        "id": "col",
+        "component": "Column",
+        "children": ["header_row", "tabs", "loi25_callout", "summary_grid", "rows_disclosure", "actions_row"]
+      },
+      { "id": "header_row", "component": "Row", "children": ["title_text", "status_badge"] },
+      { "id": "title_text", "component": "Text", "text": "Invoice Backfill Batch", "variant": "title" },
+      { "id": "status_badge", "component": "Badge", "text": { "@path": "/batch/status" }, "tone": "accent" },
+      {
+        "id": "tabs",
+        "component": "Tabs",
+        "activePath": "/ui/activeTab",
+        "defaultTab": "summary",
+        "tabs": [
+          { "id": "summary", "label": "Summary" },
+          { "id": "clinic", "label": "Dec Clinic", "count": 16 },
+          { "id": "shoot", "label": "Sep Shoot", "count": 2 }
+        ]
+      },
+      {
+        "id": "loi25_callout",
+        "component": "Callout",
+        "tone": "accent",
+        "icon": "info",
+        "title": "Loi 25 boundary",
+        "text": "Client names stay inside the Québec TLS vault. Only invoice IDs, cost centers, and CAD totals sync."
+      },
+      {
+        "id": "summary_grid",
+        "component": "Grid",
+        "columns": 3,
+        "gap": "sm",
+        "@when": { "path": "/ui/activeTab", "eq": "summary" },
+        "children": ["m_clinic", "m_shoot", "m_draft"]
+      },
+      {
+        "id": "m_clinic",
+        "component": "Metric",
+        "variant": "inline",
+        "label": "Dec Clinic → Chantal",
+        "value": "$1,945.00",
+        "sublabel": "16 of 16 selected"
+      },
+      {
+        "id": "m_shoot",
+        "component": "Metric",
+        "variant": "inline",
+        "label": "Sep Shoot → Jeremie",
+        "value": "$2,339.51",
+        "sublabel": "2 of 2 selected"
+      },
+      {
+        "id": "m_draft",
+        "component": "Metric",
+        "variant": "inline",
+        "label": "Test Draft · Excluded",
+        "value": "$0.00",
+        "sublabel": "0 of 1 ($114.98)"
+      },
+      {
+        "id": "rows_disclosure",
+        "component": "Disclosure",
+        "label": "Inspect line items · 19 rows",
+        "defaultOpen": true,
+        "openPath": "/ui/rowsOpen",
+        "children": ["invoice_table"]
+      },
+      {
+        "id": "invoice_table",
+        "component": "DataTable",
+        "rowKey": "id",
+        "selectable": true,
+        "sortable": true,
+        "selectionPath": "/ui/selectedIds",
+        "sortPath": "/ui/sort",
+        "density": "compact",
+        "columns": [
+          { "key": "id", "label": "Invoice", "mono": true },
+          { "key": "description", "label": "Description" },
+          { "key": "center", "label": "Center" },
+          { "key": "amountFormatted", "label": "Total", "align": "right", "tabular": true }
+        ],
+        "rows": { "@path": "/batch/rows" }
+      },
+      { "id": "actions_row", "component": "Row", "children": ["reset_btn", "commit_btn"] },
+      { "id": "reset_btn", "component": "Button", "label": "Reset", "variant": "secondary", "action": { "name": "invoice.reset" } },
+      {
+        "id": "commit_btn",
+        "component": "Button",
+        "label": { "@path": "/batch/ctaLabel" },
+        "variant": "primary",
+        "action": {
+          "name": "invoice.backfill",
+          "context": { "selectedIds": { "@path": "/ui/selectedIds" } }
+        }
+      }
+    ],
+    "dataModel": {
+      "batch": {
+        "status": "Ready to backfill",
+        "ctaLabel": "Backfill 18 invoices · $4,284.51",
+        "rows": [
+          { "id": "INV-1201", "group": "clinic", "description": "Dec 02 · Clinic portrait", "center": "Chantal", "amount": 120, "amountFormatted": "$120.00" },
+          { "id": "INV-0914", "group": "shoot", "description": "Sep 14 · Half-day shoot & edit", "center": "Jeremie", "amount": 1195, "amountFormatted": "$1,195.00" },
+          { "id": "INV-TEST", "group": "draft", "description": "Sep 30 · Smoke test draft (TPS/TVQ)", "center": "Draft", "amount": 114.98, "amountFormatted": "$114.98" }
+        ]
+      },
+      "ui": {
+        "activeTab": "summary",
+        "rowsOpen": true,
+        "selectedIds": ["INV-1201", "INV-0914"]
+      }
+    }
+  }
+}
