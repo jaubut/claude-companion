@@ -20,6 +20,7 @@ import {
 import {
   buildEmailConfirmSurface,
   buildPrGateSurface,
+  executeA2UIMacro,
   hydratePrGateData,
 } from "./a2ui-macros"
 import { computeReviewState } from "./a2ui-pr-state"
@@ -352,6 +353,27 @@ describe("PrGateCard hydration & computeReviewState ledger rules", () => {
       expect(ccs.components.find((c) => c.id === "merge_btn")).toMatchObject({ label: "Merge PR", disabled: true })
       expect(ccs.components.find((c) => c.id === "close_btn")).toMatchObject({ label: "Closed", disabled: true })
     }
+
+    // Non-approved or non-green/non-mergeable open PR surfaces disable merge_btn
+    const unreadyCases: Array<[Partial<typeof hydrated.pr>, string]> = [
+      [{ reviewState: "pending" }, "Review required"],
+      [{ reviewState: "changes_requested" }, "Review required"],
+      [{ ciState: "pending" }, "Merge PR"],
+      [{ ciState: "failed" }, "Merge PR"],
+      [{ mergeable: "CONFLICTING" }, "Merge PR"],
+      [{ mergeable: "UNKNOWN" }, "Merge PR"],
+      [{ mergeStateStatus: "BEHIND" }, "Merge PR"],
+      [{ mergeStateStatus: "BLOCKED" }, "Merge PR"],
+      [{ mergeStateStatus: "DIRTY" }, "Merge PR"],
+    ]
+    for (const [patch, expectedLabel] of unreadyCases) {
+      const built = buildPrGateSurface({ ...hydrated.pr, ...patch })
+      expect(built.ok).toBe(true)
+      if (!built.ok) continue
+      const comps = (built.messages[0] as { createSurface: { components: Array<{ id: string; label?: string; disabled?: boolean }> } }).createSurface.components
+      expect(comps.find((c) => c.id === "merge_btn")).toMatchObject({ label: expectedLabel, disabled: true })
+      expect(comps.find((c) => c.id === "close_btn")?.disabled).toBeUndefined()
+    }
   })
 
   test("review state comes from the pr-flow ledger, never from comment stamps or flag files", async () => {
@@ -384,5 +406,103 @@ describe("PrGateCard hydration & computeReviewState ledger rules", () => {
     }
     const failed = await hydratePrGateData({ repo: "jaubut/claude-companion", pr: 412 }, prGh(), down)
     expect(failed.ok && failed.pr.reviewState).toBe("pending")
+  })
+
+  test("executeA2UIMacro(macro='pr') refuses unready/unapproved PRs with structured 409 reasons and succeeds only when OPEN, non-draft, green, MERGEABLE/CLEAN, and current-head approved", async () => {
+    const flowRow = (verdict: string, head = SHA, findings: string[] = []) => ({
+      id: 3,
+      action: "pr:flow-round",
+      meta: JSON.stringify({ url: PR_URL, repo: "jaubut/claude-companion", pr: 412, head, round: 1, verdict, findings }),
+      ts: "2026-12-04 10:01:00",
+    })
+    const execFor = (reviewRows: Array<Record<string, unknown>>, approvalRows: Array<Record<string, unknown>> = []): ExecFn =>
+      async (sql) => ({
+        rows: (sql.includes("pr:approved-merge") ? approvalRows : reviewRows) as never[],
+        affected: 0,
+      })
+
+    const emitted: unknown[] = []
+    const runMacro = (ghOver: Record<string, unknown>, exec: ExecFn) =>
+      executeA2UIMacro(
+        { macro: "pr", repo: "jaubut/claude-companion", pr: 412, deployRepo: "claude-companion" },
+        { gh: prGh(ghOver), exec, engine: { emitTurn: (t) => emitted.push(t) } },
+      )
+
+    // 1. Non-open and draft PRs -> 409 not_open / draft
+    const mergedOut = await runMacro({ state: "MERGED" }, execFor([reviewRow("APPROVE")]))
+    expect(mergedOut.status).toBe(409)
+    expect(mergedOut.body).toMatchObject({ ok: false, error: "not_open", state: "MERGED", reasons: ["PR state is MERGED"] })
+
+    const closedOut = await runMacro({ state: "CLOSED" }, execFor([reviewRow("APPROVE")]))
+    expect(closedOut.status).toBe(409)
+    expect(closedOut.body).toMatchObject({ ok: false, error: "not_open", state: "CLOSED", reasons: ["PR state is CLOSED"] })
+
+    const draftOut = await runMacro({ isDraft: true }, execFor([reviewRow("APPROVE")]))
+    expect(draftOut.status).toBe(409)
+    expect(draftOut.body).toMatchObject({ ok: false, error: "draft", reasons: ["PR is a draft"] })
+
+    // 2. CI not green or not MERGEABLE / CLEAN -> 409 not_green with structured reasons
+    const notGreenCases: Array<[Record<string, unknown>, string]> = [
+      [{ statusCheckRollup: [{ status: "IN_PROGRESS", conclusion: "", name: "test" }] }, "check test: IN_PROGRESS"],
+      [{ statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE", name: "tsc" }] }, "check tsc: FAILURE"],
+      [{ statusCheckRollup: [] }, "no CI checks"],
+      [{ statusCheckRollup: [{ status: "COMPLETED", conclusion: "SKIPPED", name: "deploy" }] }, "no passing check"],
+      [{ mergeable: "CONFLICTING" }, "mergeable CONFLICTING"],
+      [{ mergeable: "UNKNOWN" }, "mergeable UNKNOWN"],
+      [{ mergeStateStatus: "BEHIND" }, "mergeStateStatus BEHIND"],
+      [{ mergeStateStatus: "BLOCKED" }, "mergeStateStatus BLOCKED"],
+    ]
+    for (const [over, expectedReason] of notGreenCases) {
+      const out = await runMacro(over, execFor([reviewRow("APPROVE")]))
+      expect(out.status).toBe(409)
+      expect(out.body.error).toBe("not_green")
+      expect(out.body.reasons).toContain(expectedReason)
+    }
+
+    // 3. Review pending / missing / stale-head / UNVERIFIED / CHANGES -> 409 not_approved with structured reasons
+    const missingReview = await runMacro({}, execFor([]))
+    expect(missingReview.status).toBe(409)
+    expect(missingReview.body.error).toBe("not_approved")
+    expect(String((missingReview.body.reasons as string[])[0])).toContain("no ledger APPROVE")
+
+    const staleReview = await runMacro({}, execFor([reviewRow("APPROVE", "0".repeat(40))]))
+    expect(staleReview.status).toBe(409)
+    expect(staleReview.body.error).toBe("not_approved")
+
+    const unverifiedReview = await runMacro({}, execFor([reviewRow("UNVERIFIED")]))
+    expect(unverifiedReview.status).toBe(409)
+    expect(unverifiedReview.body.error).toBe("not_approved")
+
+    const changesReview = await runMacro({}, execFor([reviewRow("APPROVE"), flowRow("CHANGES", SHA, ["regression in gate"])]))
+    expect(changesReview.status).toBe(409)
+    expect(changesReview.body.error).toBe("not_approved")
+    expect(String((changesReview.body.reasons as string[])[0])).toContain("CHANGES")
+
+    // Current-head CHANGES vetoes even when a live pr:approved-merge row is present
+    const changesWithTapApproval = await runMacro({}, execFor([flowRow("CHANGES", SHA, ["still broken"])], [approvalRow()]))
+    expect(changesWithTapApproval.status).toBe(409)
+    expect(changesWithTapApproval.body.error).toBe("not_approved")
+    expect(String((changesWithTapApproval.body.reasons as string[])[0])).toContain("CHANGES")
+
+    // Ledger outage fails closed with 503 tls_sqld_unreachable
+    const outage = await runMacro({}, async () => { throw new Error("sqld down") })
+    expect(outage.status).toBe(503)
+    expect(outage.body.error).toBe("tls_sqld_unreachable")
+
+    // None of the refused calls persisted or emitted a card turn
+    expect(emitted).toHaveLength(0)
+    expect(chat.findA2UITurn("pr-jaubut-claude-companion-412")).toBeNull()
+
+    // 4. Succeeds when OPEN, non-draft, green CI, MERGEABLE/CLEAN, and current-head APPROVE (or live pr:approved-merge without CHANGES)
+    const okReview = await runMacro({ isDraft: false }, execFor([flowRow("APPROVE")]))
+    expect(okReview.status).toBe(200)
+    expect(okReview.body.ok).toBe(true)
+    expect(emitted).toHaveLength(1)
+    expect(chat.findA2UITurn("pr-jaubut-claude-companion-412")).not.toBeNull()
+
+    const okTapApproval = await runMacro({ isDraft: false }, execFor([], [approvalRow()]))
+    expect(okTapApproval.status).toBe(200)
+    expect(okTapApproval.body.ok).toBe(true)
+    expect(emitted).toHaveLength(2)
   })
 })

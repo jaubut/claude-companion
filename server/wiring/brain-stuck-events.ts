@@ -6,7 +6,7 @@ import {
   updateSurfaceComponents,
   updateSurfaceData,
 } from "../lib/a2ui"
-import { buildPrGateSurface, hydratePrGateData, prSurfaceId, stripAngleTags } from "../lib/a2ui-macros"
+import { buildPrGateSurface, hydratePrGateData, prSurfaceId, stripAngleTags, verifyPrHeadApproval } from "../lib/a2ui-macros"
 import { type GhCheck, computeCiState } from "../lib/a2ui-pr-state"
 import { BRAIN_THREAD } from "../lib/brain"
 import { getKv, setKv } from "../lib/brain-store"
@@ -127,7 +127,7 @@ export function needsPrMergeCard(input: {
   return null
 }
 
-/** Build the single deduplicated plain-data `[event]` wake line when a gated `dispatch/*` PR turns green (`MERGEABLE` + `CLEAN`). */
+/** Build the single deduplicated plain-data `[event]` wake line when an approved gated `dispatch/*` PR turns green (`MERGEABLE` + `CLEAN`). */
 export function greenPrWakeLine(info: {
   repo: string
   pr: number
@@ -346,7 +346,6 @@ export function createStuckEvents(deps: StuckEventsDeps) {
 
         const files = await fetchPrFiles(deps.gh, fullRepo, prNum, prData.files)
         if (!files) continue
-        inspectedGreenHeads.add(headKey)
 
         const labels = Array.isArray(prData.labels)
           ? (prData.labels as Array<{ name?: unknown }>).map((l) => String(l?.name ?? "")).filter(Boolean)
@@ -358,7 +357,12 @@ export function createStuckEvents(deps: StuckEventsDeps) {
           origin: typeof row.origin === "string" ? row.origin : null,
           parkReason,
         })
-        if (!reason) continue
+        if (!reason) {
+          inspectedGreenHeads.add(headKey)
+          continue
+        }
+        if (!(await verifyPrHeadApproval(deps.exec, canonUrl, headSha)).ok) continue
+        inspectedGreenHeads.add(headKey)
         if (markGreenPrSeen(canonUrl, headSha, now)) continue
         deps.event(greenPrWakeLine({ repo: fullRepo, pr: prNum, url: canonUrl, headSha, reason }))
       }

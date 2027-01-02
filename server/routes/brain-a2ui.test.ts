@@ -279,6 +279,111 @@ describe("POST /hooks/brain/ui — auth & macro expansion", () => {
     expect(valid.status).toBe(200)
     expect(chat.findA2UITurn("custom-ok")?.text).toBe("Custom status surface")
   })
+
+  test("macro: pr gates card creation on OPEN, non-draft, green CI, MERGEABLE/CLEAN, and current-head ledger approval", async () => {
+    const prUrl = "https://github.com/jaubut/claude-companion/pull/599"
+    const headSha = "abcd9999ef001111"
+    let prState = "OPEN"
+    let isDraft = false
+    let mergeable = "MERGEABLE"
+    let mergeStateStatus = "CLEAN"
+    let checkStatus = "COMPLETED"
+    let checkConclusion = "SUCCESS"
+    let verdict: string | null = null
+    let tapApproved = false
+
+    const gh: GhFn = async () => ({
+      code: 0,
+      stderr: "",
+      stdout: JSON.stringify({
+        state: prState,
+        isDraft,
+        headRefName: "dispatch/gate-599",
+        headRefOid: headSha,
+        baseRefName: "main",
+        mergeable,
+        mergeStateStatus,
+        url: prUrl,
+        title: "feat(a2ui): gate pr card",
+        labels: [],
+        statusCheckRollup: [{ status: checkStatus, conclusion: checkConclusion, name: "ci" }],
+      }),
+    })
+    const exec: ExecFn = async (sql) => ({
+      rows: sql.includes("pr:approved-merge")
+        ? tapApproved
+          ? [{ id: 2, action: "pr:approved-merge", meta: JSON.stringify({ url: prUrl, approvedHeadSha: headSha, approvedAt: new Date().toISOString() }), ts: new Date().toISOString() } as never]
+          : []
+        : verdict
+          ? [{ id: 1, action: "pr:review", meta: JSON.stringify({ url: prUrl, sha: headSha, verdict, summary: "blocking issue" }), ts: "2026-12-10 10:00:00" } as never]
+          : [],
+      affected: 0,
+    })
+
+    const { call, emittedTurns } = makeHarness({ gh, exec })
+    const postPr = () => call("POST", "/hooks/brain/ui", { macro: "pr", repo: "jaubut/claude-companion", pr: 599 }, { headers: AUTH })
+
+    // Draft -> 409 draft
+    isDraft = true
+    const draftRes = await postPr()
+    expect(draftRes.status).toBe(409)
+    expect(draftRes.json).toMatchObject({ ok: false, error: "draft", reasons: ["PR is a draft"] })
+    isDraft = false
+
+    // CI pending -> 409 not_green
+    checkStatus = "IN_PROGRESS"
+    checkConclusion = ""
+    const ciPendingRes = await postPr()
+    expect(ciPendingRes.status).toBe(409)
+    expect(ciPendingRes.json.error).toBe("not_green")
+    expect(ciPendingRes.json.reasons).toContain("check ci: IN_PROGRESS")
+    checkStatus = "COMPLETED"
+    checkConclusion = "SUCCESS"
+
+    // Not MERGEABLE / CLEAN -> 409 not_green
+    mergeable = "CONFLICTING"
+    mergeStateStatus = "BEHIND"
+    const dirtyRes = await postPr()
+    expect(dirtyRes.status).toBe(409)
+    expect(dirtyRes.json.error).toBe("not_green")
+    expect(dirtyRes.json.reasons).toEqual(expect.arrayContaining(["mergeable CONFLICTING", "mergeStateStatus BEHIND"]))
+    mergeable = "MERGEABLE"
+    mergeStateStatus = "CLEAN"
+
+    // Missing review -> 409 not_approved
+    const pendingRevRes = await postPr()
+    expect(pendingRevRes.status).toBe(409)
+    expect(pendingRevRes.json.error).toBe("not_approved")
+    expect(pendingRevRes.json.head).toBe(headSha)
+    expect(String((pendingRevRes.json.reasons as string[])[0])).toContain("no ledger APPROVE")
+
+    // CHANGES on current head (even with live pr:approved-merge) -> 409 not_approved
+    tapApproved = true
+    verdict = "CHANGES"
+    const changesRes = await postPr()
+    expect(changesRes.status).toBe(409)
+    expect(changesRes.json.error).toBe("not_approved")
+    expect(String((changesRes.json.reasons as string[])[0])).toContain("CHANGES")
+    expect(emittedTurns).toHaveLength(0)
+    expect(chat.findA2UITurn("pr-jaubut-claude-companion-599")).toBeNull()
+
+    // Current-head APPROVE -> 200 OK and card persisted with merge_btn enabled
+    tapApproved = false
+    verdict = "APPROVE"
+    const okRes = await postPr()
+    expect(okRes.status).toBe(200)
+    expect(okRes.json).toMatchObject({ ok: true, macro: "pr", surfaceId: "pr-jaubut-claude-companion-599" })
+    expect(emittedTurns).toHaveLength(1)
+    const persisted = chat.findA2UITurn("pr-jaubut-claude-companion-599")!
+    const comps = (persisted.card!.messages![0] as A2UICreateSurfaceMessage).createSurface.components
+    expect(comps.find((c) => c.id === "merge_btn")?.disabled).toBeUndefined()
+
+    // Closed PR -> 409 not_open
+    prState = "CLOSED"
+    const closedRes = await postPr()
+    expect(closedRes.status).toBe(409)
+    expect(closedRes.json).toMatchObject({ ok: false, error: "not_open", state: "CLOSED", reasons: ["PR state is CLOSED"] })
+  })
 })
 
 describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idempotency", () => {
@@ -374,6 +479,25 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     })
 
     const pr501Surface = "pr-jaubut-claude-companion-501"
+    // Refuses card creation while CI / review are still pending
+    const premature = await call(
+      "POST",
+      "/hooks/brain/ui",
+      {
+        macro: "pr",
+        repo: "jaubut/claude-companion",
+        pr: 501,
+        deployRepo: "claude-companion",
+        surfaceId: pr501Surface,
+      },
+      { headers: AUTH },
+    )
+    expect(premature.status).toBe(409)
+    expect(premature.json.error).toBe("not_green")
+    expect(Array.isArray(premature.json.reasons)).toBe(true)
+    expect(chat.findA2UITurn(pr501Surface)).toBeNull()
+
+    ciPassed = true
     const created = await call(
       "POST",
       "/hooks/brain/ui",
@@ -406,6 +530,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
 
     // Head moves before refresh -> pr.merge refuses with 409 head_moved
     currentHead = "fedcba0987654321"
+    ciPassed = false
     const staleMerge = await call(
       "POST",
       "/api/brain/a2ui/action",
@@ -633,9 +758,19 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
         statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
       }),
     })
-    const exec: ExecFn = async () => {
+    const exec: ExecFn = async (sql) => {
       if (failReads) throw new Error("dashboard unavailable")
-      return { rows: [], affected: 0 }
+      return {
+        rows: sql.includes("pr:approved-merge")
+          ? []
+          : [{
+              id: 1,
+              action: "pr:flow-round",
+              meta: JSON.stringify({ url: prUrl, repo: "claude-companion", pr: 504, head: headSha, round: 1, verdict: "APPROVE", findings: [] }),
+              ts: "2026-12-09 10:00:00",
+            } as never],
+        affected: 0,
+      }
     }
     const { call } = makeHarness({
       gh,
@@ -1412,8 +1547,18 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       }),
     })
 
-    const emptyExec: ExecFn = async () => ({ rows: [], affected: 0 })
-    const { call } = makeHarness({ gh, exec: emptyExec })
+    const approvedExec: ExecFn = async (sql) => ({
+      rows: sql.includes("pr:approved-merge")
+        ? []
+        : [{
+            id: 1,
+            action: "pr:flow-round",
+            meta: JSON.stringify({ url: "https://github.com/jaubut/claude-companion/pull/510", repo: "claude-companion", pr: 510, head: headSha, round: 1, verdict: "APPROVE", findings: [] }),
+            ts: "2026-12-09 10:00:00",
+          } as never],
+      affected: 0,
+    })
+    const { call } = makeHarness({ gh, exec: approvedExec })
     const created = await call(
       "POST",
       "/hooks/brain/ui",
@@ -1659,8 +1804,20 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       return { code: 1, stdout: "", stderr: "unexpected gh command" }
     }
 
+    const approved520Exec: ExecFn = async (sql) => ({
+      rows: sql.includes("pr:approved-merge")
+        ? []
+        : [{
+            id: 1,
+            action: "pr:flow-round",
+            meta: JSON.stringify({ url: "https://github.com/jaubut/claude-companion/pull/520", repo: "claude-companion", pr: 520, head: "1234567890abcdef", round: 1, verdict: "APPROVE", findings: [] }),
+            ts: "2026-12-09 10:00:00",
+          } as never],
+      affected: 0,
+    })
     const { call, broadcasts } = makeHarness({
       gh,
+      exec: approved520Exec,
       prClose: (p, d) => closeDeadPr(p, { gh, exec: async () => ({ rows: [], affected: 0 }), ...d }),
     })
 
@@ -1864,9 +2021,9 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     expect(closeAgain.headers.get("Idempotent-Replayed")).toBe("true")
     expect(ghCalls.filter((c) => c[1] === "close")).toHaveLength(1)
 
-    // 8. Closing an already merged card returns 409 not_open
+    // 8. macro: "pr" refuses an already merged PR with 409 not_open; closing an already merged card also returns 409 not_open
     ghState = "MERGED"
-    const mergedCard = await call(
+    const mergedCardRefused = await call(
       "POST",
       "/hooks/brain/ui",
       {
@@ -1876,13 +2033,34 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       },
       { headers: AUTH },
     )
-    expect(mergedCard.status).toBe(200)
+    expect(mergedCardRefused.status).toBe(409)
+    expect(mergedCardRefused.json).toMatchObject({ ok: false, error: "not_open", state: "MERGED", reasons: ["PR state is MERGED"] })
+
+    const { buildPrGateSurface } = await import("../lib/a2ui-macros")
+    const mergedSurface = buildPrGateSurface({
+      repo: "jaubut/claude-companion",
+      number: 521,
+      title: liveTitle,
+      url: "https://github.com/jaubut/claude-companion/pull/521",
+      headSha: "1234567890abcdef",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      ciState: "green",
+      reviewState: "approved",
+      state: "merged",
+      deployRepo: null,
+    })
+    if (!mergedSurface.ok) throw new Error(mergedSurface.error)
+    const mergedTurn = createSurfaceTurn(
+      { surfaceId: mergedSurface.surfaceId, text: mergedSurface.text, messages: mergedSurface.messages },
+      { emitTurn: () => {} },
+    )
     const closeMerged = await call(
       "POST",
       "/api/brain/a2ui/action",
       {
-        surfaceId: String(mergedCard.json.surfaceId),
-        turnId: String(mergedCard.json.turnId),
+        surfaceId: mergedSurface.surfaceId,
+        turnId: mergedTurn.id,
         action: { name: "pr.close" },
         actionKey: "close-merged-1",
       },
@@ -1895,7 +2073,10 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
   test("self-healing pr.close & pr.merge on externally closed/merged PRs (including non-green CI) and duplicate-surfaceId turn sync across macro:pr, actions, and deploy", async () => {
     let ghState = "OPEN"
     let headSha = "aaaa1111bbbb2222"
-    let ciConclusion = "FAILURE"
+    let ciConclusion = "SUCCESS"
+    let mergeable = "MERGEABLE"
+    let mergeStateStatus = "CLEAN"
+    let headApproved = true
 
     const gh: GhFn = async (args) => {
       if (args[0] === "pr" && args[1] === "view") {
@@ -1908,8 +2089,8 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
             headRefName: "dispatch/37800000",
             headRefOid: headSha,
             baseRefName: "main",
-            mergeable: "CONFLICTING",
-            mergeStateStatus: "DIRTY",
+            mergeable,
+            mergeStateStatus,
             reviewDecision: "",
             url: "https://github.com/jaubut/claude-companion/pull/378",
             title: "fix(a2ui): pr gate self-healing",
@@ -1926,7 +2107,17 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
 
     const { call } = makeHarness({
       gh,
-      exec: async () => ({ rows: [], affected: 0 }),
+      exec: async (sql) => ({
+        rows: !headApproved || sql.includes("pr:approved-merge")
+          ? []
+          : [{
+              id: 1,
+              action: "pr:flow-round",
+              meta: JSON.stringify({ url: "https://github.com/jaubut/claude-companion/pull/378", repo: "claude-companion", pr: 378, head: headSha, round: 1, verdict: "APPROVE", findings: [] }),
+              ts: "2026-12-09 10:00:00",
+            } as never],
+        affected: 0,
+      }),
       prClose: (p, d) => closeDeadPr(p, { gh, exec: async () => ({ rows: [], affected: 0 }), ...d }),
       deploy: async (repo) => ({
         ok: true,
@@ -1938,7 +2129,7 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
       }),
     })
 
-    // 1. Hydrate first turn for PR #378 while OPEN with non-green CI
+    // 1. Hydrate first turn for PR #378 while OPEN, green, MERGEABLE/CLEAN, and current-head approved
     const first = await call(
       "POST",
       "/hooks/brain/ui",
@@ -1977,6 +2168,10 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     // 3. PR is closed externally on GitHub while card still says state: "open" (and CI is non-green).
     // Tapping Close PR on turn1 self-heals BOTH turn1 and turn2 to state: "closed" with disabled buttons and returns 200!
     ghState = "CLOSED"
+    ciConclusion = "FAILURE"
+    mergeable = "CONFLICTING"
+    mergeStateStatus = "DIRTY"
+    headApproved = false
     const selfHealClose = await call(
       "POST",
       "/api/brain/a2ui/action",
@@ -2010,6 +2205,8 @@ describe("POST /api/brain/a2ui/action — bidirectional actions & actionKey idem
     // 4. PR is reopened on GitHub and pr.refresh re-enables Close on BOTH turns; Merge stays disabled without reviewer approval
     ghState = "OPEN"
     ciConclusion = "SUCCESS"
+    mergeable = "MERGEABLE"
+    mergeStateStatus = "CLEAN"
     const refreshed = await call(
       "POST",
       "/api/brain/a2ui/action",
