@@ -7,6 +7,7 @@ import { BRAIN_AGENT, BRAIN_THREAD, LEAD_PREFIX, brainEnabled, isRoutineLeadAck,
 import { isLegacyClaudeBrainModel } from "../lib/brain-model"
 import { type ShFn, githubName, isDir, realSh, repoEntriesSafe } from "../lib/live-repo"
 import { appendTurn } from "../lib/orchestrator-chat"
+import { type Session, onSessions } from "../lib/sessions"
 import { ensureFolderTrusted, folderTrusted, spawnInTmuxDetached } from "../lib/spawn-session"
 import { spawnServerFlags, tmuxArgv } from "../lib/tmux-pane"
 import { realDetachedDeps } from "../lib/tmux-spawn-confirm"
@@ -209,6 +210,35 @@ export interface BrainLead {
   ensure(repo: string, name: string): Promise<{ ok: boolean; name: string; state: string; error?: string }>
 }
 
+/**
+ * Track live `lead-<repo>` sessions seen since boot and clear persisted hook secrets once a lead exits/is reaped.
+ * Never clears persisted secrets on initial empty boot snapshots so surviving detached leads stay authorized across restarts.
+ */
+export function createLeadSecretReaper(clear: (taskId: string) => void = (taskId) => clearHookSecret(taskId)) {
+  const seenLiveLeads = new Set<string>()
+  return (liveSessions: ReadonlyArray<Pick<Session, "taskId">>): string[] => {
+    const liveNow = new Set<string>()
+    for (const s of liveSessions) {
+      if (s.taskId?.startsWith(LEAD_PREFIX)) {
+        liveNow.add(s.taskId)
+        seenLiveLeads.add(s.taskId)
+      }
+    }
+    const cleared: string[] = []
+    for (const taskId of [...seenLiveLeads]) {
+      if (!liveNow.has(taskId)) {
+        seenLiveLeads.delete(taskId)
+        clear(taskId)
+        cleared.push(taskId)
+      }
+    }
+    return cleared
+  }
+}
+
+const reapLeadHookSecrets = createLeadSecretReaper()
+onSessions((sessions) => { reapLeadHookSecrets(sessions) })
+
 const runtimeLeadStarting = new Set<string>()
 
 export const brainLead: BrainLead = {
@@ -219,8 +249,8 @@ export const brainLead: BrainLead = {
       const has = await realDetachedDeps.run([...tmuxArgv(), ...spawnServerFlags(), "has-session", "-t", `=${name}`], 3_000)
       const live = has.code === 0
       if (live && leadIsolated(repo)) return { ok: true, name, state: "running" }
+      clearHookSecret(name)
       if (live) {
-        clearHookSecret(name)
         await realDetachedDeps.run([...tmuxArgv(), ...spawnServerFlags(), "kill-session", "-t", `=${name}`], 3_000)
       }
       const out = await prepareLeadDir(repo, homedir(), realSh, (dir) => { ensureFolderTrusted(dir); return folderTrusted(dir) })

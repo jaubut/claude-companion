@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getAuthToken } from "../lib/auth"
-import { clearHookSecret, generateHookSecret, registerHookSecret } from "../lib/agent-sandbox"
+import { clearHookSecret, generateHookSecret, registerHookSecret, reloadPersistedHookSecrets, setLeadHookSecretsStore } from "../lib/agent-sandbox"
 import { recordPeer } from "../lib/vault-guard"
 import type { Session } from "../lib/sessions"
 import type { ExecFn, QueryFn, Row, SqlArg } from "../lib/tls-sqld"
@@ -157,6 +157,44 @@ describe("POST /hooks/brain/propose — auth", () => {
       expect((await propose(body(voiceTurn().id), { headers: { "x-companion-task-id": "brain", "x-companion-pid": "2", "x-companion-hook-secret": secret } })).status).toBe(200)
     } finally {
       clearHookSecret("brain", { sessionId: BRAIN_SESSION.sessionId, secret })
+    }
+  })
+  test("surviving detached lead-<repo> remains authorized on /hooks/brain/sessions tell-brain after Companion restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cc-brain-lead-restart-"))
+    const storeFile = join(dir, "lead-hook-secrets.json")
+    const leadSession = { ...BRAIN_SESSION, key: "tmux:lead-demo", sessionId: "sid-lead-demo", taskId: "lead-demo", pid: "7777", herdrPane: "" } as Session
+    const leadSecret = generateHookSecret()
+    sessions.push(leadSession)
+    setLeadHookSecretsStore(storeFile)
+    try {
+      registerHookSecret("lead-demo", leadSecret)
+      // Simulate Companion restart: clear memory, reload lazily from 0600 file
+      reloadPersistedHookSecrets(null)
+      setLeadHookSecretsStore(storeFile)
+
+      const ok = await call("POST", "/hooks/brain/sessions", { op: "tell-brain", message: "PR ready to merge" }, {
+        headers: { "x-companion-task-id": "lead-demo", "x-companion-pid": "2", "x-companion-hook-secret": leadSecret },
+      })
+      expect(ok.status).toBe(200)
+      expect(ok.json).toMatchObject({ ok: true, relayed: true, sender: "lead-demo" })
+
+      const spoofed = await call("POST", "/hooks/brain/sessions", { op: "tell-brain", message: "spoof" }, {
+        headers: { "x-companion-task-id": "lead-demo", "x-companion-pid": "1", "x-companion-sandbox": "1" },
+      })
+      expect(spoofed.status).toBe(403)
+
+      // Once cleared on lead stop/reap, old secret is rejected
+      clearHookSecret("lead-demo")
+      const afterClear = await call("POST", "/hooks/brain/sessions", { op: "tell-brain", message: "after reap" }, {
+        headers: { "x-companion-task-id": "lead-demo", "x-companion-pid": "2", "x-companion-hook-secret": leadSecret },
+      })
+      expect(afterClear.status).toBe(403)
+    } finally {
+      const idx = sessions.indexOf(leadSession)
+      if (idx >= 0) sessions.splice(idx, 1)
+      setLeadHookSecretsStore(undefined)
+      reloadPersistedHookSecrets(null)
+      rmSync(dir, { recursive: true, force: true })
     }
   })
   test("missing noteId → 422 no_project", async () => {

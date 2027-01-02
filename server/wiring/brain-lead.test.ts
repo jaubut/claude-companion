@@ -6,6 +6,7 @@ import { LEAD_PREFIX, isBrainInternalEvent, isRoutineLeadAck } from "../lib/brai
 
 process.env.COMPANION_DB_PATH ??= join(mkdtempSync(join(tmpdir(), "cc-brain-lead-")), "test.db")
 const {
+  createLeadSecretReaper,
   leadArgs,
   leadCheckout,
   leadDir,
@@ -212,7 +213,7 @@ describe("brain ↔ lead relay and sandbox exemptions", () => {
       env: { TMPDIR: "/tmp" },
       exists: (p) => ["/h/.gemini", "/tmp", "/h/.claude-companion", "/h/.claude-companion/brain/bin", "/h/.ssh"].includes(p),
     })
-    expect(linux.slice(0, 8)).toEqual(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"])
+    expect(linux.slice(0, 9)).toEqual(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent"])
     const linuxJoined = linux.join(" ")
     expect(linuxJoined).toContain("--tmpfs /h/.claude-companion")
     // brain/bin under ~/.claude-companion is explicitly re-bound read-only after --tmpfs
@@ -279,5 +280,25 @@ describe("brain ↔ lead relay and sandbox exemptions", () => {
       enabled: true,
     })).toBe(false)
     expect(getThread("brain").length).toBe(before + 1)
+  })
+
+  test("createLeadSecretReaper preserves persisted secrets across empty boot snapshots and clears them once a seen lead exits", () => {
+    const cleared: string[] = []
+    const reap = createLeadSecretReaper((taskId) => cleared.push(taskId))
+
+    // Initial empty boot snapshot before discovery must never clear surviving detached leads
+    expect(reap([])).toEqual([])
+    expect(cleared).toEqual([])
+
+    // Surviving detached lead appears in sessions, then stays live
+    expect(reap([{ taskId: "brain" }, { taskId: "lead-claude-companion" }])).toEqual([])
+    expect(reap([{ taskId: "lead-claude-companion" }])).toEqual([])
+    expect(cleared).toEqual([])
+
+    // Once the lead stops / is reaped from sessions, its hook secret is cleared exactly once
+    expect(reap([{ taskId: "brain" }])).toEqual(["lead-claude-companion"])
+    expect(cleared).toEqual(["lead-claude-companion"])
+    expect(reap([])).toEqual([])
+    expect(cleared).toEqual(["lead-claude-companion"])
   })
 })

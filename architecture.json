@@ -551,9 +551,12 @@
         },
         {
           "path": "lib/agent-sandbox.ts",
-          "lines": 331,
+          "lines": 446,
           "kind": "lib",
           "exports": [
+            "leadHookSecretsFile",
+            "setLeadHookSecretsStore",
+            "reloadPersistedHookSecrets",
             "generateHookSecret",
             "registerHookSecret",
             "getHookSecret",
@@ -570,7 +573,9 @@
           ],
           "state": [
             "sessionSecrets: Map",
-            "taskSecrets: Map"
+            "taskSecrets: Map",
+            "let persistedStoreLoadedFor",
+            "let persistedStoreOverride"
           ],
           "emits": [],
           "consumes": [],
@@ -10312,7 +10317,7 @@
         },
         {
           "path": "wiring/brain-lead.ts",
-          "lines": 286,
+          "lines": 316,
           "kind": "lib",
           "exports": [
             "DEFAULT_LEAD_MODEL",
@@ -10323,6 +10328,7 @@
             "leadIsolated",
             "prepareLeadDir",
             "BrainLead",
+            "createLeadSecretReaper",
             "brainLead",
             "relayToBrainThread",
             "maybeRelaySendMessageToBrain"
@@ -10341,12 +10347,15 @@
             "lib/brain-model.ts",
             "lib/live-repo.ts",
             "lib/orchestrator-chat.ts",
+            "lib/sessions.ts",
             "lib/spawn-session.ts",
             "lib/tmux-pane.ts",
             "lib/tmux-spawn-confirm.ts",
             "lib/worker-worktree.ts"
           ],
-          "listeners": [],
+          "listeners": [
+            "onSessions"
+          ],
           "sheets": 0,
           "externals": []
         },
@@ -13331,6 +13340,7 @@
             "routes/worker-mcp.ts",
             "wiring/auto-compact.ts",
             "wiring/brain-headless.ts",
+            "wiring/brain-lead.ts",
             "wiring/brain.ts",
             "wiring/desk-deliver.ts",
             "wiring/dialogs.ts",
@@ -22531,6 +22541,14 @@
             "wiring/brain-lead.ts"
           ]
         },
+        "onSessions": {
+          "module": "lib/sessions.ts",
+          "callers": [
+            "wiring/brain-lead.ts",
+            "wiring/canvas.ts",
+            "wiring/events.ts"
+          ]
+        },
         "folderTrusted": {
           "module": "lib/spawn-session.ts",
           "callers": [
@@ -23008,13 +23026,6 @@
           "module": "lib/canvas.ts",
           "callers": [
             "wiring/canvas.ts"
-          ]
-        },
-        "onSessions": {
-          "module": "lib/sessions.ts",
-          "callers": [
-            "wiring/canvas.ts",
-            "wiring/events.ts"
           ]
         },
         "onActivity": {

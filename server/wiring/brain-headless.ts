@@ -239,7 +239,7 @@ export function createHeadlessBrainRunner(hooks: {
     const rawArgs = family === "kimi"
       ? buildHeadlessKimiArgs({ prompt, sessionId: kimiConversationId, resume: !!kimiConversationId, mode: "auto", model: turnModel, agentFile: join(BRAIN_DIR, "kimi-agent.md"), onTempDir: (d) => { tempPromptDir = d } })
       : buildHeadlessGeminiArgs({ prompt, sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings(), onTempDir: (d) => { tempPromptDir = d } })
-    const { cmd, args } = wrapBrainSandboxCommand(rawCmd, rawArgs, { env: hooks.env ?? process.env, which: hooks.which })
+    const { cmd, args } = wrapBrainSandboxCommand(rawCmd, rawArgs, { brainDir: BRAIN_DIR, env: hooks.env ?? process.env, which: hooks.which })
     acc.resetBlocks()
     lastTurnReply = ""
     turnInFlight = true
@@ -334,7 +334,7 @@ export function createHeadlessBrainRunner(hooks: {
     if (warmAgy && warmAgy.model === turnModel && !warmAgy.retired) return warmAgy.handle
     if (warmAgy) stopWarmAgy("stop")
     const rawArgs = buildPersistentGeminiArgs({ sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings() })
-    const { cmd, args } = wrapBrainSandboxCommand(agyBin(), rawArgs, { env: hooks.env ?? process.env, which: hooks.which })
+    const { cmd, args } = wrapBrainSandboxCommand(agyBin(), rawArgs, { brainDir: BRAIN_DIR, env: hooks.env ?? process.env, which: hooks.which })
     try {
       const { exitPromise, markExited } = createExitSignal()
       const entry: WarmAgyEntry = {

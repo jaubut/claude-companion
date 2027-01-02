@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { clearHookSecret, generateHookSecret, registerHookSecret } from "../lib/agent-sandbox"
+import { clearHookSecret, generateHookSecret, registerHookSecret, reloadPersistedHookSecrets, setLeadHookSecretsStore } from "../lib/agent-sandbox"
 import { recordPeer } from "../lib/vault-guard"
 import { createWorkerMcpHandler, relayWorkerReceipts } from "../lib/worker-mcp"
 import { createWorkerSupervisor } from "../lib/worker-supervisor"
@@ -453,6 +453,55 @@ describe("worker-mcp route and JSON-RPC 2.0 handler", () => {
     })
     recordPeer(req, "127.0.0.1")
     expect((await route(req, new URL(req.url)))?.status).toBe(403)
+  })
+
+  test("surviving detached lead-<repo> remains authorized on /hooks/brain/workers-mcp after Companion restart via persisted 0600 secret store", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cc-lead-restart-"))
+    const storeFile = join(dir, "lead-hook-secrets.json")
+    const leadSecret = generateHookSecret()
+    setLeadHookSecretsStore(storeFile)
+    try {
+      registerHookSecret("lead-claude-companion", leadSecret)
+
+      // Simulate Companion restart: wipe in-memory map, then re-point at persisted store
+      reloadPersistedHookSecrets(null)
+      setLeadHookSecretsStore(storeFile)
+
+      const route = createWorkerMcpRoute({
+        mcp: { handleRpc: async () => ({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "{\"ok\":true}" }], structuredContent: { ok: true } } }) } as unknown as Parameters<typeof createWorkerMcpRoute>[0] extends { mcp?: infer M } ? M : never,
+        enabled: () => true,
+        wiring: { status: () => ({ state: "up", sessionKey: "brain-key", since: 1, restarts: 0, host: "zettlab", activity: null }) },
+        sessions: () => [
+          { key: "lead-key", sessionId: "lead-sid", pid: "9002", cwd: "/l", taskId: "lead-claude-companion", startedAt: 1, lastSeenAt: 1 },
+        ],
+      })
+      const call = (secret: string) => {
+        const req = new Request("http://127.0.0.1:4245/hooks/brain/workers-mcp", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Companion-Task-Id": "lead-claude-companion",
+            "X-Companion-Pid": "2",
+            "X-Companion-Hook-Secret": secret,
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_tasks", arguments: {} } }),
+        })
+        recordPeer(req, "127.0.0.1")
+        return route(req, new URL(req.url))
+      }
+
+      // Surviving detached lead succeeds across restart with its original hook secret
+      expect((await call(leadSecret))?.status).toBe(200)
+      expect((await call("wrong"))?.status).toBe(403)
+
+      // Once cleared (lead stopped/reaped), its old hook secret is rejected
+      clearHookSecret("lead-claude-companion")
+      expect((await call(leadSecret))?.status).toBe(403)
+    } finally {
+      setLeadHookSecretsStore(undefined)
+      reloadPersistedHookSecrets(null)
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

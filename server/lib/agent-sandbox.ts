@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { existsSync, realpathSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 // Shared OS-sandbox builder (`bwrap` on Linux, `sandbox-exec` on macOS) and
 // per-session ephemeral hook-secret registry for supervised Brain and lead-<repo>
@@ -12,10 +12,95 @@ import { join } from "node:path"
 // ── Per-session ephemeral hook-secret registry ──
 
 const HOOK_SECRET_BYTES = 32
+const HOOK_SECRET_HEX_RE = /^[0-9a-f]{64}$/
 const sessionSecrets = new Map<string, string>()
 const taskSecrets = new Map<string, string>()
+let persistedStoreLoadedFor: string | null = null
+let persistedStoreOverride: string | null | undefined = undefined
 
 const sessionSecretKey = (taskId: string, sessionId: string): string => `${taskId}\0${sessionId}`
+
+/**
+ * Default 0600 persistence path for detached `lead-<repo>` hook secrets under `~/.claude-companion/`
+ * (which is `--tmpfs`-masked inside agent sandboxes). Returns `null` under tests/workers unless an
+ * explicit override or `COMPANION_LEAD_HOOK_SECRETS_FILE` is set so tests never touch host state.
+ */
+export function leadHookSecretsFile(
+  env: Record<string, string | undefined> = process.env,
+  home = env.HOME || homedir(),
+): string | null {
+  if (persistedStoreOverride !== undefined) return persistedStoreOverride
+  const explicit = env.COMPANION_LEAD_HOOK_SECRETS_FILE?.trim()
+  if (explicit) return explicit
+  if (env.NODE_ENV === "test" || env.DISPATCH_WORKER === "1") return null
+  return join(home, ".claude-companion", "lead-hook-secrets.json")
+}
+
+/** Override the lead hook-secret store path (pass `null` to disable disk persistence, `undefined` to restore default). */
+export function setLeadHookSecretsStore(path: string | null | undefined): void {
+  persistedStoreOverride = path
+  persistedStoreLoadedFor = null
+}
+
+function readPersistedTaskSecrets(filePath: string): Record<string, string> {
+  if (!existsSync(filePath)) return {}
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as unknown
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof k === "string" && k.trim() && typeof v === "string" && HOOK_SECRET_HEX_RE.test(v.trim())) {
+        out[k.trim()] = v.trim()
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function ensurePersistedTaskSecretsLoaded(filePath = leadHookSecretsFile()): void {
+  if (!filePath || persistedStoreLoadedFor === filePath) return
+  persistedStoreLoadedFor = filePath
+  const persisted = readPersistedTaskSecrets(filePath)
+  for (const [taskId, secret] of Object.entries(persisted)) {
+    if (!taskSecrets.has(taskId)) taskSecrets.set(taskId, secret)
+  }
+}
+
+function writePersistedTaskSecrets(filePath = leadHookSecretsFile()): void {
+  if (!filePath) return
+  persistedStoreLoadedFor = filePath
+  if (taskSecrets.size === 0) {
+    try { rmSync(filePath, { force: true }) } catch { /* best-effort */ }
+    return
+  }
+  let tmp = ""
+  try {
+    mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
+    tmp = `${filePath}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`
+    const payload: Record<string, string> = {}
+    for (const [k, v] of taskSecrets) payload[k] = v
+    writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 })
+    chmodSync(tmp, 0o600)
+    renameSync(tmp, filePath)
+    chmodSync(filePath, 0o600)
+  } catch {
+    if (tmp) try { rmSync(tmp, { force: true }) } catch { /* best-effort */ }
+  }
+}
+
+/** Reload persisted task-level (`lead-*`) hook secrets from disk (used on server startup and restart tests). */
+export function reloadPersistedHookSecrets(filePath = leadHookSecretsFile()): Record<string, string> {
+  taskSecrets.clear()
+  persistedStoreLoadedFor = filePath
+  if (!filePath) return {}
+  const persisted = readPersistedTaskSecrets(filePath)
+  for (const [taskId, secret] of Object.entries(persisted)) {
+    taskSecrets.set(taskId, secret)
+  }
+  return persisted
+}
 
 /** Generate a fresh 32-byte (64-char hex) ephemeral hook secret. */
 export function generateHookSecret(): string {
@@ -24,8 +109,9 @@ export function generateHookSecret(): string {
 
 /**
  * Register an active caller's ephemeral hook secret.
- * - When `sessionId` is provided (headless Brain), the secret is scoped to `(taskId, sessionId)`.
- * - When omitted (tmux `lead-<repo>`, whose sessionId is learned asynchronously), it is scoped to `taskId`.
+ * - When `sessionId` is provided (headless Brain), the secret is scoped to `(taskId, sessionId)` in memory.
+ * - When omitted (tmux `lead-<repo>`, whose sessionId is learned asynchronously and survives Companion restarts),
+ *   it is scoped to `taskId` and persisted to the 0600 `~/.claude-companion/lead-hook-secrets.json` store.
  */
 export function registerHookSecret(taskId: string, secret: string, sessionId?: string): void {
   const cleanTask = taskId.trim()
@@ -34,7 +120,9 @@ export function registerHookSecret(taskId: string, secret: string, sessionId?: s
   if (sessionId?.trim()) {
     sessionSecrets.set(sessionSecretKey(cleanTask, sessionId.trim()), cleanSecret)
   } else {
+    ensurePersistedTaskSecretsLoaded()
     taskSecrets.set(cleanTask, cleanSecret)
+    writePersistedTaskSecrets()
   }
 }
 
@@ -46,6 +134,7 @@ export function getHookSecret(taskId: string, sessionId?: string): string | null
     const exact = sessionSecrets.get(sessionSecretKey(cleanTask, sessionId.trim()))
     if (exact) return exact
   }
+  ensurePersistedTaskSecretsLoaded()
   return taskSecrets.get(cleanTask) ?? null
 }
 
@@ -58,7 +147,10 @@ export function clearHookSecret(taskId: string, opts: { sessionId?: string; secr
     if (!opts.secret || sessionSecrets.get(key) === opts.secret) sessionSecrets.delete(key)
     return
   }
-  if (!opts.secret || taskSecrets.get(cleanTask) === opts.secret) taskSecrets.delete(cleanTask)
+  ensurePersistedTaskSecretsLoaded()
+  if (!opts.secret || taskSecrets.get(cleanTask) === opts.secret) {
+    if (taskSecrets.delete(cleanTask)) writePersistedTaskSecrets()
+  }
 }
 
 /** Constant-time verification of a caller-supplied `X-Companion-Hook-Secret` header. */
@@ -129,6 +221,8 @@ export interface AgentSandboxPrefixOptions {
   sandboxExecBin?: string
   /** Additional host directories to bind-mount read-write. */
   extraWritableDirs?: string[]
+  /** Directories explicitly re-pinned read-only AFTER all writable binds (e.g. `BRAIN_DIR` when under `/tmp`). */
+  readOnlyDirs?: string[]
   /** Re-bind `~/.claude-companion/brain/bin` read-only after masking `~/.claude-companion` (used by leads). */
   rebindCompanionBrainBin?: boolean
 }
@@ -178,6 +272,7 @@ export function buildAgentSandboxPrefix(
   ]
   const claudeCreds = join(home, ".claude", ".credentials.json")
   const extraWritable = opts.extraWritableDirs ?? []
+  const readOnlyDirs = dedup(opts.readOnlyDirs ?? [])
 
   if (platform === "darwin") {
     const q = escapeSeatbelt
@@ -198,6 +293,12 @@ export function buildAgentSandboxPrefix(
       env.TMPDIR ?? "",
       ...extraWritable,
     ]).map((d) => `(subpath "${q(d)}")`)
+    const writeDeniesAfterAllow = dedup(
+      readOnlyDirs.flatMap((d) => {
+        const real = resolveTarget(d)
+        return real !== d ? [d, real] : [d]
+      }),
+    ).map((d) => `(deny file-write* (subpath "${q(d)}"))`)
     const profile = [
       "(version 1)",
       "(allow default)",
@@ -205,11 +306,12 @@ export function buildAgentSandboxPrefix(
       `(allow file-read* (subpath "${q(companionBrainBin)}") (subpath "${q(repoBrainBin)}"))`,
       `(deny file-write* (subpath "/"))`,
       `(allow file-write* ${writeAllows.join(" ")})`,
+      ...writeDeniesAfterAllow,
     ].join("\n")
     return [opts.sandboxExecBin ?? "sandbox-exec", "-p", profile]
   }
 
-  const prefix: string[] = [opts.bwrapBin ?? "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+  const prefix: string[] = [opts.bwrapBin ?? "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent"]
   // bwrap fails with ENOENT if a mount target traverses a symlink (e.g. ~/.claude -> ~/.agents),
   // so canonicalize existing host paths before emitting --bind / --tmpfs / --ro-bind flags.
   const writableDirs = dedup([
@@ -240,6 +342,11 @@ export function buildAgentSandboxPrefix(
   }
   if (exists(claudeCreds)) prefix.push("--ro-bind", "/dev/null", resolveTarget(claudeCreds))
 
+  // Re-bind explicit read-only dirs AFTER all writable binds so checkouts under /tmp or $TMPDIR stay EROFS.
+  for (const d of dedup(readOnlyDirs.filter((p) => exists(p)).map((p) => resolveTarget(p)))) {
+    prefix.push("--ro-bind", d, d)
+  }
+
   prefix.push("--")
   return prefix
 }
@@ -261,6 +368,8 @@ export function leadSandboxPrefix(
 
 export interface BrainSandboxWrapOptions {
   home?: string
+  /** Brain directory (`BRAIN_DIR`) explicitly re-pinned read-only after all writable binds (even under `/tmp`). */
+  brainDir?: string
   platform?: string
   env?: Record<string, string | undefined>
   exists?: (p: string) => boolean
@@ -271,15 +380,20 @@ export interface BrainSandboxWrapOptions {
 
 /**
  * Build the sandbox prefix for headless Brain (`agy` / `kimi`).
- * Keeps `~/claude-companion/brain` read-only, leaves `~/.claude-companion` completely empty via `--tmpfs`,
- * masks host secret roots without masking `~/.config/google-mcp` / `~/.config/gmail-cli` / `~/.config/mail-watcher`,
- * and binds rw only the minimal runtime state/temp dirs needed by `agy` and `kimi`.
+ * Keeps `brainDir` (`~/claude-companion/brain` or worktree `brain/`) strictly read-only even under `/tmp`,
+ * leaves `~/.claude-companion` completely empty via `--tmpfs`, masks host secret roots without masking
+ * `~/.config/google-mcp` / `~/.config/gmail-cli` / `~/.config/mail-watcher`, and binds rw only the minimal
+ * runtime state/temp dirs needed by `agy` and `kimi`.
  */
 export function brainSandboxPrefix(
   home = homedir(),
   opts: Omit<BrainSandboxWrapOptions, "home" | "which"> & { bwrapBin?: string; sandboxExecBin?: string } = {},
 ): string[] {
   const runtimeTmp = tmpdir()
+  const readOnlyDirs = dedup([
+    opts.brainDir ?? "",
+    join(home, "claude-companion", "brain"),
+  ])
   return buildAgentSandboxPrefix(home, {
     platform: opts.platform,
     env: opts.env,
@@ -288,6 +402,7 @@ export function brainSandboxPrefix(
     bwrapBin: opts.bwrapBin,
     sandboxExecBin: opts.sandboxExecBin,
     rebindCompanionBrainBin: false,
+    readOnlyDirs,
     extraWritableDirs: [
       join(home, ".kimi"),
       join(home, ".kimi-code"),
