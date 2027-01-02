@@ -1,6 +1,58 @@
+import { existsSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import { isBrainModelPinned } from "./brain-model"
 import { type JevOpts, type JevOutcome, type JevQuestion, systemOne } from "./jev"
 import { DEFAULT_GEMINI_BRAIN_MODEL, type WorkerFamily, resolveWorkerFamily } from "./worker-invocation"
+
+export interface KimiSkipOptions {
+  kimiSkipped?: boolean
+  env?: Record<string, string | undefined>
+  homeDir?: string
+}
+
+function isTruthySkipFlag(raw: string | undefined): boolean {
+  const norm = raw?.trim().toLowerCase()
+  return norm === "1" || norm === "true" || norm === "yes"
+}
+
+function isKimiModel(model: string | null | undefined): boolean {
+  const norm = model?.trim().toLowerCase() ?? ""
+  if (!norm) return false
+  return norm === "kimi" || resolveWorkerFamily({ model: norm }) === "kimi"
+}
+
+/** Dynamically checks whether Kimi routing is skipped via env vars or `~/.agents/state/kimi-skip` / `~/.claude/state/kimi-skip`. */
+export function isKimiSkipped(
+  env: Record<string, string | undefined> = process.env,
+  homeDir?: string,
+): boolean {
+  if (isTruthySkipFlag(env.SKIP_KIMI) || isTruthySkipFlag(env.COMPANION_SKIP_KIMI)) {
+    return true
+  }
+  const resolvedHome =
+    homeDir !== undefined
+      ? homeDir
+      : env !== process.env && env.HOME
+        ? env.HOME
+        : process.env.NODE_ENV === "test"
+          ? null
+          : homedir()
+  if (!resolvedHome) return false
+  return (
+    existsSync(join(resolvedHome, ".agents", "state", "kimi-skip")) ||
+    existsSync(join(resolvedHome, ".claude", "state", "kimi-skip"))
+  )
+}
+
+function resolveKimiSkipped(opts?: KimiSkipOptions): boolean {
+  if (opts?.kimiSkipped !== undefined) return opts.kimiSkipped
+  if (opts?.env !== undefined || opts?.homeDir !== undefined) {
+    return isKimiSkipped(opts.env, opts.homeDir)
+  }
+  if (process.env.NODE_ENV === "test") return false
+  return isKimiSkipped()
+}
 
 type WorkerTier = "low" | "standard" | "high"
 
@@ -68,8 +120,10 @@ function workerDecision(
   jevMs: number,
   preferredFamily: WorkerFamily = "gemini",
   judgments?: WorkerModelDecision["judgments"],
+  kimiSkipped = false,
 ): WorkerModelDecision {
-  const family = input.allowFamilyChange === false ? (input.family ?? preferredFamily) : preferredFamily
+  const rawFamily = input.allowFamilyChange === false ? (input.family ?? preferredFamily) : preferredFamily
+  const family: WorkerFamily = kimiSkipped && rawFamily === "kimi" ? "gemini" : rawFamily
   return { model: TIER_MODELS[tier][family], family, reason, source, jevMs, ...(judgments ? { judgments } : {}) }
 }
 
@@ -139,13 +193,28 @@ export const SPEC_EXPLICIT_MIN = 0.7
 export const CROSS_MODULE_HIGH_MIN_PROB = 0.75
 
 /** Deterministic truth table mapping Jev's judgments to a builder family and tier. */
-export function pickWorkerModelFromOutcome(out: JevOutcome, input: WorkerModelInput): WorkerModelDecision {
+export function pickWorkerModelFromOutcome(
+  out: JevOutcome,
+  input: WorkerModelInput,
+  opts: KimiSkipOptions = {},
+): WorkerModelDecision {
+  const explicit = input.explicitModel?.trim()
+  if (explicit && explicit.toLowerCase() !== "auto") {
+    return {
+      model: explicit,
+      family: resolveWorkerFamily({ model: explicit }) ?? input.family ?? "gemini",
+      reason: "explicit",
+      source: "code",
+      jevMs: 0,
+    }
+  }
+  const kimiSkipped = resolveKimiSkipped(opts)
   const turnCount = input.turnCount ?? 1
   if (turnCount >= WORKER_RETRY_ESCALATION_TURN) {
-    return workerDecision(input, "high", "retry_escalation", "code", out.latencyMs)
+    return workerDecision(input, "high", "retry_escalation", "code", out.latencyMs, "gemini", undefined, kimiSkipped)
   }
   if (!out.ok) {
-    return workerDecision(input, "standard", "fallback", "code", out.latencyMs)
+    return workerDecision(input, "standard", "fallback", "code", out.latencyMs, "gemini", undefined, kimiSkipped)
   }
 
   const scopeAns = out.answers.scope
@@ -166,29 +235,29 @@ export function pickWorkerModelFromOutcome(out: JevOutcome, input: WorkerModelIn
   const judgments = { scope, scopeProb, securityOrAuth, moneyOrData, specExplicit }
 
   if (securityOrAuth !== null && securityOrAuth >= 0.65) {
-    return workerDecision(input, "high", "security_or_auth", "jev", out.latencyMs, "gemini", judgments)
+    return workerDecision(input, "high", "security_or_auth", "jev", out.latencyMs, "gemini", judgments, kimiSkipped)
   }
   if (moneyOrData !== null && moneyOrData >= 0.65) {
-    return workerDecision(input, "high", "money_or_data_integrity", "jev", out.latencyMs, "gemini", judgments)
+    return workerDecision(input, "high", "money_or_data_integrity", "jev", out.latencyMs, "gemini", judgments, kimiSkipped)
   }
   if (scope === "cross_module" && scopeProb >= CROSS_MODULE_HIGH_MIN_PROB) {
     if (specExplicit !== null && specExplicit >= SPEC_EXPLICIT_MIN) {
-      return workerDecision(input, "standard", "spec_explicit", "jev", out.latencyMs, "kimi", judgments)
+      return workerDecision(input, "standard", "spec_explicit", "jev", out.latencyMs, "kimi", judgments, kimiSkipped)
     }
-    return workerDecision(input, "high", "cross_module", "jev", out.latencyMs, "gemini", judgments)
+    return workerDecision(input, "high", "cross_module", "jev", out.latencyMs, "gemini", judgments, kimiSkipped)
   }
   if (scope === "single_spot") {
-    return workerDecision(input, "low", "single_spot", "jev", out.latencyMs, "gemini", judgments)
+    return workerDecision(input, "low", "single_spot", "jev", out.latencyMs, "gemini", judgments, kimiSkipped)
   }
   if (scope === "focused_feature") {
-    return workerDecision(input, "standard", "focused_feature", "jev", out.latencyMs, "kimi", judgments)
+    return workerDecision(input, "standard", "focused_feature", "jev", out.latencyMs, "kimi", judgments, kimiSkipped)
   }
-  return workerDecision(input, "standard", "fallback", "code", out.latencyMs, "gemini", judgments)
+  return workerDecision(input, "standard", "fallback", "code", out.latencyMs, "gemini", judgments, kimiSkipped)
 }
 
 export async function decideWorkerModel(
   input: WorkerModelInput,
-  opts: { jev?: JevOpts; enabled?: boolean } = {},
+  opts: { jev?: JevOpts; enabled?: boolean } & KimiSkipOptions = {},
 ): Promise<WorkerModelDecision> {
   const explicit = input.explicitModel?.trim()
   if (explicit && explicit.toLowerCase() !== "auto") {
@@ -200,22 +269,32 @@ export async function decideWorkerModel(
       jevMs: 0,
     }
   }
+  const kimiSkipped = resolveKimiSkipped(opts)
   const turnCount = input.turnCount ?? 1
   if (turnCount >= WORKER_RETRY_ESCALATION_TURN) {
-    return workerDecision(input, "high", "retry_escalation", "code", 0)
+    return workerDecision(input, "high", "retry_escalation", "code", 0, "gemini", undefined, kimiSkipped)
   }
   if (turnCount >= 2 && input.priorReason && HIGH_TIER_FLOOR_REASONS.has(input.priorReason)) {
-    return workerDecision(input, "high", input.priorReason as "security_or_auth" | "money_or_data_integrity", "code", 0)
+    return workerDecision(
+      input,
+      "high",
+      input.priorReason as "security_or_auth" | "money_or_data_integrity",
+      "code",
+      0,
+      "gemini",
+      undefined,
+      kimiSkipped,
+    )
   }
   const enabled = opts.enabled ?? (process.env.NODE_ENV !== "test" && process.env.COMPANION_JEV_MODEL_ROUTER?.trim() !== "0")
   if (!enabled) {
-    return workerDecision(input, "standard", turnCount >= 2 ? "followup_default" : "fallback", "code", 0)
+    return workerDecision(input, "standard", turnCount >= 2 ? "followup_default" : "fallback", "code", 0, "gemini", undefined, kimiSkipped)
   }
   const out = await systemOne(workerRouterState(input), WORKER_QUESTIONS, {
     timeoutMs: JEV_ROUTER_TIMEOUT_MS,
     ...opts.jev,
   })
-  return pickWorkerModelFromOutcome(out, input)
+  return pickWorkerModelFromOutcome(out, input, { kimiSkipped })
 }
 
 // ── Brain per-turn model router ──────────────────────────────────────────────
@@ -253,9 +332,12 @@ const CONTROL_TURN_RE = /^\[(flush|rollover)\]/i
 export function pickBrainTurnModelFromOutcome(
   out: JevOutcome,
   configuredModel: string,
+  opts: KimiSkipOptions = {},
 ): BrainTurnModelDecision {
+  const kimiSkipped = resolveKimiSkipped(opts)
   if (!out.ok) {
-    return { model: configuredModel, reason: "fallback", source: "code", jevMs: out.latencyMs }
+    const fallbackModel = kimiSkipped && isKimiModel(configuredModel) ? DEFAULT_GEMINI_BRAIN_MODEL : configuredModel
+    return { model: fallbackModel, reason: "fallback", source: "code", jevMs: out.latencyMs }
   }
   const deep = out.answers.needs_deep_planning?.type === "noul" ? out.answers.needs_deep_planning.noul : null
   const routine = out.answers.is_routine_merge_or_ack?.type === "noul" ? out.answers.is_routine_merge_or_ack.noul : null
@@ -269,20 +351,22 @@ export function pickBrainTurnModelFromOutcome(
 export async function decideBrainTurnModel(
   text: string,
   configuredModel: string,
-  opts: { jev?: JevOpts; enabled?: boolean; pinned?: boolean } = {},
+  opts: { jev?: JevOpts; enabled?: boolean; pinned?: boolean } & KimiSkipOptions = {},
 ): Promise<BrainTurnModelDecision> {
   const trimmed = text.trim()
   // Fast-path: [flush] and [rollover] compaction turns use the fast low-effort Gemini model.
   if (CONTROL_TURN_RE.test(trimmed)) {
     return { model: DEFAULT_GEMINI_BRAIN_MODEL, reason: "control_turn", source: "code", jevMs: 0 }
   }
+  const kimiSkipped = resolveKimiSkipped(opts)
   const norm = configuredModel.trim().toLowerCase()
   const isLegacyClaude = /^(?:claude(?:[- ]|$)|(?:opus|sonnet|haiku|fable)(?:\b|$))/.test(norm)
   const explicitAuto = !norm || norm === "auto" || isLegacyClaude
   const pinned = opts.pinned !== undefined ? opts.pinned : (!explicitAuto && isBrainModelPinned())
+  const skipUnpinnedKimi = kimiSkipped && !pinned && isKimiModel(configuredModel)
   // Honor explicit user pins (via opts.pinned / KV brain_model_explicit_pin, or flagship pins like gemini-4-neon-xhigh / gemini-helium-xhigh / kimi-code/k3.1-pro)
   // and never downgrade them via Jev or when Jev is disabled.
-  if (pinned || (opts.pinned !== false && !explicitAuto && norm !== DEFAULT_GEMINI_BRAIN_MODEL)) {
+  if (!skipUnpinnedKimi && (pinned || (opts.pinned !== false && !explicitAuto && norm !== DEFAULT_GEMINI_BRAIN_MODEL))) {
     const pinnedModel = explicitAuto ? DEFAULT_GEMINI_BRAIN_MODEL : configuredModel.trim()
     return { model: pinnedModel, reason: "pinned_custom", source: "code", jevMs: 0 }
   }
@@ -294,5 +378,5 @@ export async function decideBrainTurnModel(
     timeoutMs: JEV_ROUTER_TIMEOUT_MS,
     ...opts.jev,
   })
-  return pickBrainTurnModelFromOutcome(out, DEFAULT_GEMINI_BRAIN_MODEL)
+  return pickBrainTurnModelFromOutcome(out, DEFAULT_GEMINI_BRAIN_MODEL, { kimiSkipped })
 }

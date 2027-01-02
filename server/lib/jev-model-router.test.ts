@@ -1,8 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 import type { JevOutcome } from "./jev"
 import {
   decideBrainTurnModel,
   decideWorkerModel,
+  isKimiSkipped,
   pickBrainTurnModelFromOutcome,
   pickWorkerModelFromOutcome,
 } from "./jev-model-router"
@@ -214,6 +218,185 @@ describe("Jev worker model router", () => {
     })
     expect(out).toEqual({ model: "gemini-4-carbon-high", family: "gemini", reason: "fallback", source: "code", jevMs: 1200 })
   })
+
+  test("isKimiSkipped dynamically checks SKIP_KIMI, COMPANION_SKIP_KIMI, and state files without caching", async () => {
+    const tmpHome = mkdtempSync(join(tmpdir(), "kimi-skip-"))
+    try {
+      expect(isKimiSkipped({}, tmpHome)).toBe(false)
+      expect(isKimiSkipped({ SKIP_KIMI: "0", COMPANION_SKIP_KIMI: "false" }, tmpHome)).toBe(false)
+      expect(isKimiSkipped({ SKIP_KIMI: "no" }, tmpHome)).toBe(false)
+
+      for (const truthy of ["1", "true", "TRUE", "yes", " YES "]) {
+        expect(isKimiSkipped({ SKIP_KIMI: truthy }, tmpHome)).toBe(true)
+        expect(isKimiSkipped({ COMPANION_SKIP_KIMI: truthy }, tmpHome)).toBe(true)
+      }
+
+      const agentsFlag = join(tmpHome, ".agents", "state", "kimi-skip")
+      mkdirSync(join(tmpHome, ".agents", "state"), { recursive: true })
+      writeFileSync(agentsFlag, "1\n")
+      expect(isKimiSkipped({}, tmpHome)).toBe(true)
+
+      const dynamicInput = { repo: "r", title: "t", prompt: "p", family: "kimi" as const, allowFamilyChange: false, turnCount: 2 }
+      expect(await decideWorkerModel(dynamicInput, { enabled: false, env: {}, homeDir: tmpHome })).toMatchObject({
+        family: "gemini",
+        model: "gemini-4-carbon-high",
+      })
+
+      unlinkSync(agentsFlag)
+      expect(isKimiSkipped({}, tmpHome)).toBe(false)
+      expect(await decideWorkerModel(dynamicInput, { enabled: false, env: {}, homeDir: tmpHome })).toMatchObject({
+        family: "kimi",
+        model: "kimi-code/k3.1-pro-highspeed",
+      })
+
+      const claudeFlag = join(tmpHome, ".claude", "state", "kimi-skip")
+      mkdirSync(join(tmpHome, ".claude", "state"), { recursive: true })
+      writeFileSync(claudeFlag, "")
+      expect(isKimiSkipped({}, tmpHome)).toBe(true)
+
+      unlinkSync(claudeFlag)
+      expect(isKimiSkipped({}, tmpHome)).toBe(false)
+    } finally {
+      rmSync(tmpHome, { recursive: true, force: true })
+    }
+  })
+
+  test("kimiSkipped maps spec_explicit and focused_feature to Gemini Carbon while preserving Kimi when false", () => {
+    const focusedInput = {
+      repo: "tls-dashboard-v2",
+      title: "Add date filter to trips page",
+      prompt: "Add a 30-day filter dropdown to TripsView.vue and update TripsView.test.ts.",
+    }
+    expect(pickWorkerModelFromOutcome(workerJev("focused_feature", 0.84, 0.12, 0.08), focusedInput, { kimiSkipped: true })).toMatchObject({
+      model: "gemini-4-carbon-high",
+      family: "gemini",
+      reason: "focused_feature",
+      source: "jev",
+    })
+    expect(pickWorkerModelFromOutcome(workerJev("focused_feature", 0.84, 0.12, 0.08), focusedInput, { kimiSkipped: false })).toMatchObject({
+      model: "kimi-code/k3.1-pro-highspeed",
+      family: "kimi",
+      reason: "focused_feature",
+      source: "jev",
+    })
+
+    const specInput = {
+      repo: "claude-companion",
+      title: "Wire resolver",
+      prompt: "Edit a.ts, b.ts, c.ts; verify with bun test.",
+    }
+    expect(pickWorkerModelFromOutcome(workerJev("cross_module", 0.9, 0.1, 0.1, 0.85), specInput, { kimiSkipped: true })).toMatchObject({
+      model: "gemini-4-carbon-high",
+      family: "gemini",
+      reason: "spec_explicit",
+      source: "jev",
+    })
+    expect(pickWorkerModelFromOutcome(workerJev("cross_module", 0.9, 0.1, 0.1, 0.85), specInput, { kimiSkipped: false })).toMatchObject({
+      model: "kimi-code/k3.1-pro-highspeed",
+      family: "kimi",
+      reason: "spec_explicit",
+      source: "jev",
+    })
+  })
+
+  test("kimiSkipped switches Kimi follow-up turns to Gemini at the matching tier while preserving non-Kimi families", async () => {
+    const followup = {
+      repo: "r",
+      title: "t",
+      prompt: "Fix review comment in router",
+      turnCount: 2,
+      existingModel: "kimi-code/k3.1-pro-highspeed",
+      family: "kimi" as const,
+      allowFamilyChange: false,
+    }
+
+    expect(pickWorkerModelFromOutcome(workerJev("single_spot", 0.91, 0.05, 0.02), followup, { kimiSkipped: true })).toMatchObject({
+      model: "gemini-4-hydrogen-low",
+      family: "gemini",
+      reason: "single_spot",
+    })
+    expect(pickWorkerModelFromOutcome(workerJev("focused_feature", 0.85, 0.05, 0.02), followup, { kimiSkipped: true })).toMatchObject({
+      model: "gemini-4-carbon-high",
+      family: "gemini",
+      reason: "focused_feature",
+    })
+    expect(await decideWorkerModel(followup, { enabled: false, kimiSkipped: true })).toEqual({
+      model: "gemini-4-carbon-high",
+      family: "gemini",
+      reason: "followup_default",
+      source: "code",
+      jevMs: 0,
+    })
+    expect(await decideWorkerModel({ ...followup, priorReason: "security_or_auth" }, { enabled: false, kimiSkipped: true })).toEqual({
+      model: "gemini-4-neon-high",
+      family: "gemini",
+      reason: "security_or_auth",
+      source: "code",
+      jevMs: 0,
+    })
+    expect(await decideWorkerModel({ ...followup, turnCount: 4 }, { enabled: true, kimiSkipped: true })).toEqual({
+      model: "gemini-4-neon-high",
+      family: "gemini",
+      reason: "retry_escalation",
+      source: "code",
+      jevMs: 0,
+    })
+
+    // Non-Kimi sticky follow-up remains untouched when kimiSkipped is true
+    expect(await decideWorkerModel(
+      { ...followup, family: "claude", existingModel: "claude-sonnet-5-5" },
+      { enabled: false, kimiSkipped: true },
+    )).toEqual({
+      model: "claude-sonnet-5-5",
+      family: "claude",
+      reason: "followup_default",
+      source: "code",
+      jevMs: 0,
+    })
+  })
+
+  test("kimiSkipped still honors explicit Kimi pins in explicitModel while auto falls back to Gemini", async () => {
+    const base = {
+      repo: "r",
+      title: "t",
+      prompt: "Implement feature",
+      turnCount: 2,
+      family: "kimi" as const,
+      existingModel: "kimi-code/k3.1-pro-highspeed",
+      allowFamilyChange: false,
+    }
+    expect(await decideWorkerModel(
+      { ...base, explicitModel: "kimi-code/k3.1-pro" },
+      { enabled: false, kimiSkipped: true },
+    )).toEqual({
+      model: "kimi-code/k3.1-pro",
+      family: "kimi",
+      reason: "explicit",
+      source: "code",
+      jevMs: 0,
+    })
+    expect(pickWorkerModelFromOutcome(
+      workerJev("focused_feature", 0.88, 0.1, 0.05),
+      { ...base, explicitModel: "kimi-code/k3.1-pro-highspeed" },
+      { kimiSkipped: true },
+    )).toEqual({
+      model: "kimi-code/k3.1-pro-highspeed",
+      family: "kimi",
+      reason: "explicit",
+      source: "code",
+      jevMs: 0,
+    })
+    expect(await decideWorkerModel(
+      { ...base, explicitModel: "auto" },
+      { enabled: false, kimiSkipped: true },
+    )).toEqual({
+      model: "gemini-4-carbon-high",
+      family: "gemini",
+      reason: "followup_default",
+      source: "code",
+      jevMs: 0,
+    })
+  })
 })
 
 describe("Jev brain per-turn model router", () => {
@@ -286,6 +469,40 @@ describe("Jev brain per-turn model router", () => {
       reason: "planning_turn",
       source: "jev",
       jevMs: 140,
+    })
+  })
+
+  test("avoids unpinned Kimi in Brain auto-routing when kimiSkipped is true while honoring explicit Kimi pins", async () => {
+    expect(await decideBrainTurnModel("Scope a new feature", "kimi-code/k3.1-pro", {
+      enabled: false,
+      kimiSkipped: true,
+    })).toEqual({
+      model: "gemini-4-carbon-low",
+      reason: "fallback",
+      source: "code",
+      jevMs: 0,
+    })
+
+    expect(pickBrainTurnModelFromOutcome(
+      { ok: false, error: "timeout", latencyMs: 800 },
+      "kimi-code/k3.1-pro",
+      { kimiSkipped: true },
+    )).toEqual({
+      model: "gemini-4-carbon-low",
+      reason: "fallback",
+      source: "code",
+      jevMs: 800,
+    })
+
+    expect(await decideBrainTurnModel("Scope a new feature", "kimi-code/k3.1-pro", {
+      enabled: false,
+      pinned: true,
+      kimiSkipped: true,
+    })).toEqual({
+      model: "kimi-code/k3.1-pro",
+      reason: "pinned_custom",
+      source: "code",
+      jevMs: 0,
     })
   })
 })
