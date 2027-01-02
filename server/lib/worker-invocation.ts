@@ -266,9 +266,8 @@ export const DEFAULT_GEMINI_BRAIN_MODEL = "gemini-4-carbon-low"
 /** Below Linux MAX_ARG_STRLEN (131,072 bytes): prompts larger than this go via a 0600 temp file + --add-dir. */
 export const GEMINI_INLINE_PROMPT_MAX = 90_000
 
-/** Hardened `--settings` JSON for headless `agy` workers: deny unscrubbed user MCPs and host secret roots. */
-export function agyWorkerSettings(home = homedir()): string {
-  const secretRoots = [
+function agySecretReadRoots(home: string): string[] {
+  return [
     join(home, ".claude-companion"),
     join(home, ".config", "tls-agent"),
     join(home, ".config", "gh"),
@@ -278,15 +277,47 @@ export function agyWorkerSettings(home = homedir()): string {
     join(home, ".claude", ".credentials.json"),
     join(home, ".codex"),
     "/proc",
-  ].map((p) => `read_file(${p})`)
+  ]
+}
+
+/** Hardened `--settings` JSON for headless `agy` workers: deny unscrubbed user MCPs and host secret roots. */
+export function agyWorkerSettings(home = homedir()): string {
+  const secretRoots = agySecretReadRoots(home).map((p) => `read_file(${p})`)
   return JSON.stringify({ permissions: { deny: ["mcp(*)", ...secretRoots] } })
 }
 
-/** Slim `--settings` JSON for the Antigravity Brain: excludes global `~/.agents/skills`, preserves `tls` & `board` MCPs, and bans `schedule` & `sleep`. */
+const AGY_BRAIN_DIRECT_EMAIL_DENY = [
+  "mcp__tls__send_email",
+  "mcp__claude_ai_Gmail__send_message",
+  "mcp__claude_ai_Gmail__reply",
+] as const
+
+const AGY_BRAIN_MUTATING_COMMANDS = [
+  "sleep*",
+  "git commit*",
+  "git push*",
+  "git merge*",
+  "gh pr merge*",
+  "systemctl*",
+  "wrangler deploy*",
+  "gcloud run deploy*",
+] as const
+
+/** Hardened `--settings` JSON for the Antigravity Brain: excludes global `~/.agents/skills`, preserves `tls`, `board` & `google` MCPs while denying direct email send tools, secret reads, and mutating shell/git/deploy commands. */
 export function agyBrainSettings(home = homedir()): string {
+  const secretReads = [
+    ...agySecretReadRoots(home),
+    "**/.env",
+    "**/.env.*",
+    "**/.env*",
+  ].map((p) => `read_file(${p})`)
+  const mutatingCommands = AGY_BRAIN_MUTATING_COMMANDS.flatMap((c) => [`command(${c})`, `run_command(${c})`])
   const deny = [
-    "schedule", "command(sleep*)", "command(gh pr merge*)",
+    "schedule",
+    ...AGY_BRAIN_DIRECT_EMAIL_DENY,
+    ...mutatingCommands,
     `read_file(${join(home, ".agents", "skills")})`, `read_file(${join(home, ".agents")})`,
+    ...secretReads,
     `write_file(${home})`, `edit_file(${home})`,
   ]
   return JSON.stringify({ disableSlashCommands: true, permissions: { deny } })

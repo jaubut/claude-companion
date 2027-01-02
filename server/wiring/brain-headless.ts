@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { classifyPromptRoute, shouldSwitchWarmAgyModel } from "../lib/adaptive-routing"
+import { buildBrainChildEnv, createSessionHookSecret, wrapBrainSandboxCommand } from "../lib/agent-sandbox"
 import { getAuthToken } from "../lib/auth"
 import { BRAIN_AGENT } from "../lib/brain"
 import {
@@ -102,6 +103,7 @@ export function createHeadlessBrainRunner(hooks: {
   telemetrySink?: TelemetrySink
   skillRegistry?: DynamicSkillRegistry
   env?: Record<string, string | undefined>
+  which?: (bin: string) => string | null
   now?: () => number
 }) {
   const spawnOneShot = hooks.spawnWorker ?? defaultSpawnWorker
@@ -118,6 +120,7 @@ export function createHeadlessBrainRunner(hooks: {
   interface WarmAgyEntry { handle: SpawnedPersistentWorkerHandle; model: string; retired: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
   interface OneShotState { acc: BrainTurnAccumulator; cancelled: boolean; exitPromise: Promise<void>; markExited: () => void; cancelKill: (() => void) | null }
   let currentSessionId = "", agyConversationId = "", kimiConversationId = "", agyBootPrefixSent = false
+  const hookSecrets = createSessionHookSecret(BRAIN_AGENT)
   let sessionModel: string | null = null
   let sessionStarted = false, brainAlive = false, delivering = false, turnInFlight = false
   let activeHandle: SpawnedWorkerHandle | null = null, activeOneShot: OneShotState | null = null
@@ -232,10 +235,11 @@ export function createHeadlessBrainRunner(hooks: {
       const dir = tempPromptDir; tempPromptDir = null
       try { rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
     }
-    const cmd = family === "kimi" ? kimiBin() : agyBin()
-    const args = family === "kimi"
+    const rawCmd = family === "kimi" ? kimiBin() : agyBin()
+    const rawArgs = family === "kimi"
       ? buildHeadlessKimiArgs({ prompt, sessionId: kimiConversationId, resume: !!kimiConversationId, mode: "auto", model: turnModel, agentFile: join(BRAIN_DIR, "kimi-agent.md"), onTempDir: (d) => { tempPromptDir = d } })
       : buildHeadlessGeminiArgs({ prompt, sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings(), onTempDir: (d) => { tempPromptDir = d } })
+    const { cmd, args } = wrapBrainSandboxCommand(rawCmd, rawArgs, { brainDir: BRAIN_DIR, env: hooks.env ?? process.env, which: hooks.which })
     acc.resetBlocks()
     lastTurnReply = ""
     turnInFlight = true
@@ -245,11 +249,7 @@ export function createHeadlessBrainRunner(hooks: {
     const metrics = newMetrics(currentSessionId, turnModel, prepared)
     let settled = false, resultReply = ""
     try {
-      const env: NodeJS.ProcessEnv = { ...process.env, COMPANION_TASK_ID: BRAIN_AGENT, DISPATCH_HEADLESS: "1", COMPANION_BOARD_CALLER: "brain" }
-      if (family === "kimi") {
-        env.COMPANION_AUTH_TOKEN = getAuthToken()
-        env.KIMI_CODE_TRUST_WORKSPACE = "1"
-      }
+      const env = buildBrainChildEnv({ taskId: BRAIN_AGENT, family, hookSecret: hookSecrets.current(), authToken: family === "kimi" ? getAuthToken() : undefined })
       const handle = spawnOneShot({
         cmd,
         args,
@@ -333,7 +333,8 @@ export function createHeadlessBrainRunner(hooks: {
     if (!brainAlive) return null
     if (warmAgy && warmAgy.model === turnModel && !warmAgy.retired) return warmAgy.handle
     if (warmAgy) stopWarmAgy("stop")
-    const args = buildPersistentGeminiArgs({ sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings() })
+    const rawArgs = buildPersistentGeminiArgs({ sessionId: agyConversationId, resume: !!agyConversationId, mode: "auto", model: turnModel, settings: agyBrainSettings() })
+    const { cmd, args } = wrapBrainSandboxCommand(agyBin(), rawArgs, { brainDir: BRAIN_DIR, env: hooks.env ?? process.env, which: hooks.which })
     try {
       const { exitPromise, markExited } = createExitSignal()
       const entry: WarmAgyEntry = {
@@ -341,10 +342,10 @@ export function createHeadlessBrainRunner(hooks: {
         model: turnModel, retired: false, exitPromise, markExited, cancelKill: null,
       }
       const handle = spawnPersistent({
-        cmd: agyBin(),
+        cmd,
         args,
         cwd: BRAIN_DIR,
-        env: { ...process.env, COMPANION_TASK_ID: BRAIN_AGENT, DISPATCH_HEADLESS: "1", COMPANION_BOARD_CALLER: "brain" },
+        env: buildBrainChildEnv({ taskId: BRAIN_AGENT, family: "gemini", hookSecret: hookSecrets.current() }),
         onStdoutLine(line) {
           commandCatalog.noteLine(BRAIN_DIR, line)
           if (entry.retired || (warmAgy && warmAgy !== entry)) return
@@ -459,6 +460,7 @@ export function createHeadlessBrainRunner(hooks: {
     async spawn(resume: string | null): Promise<SpawnResult> {
       interruptGen++
       stopWarmAgy("stop")
+      hookSecrets.release()
       ensureFolderTrusted(BRAIN_DIR)
       mcpConfig = writeBrainMcpConfig()
       sessionModel = resolveBrainSessionModel(getBrainModel(hooks.env), hooks.env)
@@ -480,6 +482,7 @@ export function createHeadlessBrainRunner(hooks: {
       }
       if (family === "kimi") writeBrainKimiMcpConfig()
       currentSessionId = hasResumeTranscript && resume ? resume : randomUUID()
+      hookSecrets.rotate(currentSessionId)
       sessionStarted = hasResumeTranscript
       brainAlive = true
       lastTurnReply = ""
@@ -496,6 +499,7 @@ export function createHeadlessBrainRunner(hooks: {
     async stopAgent(): Promise<void> {
       brainAlive = false; interruptGen++
       stopWarmAgy("stop"); terminateOneShot()
+      hookSecrets.release()
     },
     async interrupt(): Promise<void> {
       interruptGen++

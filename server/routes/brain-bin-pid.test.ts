@@ -99,6 +99,8 @@ esac
       const src = readFileSync(join(BRAIN_BIN_DIR, name), "utf8")
       expect(src).toMatch(pidFnRe)
       expect(src).toMatch(/X-Companion-Pid:\s*\$\((?:claude_pid|caller_pid)\)/)
+      expect(src).toContain("X-Companion-Hook-Secret:")
+      expect(src).not.toContain("X-Companion-Sandbox")
     }
   })
 
@@ -167,5 +169,41 @@ esac
     expect(await proc.exited).toBe(0)
     const headers = receivedHeaders.get("/fallback/hooks/brain/thread")
     expect(headers?.get("x-companion-pid")).toBe(String(process.pid))
+  })
+
+  test("every executable in brain/bin/ forwards COMPANION_HOOK_SECRET as X-Companion-Hook-Secret and never sends X-Companion-Sandbox", async () => {
+    receivedHeaders.clear()
+    const secret = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+    const executables = listBrainBinExecutables()
+    await Promise.all(
+      executables.map(async (name) => {
+        const proc = Bun.spawn([join(BRAIN_BIN_DIR, name), ...(SAMPLE_ARGS[name] ?? [])], {
+          env: {
+            ...process.env,
+            PATH: `${shimDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+            COMPANION_URL: `http://127.0.0.1:${server.port}/sec-${name}`,
+            COMPANION_TASK_ID: "",
+            COMPANION_HOOK_SECRET: secret,
+            SANDBOX_RUNTIME: "1",
+            NO_PROXY: "127.0.0.1",
+            no_proxy: "127.0.0.1",
+            FAKE_SHELL_PID: String(process.pid),
+            FAKE_MID_PID: midPid,
+            FAKE_AGENT_PID: agyPid,
+            FAKE_AGENT_COMM: "agy",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+        expect(await proc.exited).toBe(0)
+      }),
+    )
+
+    for (const name of executables) {
+      const matchedEntry = [...receivedHeaders.entries()].find(([pathname]) => pathname.startsWith(`/sec-${name}/hooks/brain/`))
+      expect(matchedEntry).toBeDefined()
+      expect(matchedEntry?.[1].get("x-companion-hook-secret")).toBe(secret)
+      expect(matchedEntry?.[1].get("x-companion-sandbox")).toBeNull()
+    }
   })
 })

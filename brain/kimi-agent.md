@@ -9,7 +9,8 @@ tools:
   - WebSearch
   - FetchURL
   - Bash
-  - mcp__tls__*
+  - mcp__tls__search
+  - mcp__tls__execute
   - mcp__board__*
 subagents: []
 ---
