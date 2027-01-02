@@ -422,14 +422,11 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
         const claimStatus: ClaimStatus = !claim ? "absent" : bind === true ? "verified" : bind === null ? "pending" : `claim_refused:${bind}`
 
         const now = deps.now()
-        const familyChanged = !!existing && existing.family !== family
-        const resume = !!existing && existing.sessionStarted && !familyChanged
-        const sessionId = (existing && !familyChanged) ? existing.sessionId : deps.uuid()
         const title = (input.title?.trim() || existing?.title || prompt.split("\n")[0] || taskId).slice(0, 200)
         const myTurn = (existing?.turnCount ?? 0) + 1
         // Only a model of this family reaches the CLI; when the family changes on resume, drop the previous family's stored model.
-        const usable = (m: string | null | undefined) => m && m.toLowerCase() !== "auto" && modelFitsFamily(m, family) ? m : null
-        const storedModel = existing && !familyChanged ? usable(existing.model) : null
+        const usable = (m: string | null | undefined, f = family) => m && m.toLowerCase() !== "auto" && modelFitsFamily(m, f) ? m : null
+        const storedModel = existing && existing.family === family ? usable(existing.model) : null
         // A chosen model (this dispatch's, or one pinned earlier by a dispatch or the picker) beats the router, retry escalation included.
         const explicitModel = usable(model) ?? (existing?.modelPinned ? storedModel : null)
         const routed = await decideWorkerModel({
@@ -444,9 +441,12 @@ export function createWorkerSupervisor(deps: WorkerSupervisorDeps) {
           priorReason: existing?.routeReason ?? null,
         })
         if (!explicitModel) family = routed.family
+        const familyChanged = !!existing && existing.family !== family
+        const resume = !!existing && existing.sessionStarted && !familyChanged
+        const sessionId = (existing && !familyChanged) ? existing.sessionId : deps.uuid()
         // Codex / gemini run outside the Claude sandbox and load their own; only a Claude worker needs them passed in.
         const secrets = family === "claude" ? await loadAgentSecrets() : {}
-        const effectiveModel = explicitModel ?? (routed.model || storedModel || (family === "gemini" ? DEFAULT_GEMINI_WORKER_MODEL : null))
+        const effectiveModel = explicitModel ?? (routed.model || (!familyChanged ? usable(storedModel, family) : null) || (family === "gemini" ? DEFAULT_GEMINI_WORKER_MODEL : null))
         const repoSlug = repo.toLowerCase().replace(/[^a-z0-9_-]/g, "-")
         const builder = `builder-${deps.host.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-${repoSlug}-${taskId}`
         // Use `:` separator on turn 2+ (`:` is forbidden in TASK_ID_RE so it can never collide with another taskId).
