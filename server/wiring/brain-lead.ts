@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { configRepoCheckoutDir, envForHome } from "../lib/agents-home"
+import { clearHookSecret, generateHookSecret, leadSandboxPrefix, registerHookSecret } from "../lib/agent-sandbox"
 import { BRAIN_AGENT, BRAIN_THREAD, LEAD_PREFIX, brainEnabled, isRoutineLeadAck, leadSlug } from "../lib/brain"
 import { isLegacyClaudeBrainModel } from "../lib/brain-model"
 import { type ShFn, githubName, isDir, realSh, repoEntriesSafe } from "../lib/live-repo"
@@ -127,79 +128,7 @@ export function leadSettings(excluded: string[], dir: string): LeadSettings {
   }
 }
 
-/**
- * OS-level sandbox wrapper for a Gemini (`agy`) repo lead.
- * - Linux (`bwrap`): mounts `/` read-only (blocking writes to `.claude`, `.git`, `brain/`, and outside `~/leads/<repo>`),
- *   exposes writable binds only for `~/.gemini` + `/tmp` + `$XDG_RUNTIME_DIR`, masks `~/.claude-companion` secrets
- *   via `--tmpfs` (explicitly re-binding `~/.claude-companion/brain/bin` read-only if present while keeping
- *   `~/claude-companion/brain/bin` executable), and masks host secret dirs/files.
- * - macOS (`sandbox-exec`): seatbelt profile denying reads of `~/.claude-companion` secrets (`handoff-claim.keys`, etc.),
- *   explicitly allowing `brain/bin` reads/execs, and allowing writes to `/tmp`, `/private/tmp`, `/private/var/folders`,
- *   `env.TMPDIR`, `/dev`, and `~/.gemini`.
- */
-export function leadSandboxPrefix(
-  home = homedir(),
-  opts: {
-    platform?: string
-    env?: Record<string, string | undefined>
-    exists?: (p: string) => boolean
-  } = {},
-): string[] {
-  const platform = opts.platform ?? process.platform
-  const env = opts.env ?? process.env
-  const exists = opts.exists ?? existsSync
-  const companionDir = join(home, ".claude-companion")
-  const companionBrainBin = join(companionDir, "brain", "bin")
-  const repoBrainBin = join(home, "claude-companion", "brain", "bin")
-  const claimKeys = join(companionDir, "handoff-claim.keys")
-
-  if (platform === "darwin") {
-    const q = (p: string) => p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
-    const writeAllows = [...new Set([
-      "/tmp",
-      "/private/tmp",
-      "/private/var/folders",
-      "/dev",
-      join(home, ".gemini"),
-      env.TMPDIR ?? "",
-    ].filter(Boolean))].map((d) => `(subpath "${q(d)}")`)
-    const profile = [
-      "(version 1)",
-      "(allow default)",
-      `(deny file-read* (subpath "${q(companionDir)}") (literal "${q(claimKeys)}"))`,
-      `(allow file-read* (subpath "${q(companionBrainBin)}") (subpath "${q(repoBrainBin)}"))`,
-      `(deny file-write* (subpath "/"))`,
-      `(allow file-write* ${writeAllows.join(" ")})`,
-    ].join("\n")
-    return ["sandbox-exec", "-p", profile]
-  }
-
-  const prefix: string[] = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
-  const writableDirs = [...new Set([join(home, ".gemini"), "/tmp", env.TMPDIR ?? "", env.XDG_RUNTIME_DIR ?? ""].filter(Boolean))]
-  for (const d of writableDirs) {
-    if (exists(d)) prefix.push("--bind", d, d)
-  }
-
-  // Mask ~/.claude-companion via --tmpfs when the dir exists (hides handoff-claim.keys, auth.token, .env, *.db, *.secret),
-  // then explicitly re-bind ~/.claude-companion/brain/bin read-only if present (~/claude-companion/brain/bin is already on --ro-bind / /).
-  if (exists(companionDir)) {
-    prefix.push("--tmpfs", companionDir)
-    if (exists(companionBrainBin)) {
-      prefix.push("--ro-bind", companionBrainBin, companionBrainBin)
-    }
-  } else if (exists(claimKeys)) {
-    prefix.push("--ro-bind", "/dev/null", claimKeys)
-  }
-
-  for (const d of [join(home, ".ssh"), join(home, ".aws"), join(home, ".gnupg"), join(home, ".config", "tls-agent"), join(home, ".codex")]) {
-    if (exists(d)) prefix.push("--tmpfs", d)
-  }
-  const claudeCreds = join(home, ".claude", ".credentials.json")
-  if (exists(claudeCreds)) prefix.push("--ro-bind", "/dev/null", claudeCreds)
-
-  prefix.push("--")
-  return prefix
-}
+export { leadSandboxPrefix }
 
 /** The user's `sandbox.excludedCommands`. Thrown on an unreadable file: a lead without the full deny list doesn't start. */
 function excludedCommands(home: string): string[] {
@@ -291,16 +220,20 @@ export const brainLead: BrainLead = {
       const live = has.code === 0
       if (live && leadIsolated(repo)) return { ok: true, name, state: "running" }
       if (live) {
+        clearHookSecret(name)
         await realDetachedDeps.run([...tmuxArgv(), ...spawnServerFlags(), "kill-session", "-t", `=${name}`], 3_000)
       }
       const out = await prepareLeadDir(repo, homedir(), realSh, (dir) => { ensureFolderTrusted(dir); return folderTrusted(dir) })
       if (!out.ok) return { ok: false, name, state: "down", error: out.error }
       const sandboxPrefix = leadSandboxPrefix(homedir())
-      const spawned = await spawnInTmuxDetached(out.dir, "gemini", { COMPANION_TASK_ID: name }, realDetachedDeps, {
+      const hookSecret = generateHookSecret()
+      registerHookSecret(name, hookSecret)
+      const spawned = await spawnInTmuxDetached(out.dir, "gemini", { COMPANION_TASK_ID: name, COMPANION_HOOK_SECRET: hookSecret }, realDetachedDeps, {
         name,
         args: leadArgs(name),
         sandboxPrefix,
       })
+      if (!spawned.ok) clearHookSecret(name, { secret: hookSecret })
       return spawned.ok ? { ok: true, name, state: "started" } : { ok: false, name, state: "down", error: spawned.error }
     } catch (err) {
       return { ok: false, name, state: "down", error: (err as Error)?.message ?? String(err) }

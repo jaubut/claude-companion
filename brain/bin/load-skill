@@ -10,7 +10,10 @@ set -euo pipefail
 
 CURL_SANDBOX_ARGS=()
 if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
-  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+  CURL_SANDBOX_ARGS+=(--noproxy "")
+fi
+if [ -n "${COMPANION_HOOK_SECRET:-}" ]; then
+  CURL_SANDBOX_ARGS+=(-H "X-Companion-Hook-Secret: ${COMPANION_HOOK_SECRET}")
 fi
 
 SKILL_ID=""

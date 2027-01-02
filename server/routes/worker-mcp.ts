@@ -1,5 +1,6 @@
 import { checkBearer, unauthorized } from "../lib/auth"
 import { pidInAncestry } from "../lib/agent-pid"
+import { getHookSecret, verifyHookSecret } from "../lib/agent-sandbox"
 import { BRAIN_AGENT, LEAD_PREFIX, brainEnabled } from "../lib/brain"
 import { type Session, listSessions } from "../lib/sessions"
 import { clientOrigin, peerOf } from "../lib/vault-guard"
@@ -16,6 +17,7 @@ export interface WorkerMcpRouteDeps {
   enabled?: () => boolean
   wiring?: Pick<BrainWiring, "status"> & Partial<Pick<BrainWiring, "noteSideEffect">>
   sessions?: () => Array<Pick<Session, "key" | "sessionId" | "pid" | "taskId">>
+  hookSecret?: (taskId: string, sessionId?: string) => string | null
 }
 
 async function readObject(req: Request): Promise<Record<string, unknown> | null> {
@@ -32,25 +34,36 @@ function callerAuthorizedOnHook(req: Request, deps: WorkerMcpRouteDeps): boolean
   if (origin.transport !== "loopback") return false
   if (checkBearer(req)) return true
   const taskId = req.headers.get("x-companion-task-id")?.trim() ?? ""
-  const pid = req.headers.get("x-companion-pid")?.trim() ?? ""
-  if (!taskId || !pid) return false
+  if (!taskId) return false
+  const providedSecret = req.headers.get("x-companion-hook-secret")?.trim() ?? ""
+  const lookup = deps.hookSecret ?? getHookSecret
   const sessions = (deps.sessions ?? listSessions)()
   if (taskId === BRAIN_AGENT) {
     const st = (deps.wiring ?? brainWiring).status()
     if (!st.sessionKey) return false
     const s = sessions.find((x) => x.key === st.sessionKey)
-    // The registered brain pid is the spawn wrapper (systemd-run); the turn's bin/* discovers the agent
-    // pid beneath it, so accept a caller whose pid descends from the registered one. A sandbox-runtime
-    // turn (SANDBOX_RUNTIME=1) sees only namespace pids (the agent is pid 2 inside), so no host pid can
-    // ever match — accept the sandbox header instead, exactly like the lead branch below.
-    const sandboxed = req.headers.get("x-companion-sandbox") === "1"
-    const brain = sessions.find((x) => x.key === st.sessionKey && (x.pid === pid || sandboxed || pidInAncestry(pid, x.pid))) ?? sessions.find((x) => x.pid === pid)
-    return !!s && !!brain && brain.key === s.key && brain.sessionId === s.sessionId && brain.taskId === BRAIN_AGENT
+    if (!s || s.taskId !== BRAIN_AGENT) return false
+    const expectedSecret = lookup(BRAIN_AGENT, s.sessionId)
+    if (expectedSecret) {
+      return verifyHookSecret(providedSecret, expectedSecret)
+    }
+    if (providedSecret) return false
+    const pid = req.headers.get("x-companion-pid")?.trim() ?? ""
+    if (!pid) return false
+    const brain = sessions.find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? sessions.find((x) => x.pid === pid)
+    return !!brain && brain.key === s.key && brain.sessionId === s.sessionId && brain.taskId === BRAIN_AGENT
   }
   if (taskId.startsWith(LEAD_PREFIX)) {
-    const sandboxed = req.headers.get("x-companion-sandbox") === "1"
-    const lead = sessions.find((x) => x.taskId === taskId && (x.pid === pid || sandboxed))
-    return !!lead
+    const activeLeads = sessions.filter((x) => x.taskId === taskId)
+    if (activeLeads.length === 0) return false
+    const expectedSecret = activeLeads.map((x) => lookup(taskId, x.sessionId)).find((sec): sec is string => !!sec) ?? lookup(taskId)
+    if (expectedSecret) {
+      return verifyHookSecret(providedSecret, expectedSecret)
+    }
+    if (providedSecret) return false
+    const pid = req.headers.get("x-companion-pid")?.trim() ?? ""
+    if (!pid) return false
+    return activeLeads.some((x) => x.pid === pid || pidInAncestry(pid, x.pid))
   }
   return false
 }

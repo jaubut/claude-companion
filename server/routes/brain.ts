@@ -2,6 +2,7 @@ import type { A2UIEngineDeps } from "../lib/a2ui"
 import { executeA2UIMacro, handleA2UIAction } from "../lib/a2ui-macros"
 import { checkBearer, unauthorized } from "../lib/auth"
 import { pidInAncestry } from "../lib/agent-pid"
+import { getHookSecret, verifyHookSecret } from "../lib/agent-sandbox"
 import { BRAIN_AGENT, BRAIN_THREAD, LEAD_PREFIX, brainEnabled, brainText, leadSlug } from "../lib/brain"
 import { runBrainLoadSkill } from "../lib/brain-turn-harness"
 import { latestRows, rowsSince } from "../lib/brain-trace"
@@ -105,6 +106,8 @@ export interface BrainRouteDeps {
   loadSkill?: typeof runBrainLoadSkill
   /** Gemini 4 SSE stream transport seam for `POST /api/brain/stream`. */
   streamTransport?: Gemini4StreamTransport
+  /** Active caller hook-secret lookup seam (default: lib/agent-sandbox.ts getHookSecret). */
+  hookSecret?: (taskId: string, sessionId?: string) => string | null
 }
 
 const fail = (status: number, error: string): Response => Response.json({ ok: false, error }, { status })
@@ -119,22 +122,27 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   }
 }
 
-/** Only the supervised brain session may propose: loopback peer, brain task header, its pid, its session id. */
+/** Only the supervised brain session may propose: loopback peer, brain task header, and its ephemeral hook secret (or real OS pid when no hook secret is registered). */
 function proposeRefusal(req: Request, deps: BrainRouteDeps): Response | null {
   const origin = clientOrigin(req, peerOf(req))
   if (origin.transport !== "loopback") return fail(403, "forbidden")
   if (req.headers.get("x-companion-task-id") !== BRAIN_AGENT) return fail(403, "forbidden")
-  const pid = req.headers.get("x-companion-pid")?.trim() ?? ""
   const st = deps.wiring.status()
-  if (!pid || !st.sessionKey) return fail(403, "forbidden")
+  if (!st.sessionKey) return fail(403, "forbidden")
   const s = deps.sessions().find((x) => x.key === st.sessionKey)
-  // The registered brain pid is the spawn wrapper (systemd-run); the turn's bin/* discovers the agent pid
-  // beneath it, so accept a caller whose pid descends from the registered one. A sandbox-runtime turn sees
-  // only namespace pids (the agent is pid 2 inside), so accept the sandbox header — same as the workers-mcp
-  // and lead guards.
-  const sandboxed = req.headers.get("x-companion-sandbox") === "1"
-  const brain = deps.sessions().find((x) => x.key === st.sessionKey && (x.pid === pid || sandboxed || pidInAncestry(pid, x.pid))) ?? deps.sessions().find((x) => x.pid === pid)
-  if (!s || !brain || brain.key !== s.key || brain.sessionId !== s.sessionId || brain.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
+  if (!s || s.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
+  const providedSecret = req.headers.get("x-companion-hook-secret")?.trim() ?? ""
+  const expectedSecret = (deps.hookSecret ?? getHookSecret)(BRAIN_AGENT, s.sessionId)
+  if (expectedSecret) {
+    return verifyHookSecret(providedSecret, expectedSecret) ? null : fail(403, "forbidden")
+  }
+  if (providedSecret) return fail(403, "forbidden")
+  const pid = req.headers.get("x-companion-pid")?.trim() ?? ""
+  if (!pid) return fail(403, "forbidden")
+  // Non-sandboxed fallback (only when no hook secret is registered for the active session):
+  // accept the registered wrapper pid or a real descendant pid in OS ancestry.
+  const brain = deps.sessions().find((x) => x.key === st.sessionKey && (x.pid === pid || pidInAncestry(pid, x.pid))) ?? deps.sessions().find((x) => x.pid === pid)
+  if (!brain || brain.key !== s.key || brain.sessionId !== s.sessionId || brain.taskId !== BRAIN_AGENT) return fail(403, "forbidden")
   return null
 }
 
@@ -230,10 +238,19 @@ function leadCallerTaskId(req: Request, deps: BrainRouteDeps): string | null {
   const origin = clientOrigin(req, peerOf(req))
   if (origin.transport !== "loopback") return null
   const taskId = req.headers.get("x-companion-task-id")?.trim() ?? ""
+  if (!taskId.startsWith(LEAD_PREFIX)) return null
+  const activeLeads = deps.sessions().filter((x) => x.taskId === taskId)
+  if (activeLeads.length === 0) return null
+  const providedSecret = req.headers.get("x-companion-hook-secret")?.trim() ?? ""
+  const lookup = deps.hookSecret ?? getHookSecret
+  const expectedSecret = activeLeads.map((x) => lookup(taskId, x.sessionId)).find((sec): sec is string => !!sec) ?? lookup(taskId)
+  if (expectedSecret) {
+    return verifyHookSecret(providedSecret, expectedSecret) ? taskId : null
+  }
+  if (providedSecret) return null
   const pid = req.headers.get("x-companion-pid")?.trim() ?? ""
-  if (!taskId.startsWith(LEAD_PREFIX) || !pid) return null
-  const sandboxed = req.headers.get("x-companion-sandbox") === "1"
-  const found = deps.sessions().find((x) => x.taskId === taskId && (x.pid === pid || sandboxed))
+  if (!pid) return null
+  const found = activeLeads.find((x) => x.pid === pid || pidInAncestry(pid, x.pid))
   return found ? taskId : null
 }
 

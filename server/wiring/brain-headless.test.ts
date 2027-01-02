@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BRAIN_AGENT } from "../lib/brain"
+import { getHookSecret } from "../lib/agent-sandbox"
 import { getKv, setKv } from "../lib/brain-store"
 import { listSessions, recordSession } from "../lib/sessions"
 import {
@@ -225,20 +226,58 @@ describe("brain family and Gemini 4 / Helium resolution", () => {
     expect(normalizeAgyCliModelFlag("Gemini 4 Carbon")).toBe("gemini-4-carbon-high")
   })
 
-  test("agyBrainSettings scopes out global ~/.agents/skills, bans schedule and sleep, and preserves tls and board MCP servers", () => {
+  test("agyBrainSettings hard-denies direct email sends, secret reads, and mutating commands while preserving tls, board, and google MCP servers", () => {
     const raw = agyBrainSettings("/home/testuser")
     const parsed = JSON.parse(raw) as { disableSlashCommands?: boolean; permissions?: { deny?: string[] } }
     expect(parsed.disableSlashCommands).toBe(true)
     const deny = parsed.permissions?.deny ?? []
     expect(deny).toContain("schedule")
     expect(deny).toContain("command(sleep*)")
-    expect(deny).toContain("command(gh pr merge*)")
+    expect(deny).toContain("mcp__tls__send_email")
+    expect(deny).toContain("mcp__claude_ai_Gmail__send_message")
+    expect(deny).toContain("mcp__claude_ai_Gmail__reply")
+    for (const mut of ["git commit*", "git push*", "git merge*", "gh pr merge*", "systemctl*", "wrangler deploy*", "gcloud run deploy*"]) {
+      expect(deny).toContain(`command(${mut})`)
+      expect(deny).toContain(`run_command(${mut})`)
+    }
+    for (const secretRoot of [
+      "/home/testuser/.claude-companion",
+      "/home/testuser/.config/tls-agent",
+      "/home/testuser/.config/gh",
+      "/home/testuser/.ssh",
+      "/home/testuser/.aws",
+      "/home/testuser/.gnupg",
+      "/home/testuser/.claude/.credentials.json",
+      "/home/testuser/.codex",
+      "/proc",
+      "**/.env",
+      "**/.env.*",
+      "**/.env*",
+    ]) {
+      expect(deny).toContain(`read_file(${secretRoot})`)
+    }
     expect(deny).toContain("read_file(/home/testuser/.agents/skills)")
     expect(deny).toContain("read_file(/home/testuser/.agents)")
     expect(deny).toContain("write_file(/home/testuser)")
     expect(deny).toContain("edit_file(/home/testuser)")
-    // Must NOT deny mcp(*) so tls and board MCP servers stay enabled for the Brain
+    // Must NOT deny mcp(*) so tls, board, and google MCP servers stay enabled for the Brain
     expect(deny).not.toContain("mcp(*)")
+    // Must keep ./bin/* and read-only git/gh commands unblocked
+    expect(deny.some((r) => r.includes("./bin/") || r.includes("git status") || r.includes("gh pr view"))).toBe(false)
+
+    // brain/.claude/settings.json hard-denies direct Gmail sends and removes dead pr-unpark entries
+    const claudeSettings = JSON.parse(readFileSync(join(BRAIN_DIR, ".claude", "settings.json"), "utf8")) as {
+      permissions: { allow: string[]; deny: string[] }
+    }
+    expect(claudeSettings.permissions.deny).toEqual(expect.arrayContaining([
+      "mcp__claude_ai_Gmail__send_message",
+      "mcp__claude_ai_Gmail__reply",
+      "mcp__tls__send_email",
+    ]))
+    expect(claudeSettings.permissions.allow).not.toContain("mcp__claude_ai_Gmail__send_message")
+    expect(claudeSettings.permissions.allow).not.toContain("mcp__claude_ai_Gmail__reply")
+    expect(claudeSettings.permissions.allow).not.toContain("Bash(./bin/pr-unpark:*)")
+    expect(claudeSettings.permissions.allow).not.toContain("Bash(bin/pr-unpark:*)")
 
     const headlessArgs = buildHeadlessGeminiArgs({
       prompt: "hi",
@@ -353,11 +392,15 @@ describe("Kimi Brain", () => {
       expect((await runner.deliver("first kimi turn")).status).toBe(200)
       await Bun.sleep(5)
       expect(spawns).toHaveLength(1)
-      expect(spawns[0]!.cmd).toMatch(/(?:^|\/)kimi$/)
+      const launched = [spawns[0]!.cmd, ...spawns[0]!.args]
+      expect(launched.some((t) => /(?:^|\/)kimi$/.test(t))).toBe(true)
       expect(spawns[0]!.args).toContain("--agent-file")
       expect(spawns[0]!.args).toContain(join(BRAIN_DIR, "kimi-agent.md"))
       expect(spawns[0]!.args).not.toContain("-S")
       expect(spawns[0]!.env.KIMI_CODE_TRUST_WORKSPACE).toBe("1")
+      expect(spawns[0]!.env.MCP_TLS_DISABLE_SEND_EMAIL).toBe("1")
+      expect(spawns[0]!.env.COMPANION_HOOK_SECRET).toMatch(/^[0-9a-f]{64}$/)
+      expect(getHookSecret(BRAIN_AGENT, sid)).toBe(spawns[0]!.env.COMPANION_HOOK_SECRET!)
       expect(getKv("kimi_conversation_id")).toBe("kimi-cli-session-1")
       expect(stops).toEqual([{ sid, reply: "kimi answer 1" }])
 
@@ -369,6 +412,7 @@ describe("Kimi Brain", () => {
       expect(stops[1]).toEqual({ sid, reply: "kimi answer 2" })
 
       await runner.stopAgent()
+      expect(getHookSecret(BRAIN_AGENT, sid)).toBeNull()
       await runner.spawn(sid)
       expect((await runner.deliver("after companion restart")).status).toBe(200)
       await Bun.sleep(5)
@@ -379,7 +423,10 @@ describe("Kimi Brain", () => {
       const profile = readFileSync(join(BRAIN_DIR, "kimi-agent.md"), "utf8")
       expect(profile).toContain("${base_prompt}")
       expect(profile).toContain("subagents: []")
-      expect(profile).toContain("  - mcp__tls__*")
+      expect(profile).toContain("  - mcp__tls__search")
+      expect(profile).toContain("  - mcp__tls__execute")
+      expect(profile).not.toContain("mcp__tls__*")
+      expect(profile).not.toContain("mcp__tls__send_email")
       expect(profile).toContain("  - mcp__board__*")
       expect(profile).not.toContain("  - Write\n")
       expect(profile).not.toContain("  - Edit\n")
@@ -440,6 +487,8 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
     expect(persistentSpawns[0]!.opts.args).toContain("stream-json")
     expect(persistentSpawns[0]!.opts.args).toContain("--settings")
     expect(persistentSpawns[0]!.opts.args).toContain(agyBrainSettings())
+    expect(persistentSpawns[0]!.opts.env.MCP_TLS_DISABLE_SEND_EMAIL).toBe("1")
+    expect(persistentSpawns[0]!.opts.env.COMPANION_HOOK_SECRET).toMatch(/^[0-9a-f]{64}$/)
     expect(persistentSpawns[0]!.lines).toHaveLength(1)
     const turn1Msg = JSON.parse(persistentSpawns[0]!.lines[0]!) as { event: string; message: { content: string } }
     expect(turn1Msg.event).toBe("user")
@@ -483,6 +532,50 @@ describe("warm persistent Antigravity Brain session & CLI fallback", () => {
 
     await runner.stopAgent()
     expect(persistentSpawns[0]!.killed).toBe(true)
+    setKv("brain_model", "auto")
+  })
+
+  test("honors COMPANION_BRAIN_SANDBOX=0 kill-switch and missing bwrap fallback for headless Brain", async () => {
+    setKv("brain_model", "gemini-4-carbon-high")
+    setKv("agy_conversation_id", "")
+    const disabledSpawns: SpawnWorkerOpts[] = []
+    const fallbackSpawns: SpawnWorkerOpts[] = []
+
+    const disabledRunner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async () => {},
+      env: { COMPANION_BRAIN_SANDBOX: "0" },
+      which: () => "/usr/bin/bwrap",
+      spawnPersistentWorker: (opts): SpawnedPersistentWorkerHandle => {
+        disabledSpawns.push(opts)
+        return { pid: 7373, writeLine: () => true, closeInput() {}, kill() {} }
+      },
+      log: () => {},
+    })
+    await disabledRunner.spawn(null)
+    await disabledRunner.deliver("check kill switch")
+    expect(disabledSpawns).toHaveLength(1)
+    expect(disabledSpawns[0]!.cmd).not.toContain("bwrap")
+    expect(disabledSpawns[0]!.cmd).not.toContain("sandbox-exec")
+    await disabledRunner.stopAgent()
+
+    const fallbackRunner = createHeadlessBrainRunner({
+      noteActivity: () => {},
+      onStop: async () => {},
+      env: {},
+      which: () => null,
+      spawnPersistentWorker: (opts): SpawnedPersistentWorkerHandle => {
+        fallbackSpawns.push(opts)
+        return { pid: 7474, writeLine: () => true, closeInput() {}, kill() {} }
+      },
+      log: () => {},
+    })
+    await fallbackRunner.spawn(null)
+    await fallbackRunner.deliver("check fallback")
+    expect(fallbackSpawns).toHaveLength(1)
+    expect(fallbackSpawns[0]!.cmd).not.toContain("bwrap")
+    expect(fallbackSpawns[0]!.cmd).not.toContain("sandbox-exec")
+    await fallbackRunner.stopAgent()
     setKv("brain_model", "auto")
   })
 

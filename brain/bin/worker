@@ -88,7 +88,10 @@ print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
 CALLER_TASK="${COMPANION_TASK_ID:-brain}"
 CURL_SANDBOX_ARGS=()
 if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
-  CURL_SANDBOX_ARGS=(--noproxy "" -H "X-Companion-Sandbox: 1")
+  CURL_SANDBOX_ARGS+=(--noproxy "")
+fi
+if [ -n "${COMPANION_HOOK_SECRET:-}" ]; then
+  CURL_SANDBOX_ARGS+=(-H "X-Companion-Hook-Secret: ${COMPANION_HOOK_SECRET}")
 fi
 OUT=$(curl -sS --max-time 140 "${CURL_SANDBOX_ARGS[@]}" -X POST "${COMPANION_URL:-http://127.0.0.1:4245}/hooks/brain/workers-mcp" \
   -H "Content-Type: application/json" \

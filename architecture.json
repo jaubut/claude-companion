@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01",
+  "generatedAt": "2027-01-02",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -545,6 +545,38 @@
           "imports": [
             "lib/sessions.ts"
           ],
+          "listeners": [],
+          "sheets": 0,
+          "externals": []
+        },
+        {
+          "path": "lib/agent-sandbox.ts",
+          "lines": 331,
+          "kind": "lib",
+          "exports": [
+            "generateHookSecret",
+            "registerHookSecret",
+            "getHookSecret",
+            "clearHookSecret",
+            "verifyHookSecret",
+            "createSessionHookSecret",
+            "buildBrainChildEnv",
+            "AgentSandboxPrefixOptions",
+            "buildAgentSandboxPrefix",
+            "leadSandboxPrefix",
+            "BrainSandboxWrapOptions",
+            "brainSandboxPrefix",
+            "wrapBrainSandboxCommand"
+          ],
+          "state": [
+            "sessionSecrets: Map",
+            "taskSecrets: Map"
+          ],
+          "emits": [],
+          "consumes": [],
+          "endpoints": [],
+          "apiCalls": [],
+          "imports": [],
           "listeners": [],
           "sheets": 0,
           "externals": []
@@ -8081,7 +8113,7 @@
         },
         {
           "path": "lib/worker-invocation.ts",
-          "lines": 510,
+          "lines": 541,
           "kind": "lib",
           "exports": [
             "TASK_ID_RE",
@@ -8910,7 +8942,7 @@
         },
         {
           "path": "routes/brain.ts",
-          "lines": 544,
+          "lines": 561,
           "kind": "lib",
           "exports": [
             "BrainRouteDeps",
@@ -8927,6 +8959,7 @@
             "lib/a2ui-macros.ts",
             "lib/auth.ts",
             "lib/agent-pid.ts",
+            "lib/agent-sandbox.ts",
             "lib/brain.ts",
             "lib/brain-turn-harness.ts",
             "lib/brain-trace.ts",
@@ -9852,7 +9885,7 @@
         },
         {
           "path": "routes/worker-mcp.ts",
-          "lines": 109,
+          "lines": 122,
           "kind": "route-host",
           "exports": [
             "WorkerMcpRouteDeps",
@@ -9878,6 +9911,7 @@
           "imports": [
             "lib/auth.ts",
             "lib/agent-pid.ts",
+            "lib/agent-sandbox.ts",
             "lib/brain.ts",
             "lib/sessions.ts",
             "lib/vault-guard.ts",
@@ -10232,7 +10266,7 @@
         },
         {
           "path": "wiring/brain-headless.ts",
-          "lines": 586,
+          "lines": 590,
           "kind": "lib",
           "exports": [
             "BRAIN_DIR",
@@ -10252,6 +10286,7 @@
           "apiCalls": [],
           "imports": [
             "lib/adaptive-routing.ts",
+            "lib/agent-sandbox.ts",
             "lib/auth.ts",
             "lib/brain.ts",
             "lib/brain-model.ts",
@@ -10277,7 +10312,7 @@
         },
         {
           "path": "wiring/brain-lead.ts",
-          "lines": 353,
+          "lines": 286,
           "kind": "lib",
           "exports": [
             "DEFAULT_LEAD_MODEL",
@@ -10285,7 +10320,6 @@
             "leadDir",
             "leadCheckout",
             "leadSettings",
-            "leadSandboxPrefix",
             "leadIsolated",
             "prepareLeadDir",
             "BrainLead",
@@ -10302,6 +10336,7 @@
           "apiCalls": [],
           "imports": [
             "lib/agents-home.ts",
+            "lib/agent-sandbox.ts",
             "lib/brain.ts",
             "lib/brain-model.ts",
             "lib/live-repo.ts",
@@ -20285,6 +20320,20 @@
             "wiring/brain.ts"
           ]
         },
+        "getHookSecret": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "routes/brain.ts",
+            "routes/worker-mcp.ts"
+          ]
+        },
+        "verifyHookSecret": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "routes/brain.ts",
+            "routes/worker-mcp.ts"
+          ]
+        },
         "pidInAncestry": {
           "module": "lib/agent-pid.ts",
           "callers": [
@@ -22402,6 +22451,12 @@
             "wiring/brain-headless.ts"
           ]
         },
+        "createSessionHookSecret": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
         "TurnMetricsTracker": {
           "module": "lib/brain-turn-harness.ts",
           "callers": [
@@ -22432,6 +22487,18 @@
             "wiring/brain-headless.ts"
           ]
         },
+        "wrapBrainSandboxCommand": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
+        "buildBrainChildEnv": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "wiring/brain-headless.ts"
+          ]
+        },
         "setKv": {
           "module": "lib/brain-store.ts",
           "callers": [
@@ -22452,8 +22519,32 @@
             "wiring/brain-headless.ts"
           ]
         },
+        "leadSandboxPrefix": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "wiring/brain-lead.ts"
+          ]
+        },
+        "clearHookSecret": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "wiring/brain-lead.ts"
+          ]
+        },
         "folderTrusted": {
           "module": "lib/spawn-session.ts",
+          "callers": [
+            "wiring/brain-lead.ts"
+          ]
+        },
+        "generateHookSecret": {
+          "module": "lib/agent-sandbox.ts",
+          "callers": [
+            "wiring/brain-lead.ts"
+          ]
+        },
+        "registerHookSecret": {
+          "module": "lib/agent-sandbox.ts",
           "callers": [
             "wiring/brain-lead.ts"
           ]
