@@ -612,7 +612,7 @@ describe("the reader", () => {
     expect(wakeLine).not.toMatch(/[$`"\\;|\n']/)
 
     const db = new Database(":memory:")
-    db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY, agent_slug TEXT, target_kind TEXT, target_id TEXT, action TEXT, meta TEXT)")
+    db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, target_kind TEXT, target_id TEXT, action TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')))")
     db.exec("CREATE TABLE tasks (id TEXT PRIMARY KEY, text TEXT, origin TEXT, done INTEGER, updated_at TEXT, dispatch_pr_url TEXT)")
     db.query("INSERT INTO tasks (id, text, origin, done, updated_at, dispatch_pr_url) VALUES (?, ?, ?, 0, '2026-11-27 00:00:00', ?)").run(
       "task-gated-1",
@@ -730,7 +730,14 @@ describe("the reader", () => {
     expect(events).toEqual([])
     expect(ghCalls.filter((c) => c[1] === "list")).toHaveLength(1)
 
-    // 3. Past the 3-minute throttle: PR #399 CI is now green (MERGEABLE + CLEAN) -> fetches files for #399 only (not #400 or #401) and wakes once
+    // 3. Past the 3-minute throttle: PR #399 CI is now green (MERGEABLE + CLEAN) and head-approved -> fetches files for #399 only (not #400 or #401) and wakes once
+    const approvePr399Head = (head: string) => {
+      db.query("INSERT INTO agent_activity (agent_slug, target_kind, target_id, action, meta) VALUES ('weft', 'pr', ?, 'pr:flow-round', ?)").run(
+        "https://github.com/jaubut/claude-companion/pull/399",
+        JSON.stringify({ url: "https://github.com/jaubut/claude-companion/pull/399", repo: "jaubut/claude-companion", pr: 399, head, round: 1, verdict: "APPROVE", findings: [] }),
+      )
+    }
+    approvePr399Head(pr399Sha)
     now += 120_000
     await reader.tick()
     expect(events).toHaveLength(1)
@@ -752,12 +759,207 @@ describe("the reader", () => {
     expect(events).toHaveLength(1)
     expect(ghCalls.filter((c) => c[1] === "view" && c[2] === "399")).toHaveLength(1)
 
-    // 5. A new commit pushed to PR #399 that turns green wakes once for the new headSha
+    // 5. A new commit pushed to PR #399 that turns green and is head-approved wakes once for the new headSha
     pr399Sha = "5555666677778888"
+    approvePr399Head(pr399Sha)
     now += 180_000
     await reader.tick()
     expect(events).toHaveLength(2)
     expect(events[1]).toContain("5555666")
     expect(ghCalls.filter((c) => c[1] === "view" && c[2] === "399")).toHaveLength(2)
+  })
+
+  describe("checkGreenPrWakes head approval gate", () => {
+    test("suppresses green PR wake while review is pending, stale, CHANGES, or ledger-errored without poisoning dedupe state, then fires once head APPROVE lands", async () => {
+      const prUrl = "https://github.com/jaubut/claude-companion/pull/455"
+      const headSha = "abcd1111ef002222"
+      const staleSha = "0000111122223333"
+      const db = new Database(":memory:")
+      db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, target_kind TEXT, target_id TEXT, action TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')))")
+      db.exec("CREATE TABLE tasks (id TEXT PRIMARY KEY, text TEXT, origin TEXT, done INTEGER, updated_at TEXT, dispatch_pr_url TEXT)")
+      db.query("INSERT INTO tasks (id, text, origin, done, updated_at, dispatch_pr_url) VALUES (?, ?, ?, 0, '2026-12-10 00:00:00', ?)").run(
+        "task-gated-455",
+        "Update Brain CLAUDE rules",
+        "internal",
+        prUrl,
+      )
+
+      const gh: GhFn = async (args) => {
+        if (args[0] === "pr" && args[1] === "list") {
+          return {
+            code: 0,
+            stderr: "",
+            stdout: JSON.stringify([
+              {
+                number: 455,
+                state: "OPEN",
+                isDraft: false,
+                headRefName: "dispatch/task-gated-455",
+                headRefOid: headSha,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                url: prUrl,
+                labels: [],
+                statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
+              },
+            ]),
+          }
+        }
+        return {
+          code: 0,
+          stderr: "",
+          stdout: JSON.stringify({ files: [{ path: "brain/CLAUDE.md" }] }),
+        }
+      }
+
+      let failLedger = false
+      let greenSeen: Record<string, number> = {}
+      const events: string[] = []
+      let cursor: string | null = "0"
+      let now = 1_000_000
+      const reader = createStuckEvents({
+        exec: async (sql, args) => {
+          if (failLedger && sql.includes("pr:review")) throw new Error("ledger down")
+          return { rows: db.query(sql).all(...(args as never[])) as never[], affected: 0 }
+        },
+        event: (t) => { events.push(t) },
+        getCursor: () => cursor,
+        setCursor: (id) => { cursor = id },
+        getGreenSeen: () => ({ ...greenSeen }),
+        setGreenSeen: (seen) => { greenSeen = { ...seen } },
+        now: () => now,
+        log: () => {},
+        gh,
+        watchGreenPrs: true,
+        greenPollMs: 180_000,
+      })
+
+      const insertFlow = (verdict: string, sha = headSha, findings: string[] = []) => {
+        db.query("INSERT INTO agent_activity (agent_slug, target_kind, target_id, action, meta) VALUES ('weft', 'pr', ?, 'pr:flow-round', ?)").run(
+          prUrl,
+          JSON.stringify({ url: prUrl, repo: "jaubut/claude-companion", pr: 455, head: sha, round: 1, verdict, findings }),
+        )
+      }
+      const insertTapApproval = (sha = headSha) => {
+        db.query("INSERT INTO agent_activity (agent_slug, target_kind, target_id, action, meta) VALUES ('pr-shepherd', 'pr', ?, 'pr:approved-merge', ?)").run(
+          prUrl,
+          JSON.stringify({ url: prUrl, repo: "jaubut/claude-companion", pr: 455, approvedHeadSha: sha, approvedAt: new Date().toISOString() }),
+        )
+      }
+
+      // 1. CI green + CLEAN, no ledger review yet -> suppressed, dedupe untouched
+      await reader.tick()
+      expect(events).toEqual([])
+      expect(greenSeen).toEqual({})
+
+      // 2. Stale-head APPROVE -> still suppressed, dedupe untouched
+      insertFlow("APPROVE", staleSha)
+      now += 180_000
+      await reader.tick()
+      expect(events).toEqual([])
+      expect(greenSeen).toEqual({})
+
+      // 3. Current-head CHANGES (even alongside live pr:approved-merge) -> suppressed, dedupe untouched
+      insertTapApproval(headSha)
+      insertFlow("CHANGES", headSha, ["blocking review issue"])
+      now += 180_000
+      await reader.tick()
+      expect(events).toEqual([])
+      expect(greenSeen).toEqual({})
+
+      // 4. Ledger error -> fails closed without poisoning dedupe
+      insertFlow("APPROVE", headSha)
+      failLedger = true
+      now += 180_000
+      await reader.tick()
+      expect(events).toEqual([])
+      expect(greenSeen).toEqual({})
+
+      // 5. Ledger healthy with current-head APPROVE on the SAME headSha -> wake fires once and records greenSeen
+      failLedger = false
+      now += 180_000
+      await reader.tick()
+      expect(events).toEqual([
+        greenPrWakeLine({
+          repo: "jaubut/claude-companion",
+          pr: 455,
+          url: prUrl,
+          headSha,
+          reason: "touches human-merge path (brain/CLAUDE.md)",
+        }),
+      ])
+      expect(Object.keys(greenSeen)).toEqual([`${prUrl}#${headSha}`])
+
+      // 6. Subsequent tick on the same headSha stays deduplicated
+      now += 180_000
+      await reader.tick()
+      expect(events).toHaveLength(1)
+    })
+
+    test("fires green PR wake when a live pr:approved-merge exists on current head without CHANGES", async () => {
+      const prUrl = "https://github.com/jaubut/claude-companion/pull/456"
+      const headSha = "feed5555cafe6666"
+      const db = new Database(":memory:")
+      db.exec("CREATE TABLE agent_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_slug TEXT, target_kind TEXT, target_id TEXT, action TEXT, meta TEXT, ts TEXT DEFAULT (datetime('now')))")
+      db.exec("CREATE TABLE tasks (id TEXT PRIMARY KEY, text TEXT, origin TEXT, done INTEGER, updated_at TEXT, dispatch_pr_url TEXT)")
+      db.query("INSERT INTO tasks (id, text, origin, done, updated_at, dispatch_pr_url) VALUES (?, ?, ?, 0, '2026-12-10 00:00:00', ?)").run(
+        "task-client-456",
+        "Client landing update",
+        "client",
+        prUrl,
+      )
+      db.query("INSERT INTO agent_activity (agent_slug, target_kind, target_id, action, meta) VALUES ('pr-shepherd', 'pr', ?, 'pr:approved-merge', ?)").run(
+        prUrl,
+        JSON.stringify({ url: prUrl, repo: "jaubut/claude-companion", pr: 456, approvedHeadSha: headSha, approvedAt: new Date().toISOString() }),
+      )
+
+      const gh: GhFn = async (args) => {
+        if (args[0] === "pr" && args[1] === "list") {
+          return {
+            code: 0,
+            stderr: "",
+            stdout: JSON.stringify([
+              {
+                number: 456,
+                state: "OPEN",
+                isDraft: false,
+                headRefName: "dispatch/task-client-456",
+                headRefOid: headSha,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                url: prUrl,
+                labels: [{ name: "client-origin" }],
+                statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
+              },
+            ]),
+          }
+        }
+        return { code: 0, stderr: "", stdout: JSON.stringify({ files: [{ path: "src/index.ts" }] }) }
+      }
+
+      const events: string[] = []
+      const reader = createStuckEvents({
+        exec: async (sql, args) => ({ rows: db.query(sql).all(...(args as never[])) as never[], affected: 0 }),
+        event: (t) => { events.push(t) },
+        getCursor: () => "0",
+        setCursor: () => {},
+        now: () => 1_000_000,
+        log: () => {},
+        gh,
+        watchGreenPrs: true,
+        greenPollMs: 180_000,
+      })
+
+      await reader.tick()
+      expect(events).toEqual([
+        greenPrWakeLine({
+          repo: "jaubut/claude-companion",
+          pr: 456,
+          url: prUrl,
+          headSha,
+          reason: "client-origin PR",
+        }),
+      ])
+    })
   })
 })

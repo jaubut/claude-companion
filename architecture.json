@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01",
+  "generatedAt": "2027-01-02",
   "repo": "claude-companion",
   "intent": "Claude Companion server: an always-on Bun service on each host (macOS, Linux) that turns Claude Code hook calls into a curated phone experience — approvals, questions and dialogs routed to the iPhone, live activity and feed over WebSocket, keystroke injection back into tmux sessions, and the single-thread orchestrator that dispatches worker sessions. Clients: the native iOS app (the only client — the browser PWA was retired 2026-09-24) and other companion hosts. Correctness bar: a hook must never block Claude longer than the phone takes to answer; every frame shape is a contract with a shipped iOS build.",
   "targets": [
@@ -253,7 +253,7 @@
         },
         {
           "path": "lib/a2ui-macros.ts",
-          "lines": 511,
+          "lines": 589,
           "kind": "lib",
           "exports": [
             "REPO_RE",
@@ -266,6 +266,9 @@
             "parseCcList",
             "buildEmailConfirmSurface",
             "stripAngleTags",
+            "PrHeadApprovalResult",
+            "verifyPrHeadApproval",
+            "HydratedPrSuccess",
             "hydratePrGateData",
             "buildPrGateSurface",
             "A2UIRouteDeps",
@@ -10509,7 +10512,7 @@
         },
         {
           "path": "wiring/brain-stuck-events.ts",
-          "lines": 595,
+          "lines": 599,
           "kind": "lib",
           "exports": [
             "GREEN_POLL_MS",
@@ -13081,6 +13084,13 @@
             "wiring/brain-task-cancel.ts"
           ]
         },
+        "HeadReview": {
+          "module": "lib/pr-review-ledger.ts",
+          "callers": [
+            "lib/a2ui-macros.ts",
+            "lib/a2ui-pr-state.ts"
+          ]
+        },
         "GhFn": {
           "module": "lib/triage-pr.ts",
           "callers": [
@@ -13123,12 +13133,6 @@
           "module": "lib/a2ui-v2-macro.ts",
           "callers": [
             "lib/a2ui-macros.ts"
-          ]
-        },
-        "HeadReview": {
-          "module": "lib/pr-review-ledger.ts",
-          "callers": [
-            "lib/a2ui-pr-state.ts"
           ]
         },
         "updateSurfaceComponents": {
@@ -22560,6 +22564,12 @@
           "callers": [
             "wiring/brain-stuck-events.ts",
             "wiring/repo-view.ts"
+          ]
+        },
+        "verifyPrHeadApproval": {
+          "module": "lib/a2ui-macros.ts",
+          "callers": [
+            "wiring/brain-stuck-events.ts"
           ]
         },
         "buildPrGateSurface": {

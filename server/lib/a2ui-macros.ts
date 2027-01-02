@@ -35,7 +35,7 @@ import {
 } from "./a2ui-pr-state"
 import { executeA2UICustomMacro, executeA2UIJsxMacro } from "./a2ui-v2-macro"
 import { markLiveSqld } from "./dashboard-client"
-import { headReview, hasLedgerApproval } from "./pr-review-ledger"
+import { type HeadReview, headReview, hasLedgerApproval } from "./pr-review-ledger"
 import { type GhFn, realGh } from "./triage-pr"
 import type { ExecFn } from "./tls-sqld"
 import type { DeployResult } from "../wiring/auto-deploy"
@@ -226,12 +226,75 @@ export function stripAngleTags(s: string): string {
 
 const liveA2uiExec: ExecFn = markLiveSqld((sql, args) => dispatchWiring.exec(sql, args))
 
+export type PrHeadApprovalResult =
+  | { ok: true }
+  | { ok: false; status: 409; error: "not_approved"; reasons: string[] }
+  | { ok: false; status: 503; error: "tls_sqld_unreachable"; reasons: string[] }
+
+function ghCheckPassed(c: GhCheck): boolean {
+  if (c.__typename === "StatusContext" || (c.state !== undefined && c.conclusion === undefined)) return c.state === "SUCCESS"
+  return c.status === "COMPLETED" && ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(String(c.conclusion))
+}
+
+function prNotGreenReasons(pr: HydratedPrData, checks: GhCheck[]): string[] {
+  const out: string[] = []
+  if (pr.mergeable !== "MERGEABLE") out.push(`mergeable ${pr.mergeable || "unknown"}`)
+  if (pr.mergeStateStatus !== "CLEAN") out.push(`mergeStateStatus ${pr.mergeStateStatus || "unknown"}`)
+  if (!checks.length) out.push("no CI checks")
+  for (const c of checks) {
+    if (!ghCheckPassed(c)) out.push(`check ${c.name ?? c.context ?? "?"}: ${c.conclusion || c.state || c.status || "?"}`)
+  }
+  if (checks.length > 0 && !checks.some((c) => c.conclusion === "SUCCESS" || c.state === "SUCCESS")) out.push("no passing check")
+  if (pr.ciState !== "green" && out.length === 0) out.push(`ciState ${pr.ciState}`)
+  return out
+}
+
+async function readPrHeadLedger(exec: ExecFn, url: string, headSha: string): Promise<{
+  review: HeadReview | null
+  ledgerApproved: boolean
+  headApproval: PrHeadApprovalResult
+}> {
+  const [reviewRes, approvalRes] = await Promise.all([
+    headReview(exec, url, headSha).then((value) => ({ ok: true as const, value }), (err: unknown) => ({ ok: false as const, err })),
+    hasLedgerApproval(exec, url, headSha).then((value) => ({ ok: true as const, value }), (err: unknown) => ({ ok: false as const, err })),
+  ])
+  const review = reviewRes.ok ? reviewRes.value : null
+  const ledgerApproved = approvalRes.ok ? approvalRes.value : false
+  if (!reviewRes.ok || !approvalRes.ok) {
+    return { review, ledgerApproved, headApproval: { ok: false, status: 503, error: "tls_sqld_unreachable", reasons: ["review ledger unavailable"] } }
+  }
+  if (review?.verdict === "CHANGES") {
+    const detail = review.summary ? `: ${review.summary.slice(0, 120)}` : ""
+    return { review, ledgerApproved, headApproval: { ok: false, status: 409, error: "not_approved", reasons: [`ledger review CHANGES on this head (${review.action})${detail}`] } }
+  }
+  if (review?.verdict === "APPROVE" || ledgerApproved) return { review, ledgerApproved, headApproval: { ok: true } }
+  return {
+    review,
+    ledgerApproved,
+    headApproval: { ok: false, status: 409, error: "not_approved", reasons: ["no ledger APPROVE on this head (pr:review / pr:flow-round) and no live pr:approved-merge row"] },
+  }
+}
+
+/** Verify current-head pr-flow ledger approval (`pr:review` / `pr:flow-round` APPROVE or live `pr:approved-merge`, rejecting any current-head CHANGES). */
+export async function verifyPrHeadApproval(exec: ExecFn, url: string, headSha: string): Promise<PrHeadApprovalResult> {
+  return (await readPrHeadLedger(exec, url, headSha)).headApproval
+}
+
+export interface HydratedPrSuccess {
+  ok: true
+  pr: HydratedPrData
+  rawState: string
+  isDraft: boolean
+  checks: GhCheck[]
+  headApproval: PrHeadApprovalResult
+}
+
 /** Hydrate live PR status via read-only `gh pr view`; review state from the pr-flow ledger (fail-closed pending, never throws). */
 export async function hydratePrGateData(
   input: PrMacroInput,
   gh: GhFn = realGh,
   exec: ExecFn = liveA2uiExec,
-): Promise<{ ok: true; pr: HydratedPrData } | { ok: false; status: number; body: Record<string, unknown> }> {
+): Promise<HydratedPrSuccess | { ok: false; status: number; body: Record<string, unknown> }> {
   const repo = typeof input.repo === "string" && REPO_RE.test(input.repo.trim()) ? input.repo.trim() : ""
   if (!repo) return { ok: false, status: 400, body: { ok: false, error: "repo must be owner/name" } }
   const prNum = typeof input.pr === "number" && Number.isInteger(input.pr) && input.pr > 0 ? input.pr : 0
@@ -268,6 +331,7 @@ export async function hydratePrGateData(
   }
 
   const rawState = String(parsed.state ?? "OPEN").toUpperCase()
+  const isDraft = parsed.isDraft === true
   const state: "open" | "merged" | "closed" = rawState === "MERGED" ? "merged" : rawState === "CLOSED" ? "closed" : "open"
   const title = stripAngleTags(String(parsed.title ?? `${repo}#${prNum}`).trim())
   const url = String(parsed.url ?? `https://github.com/${repo}/pull/${prNum}`)
@@ -278,10 +342,7 @@ export async function hydratePrGateData(
 
   const ciState = computeCiState(checks, mergeable, mergeStateStatus)
   // The same ledger read the merge gate makes (a notes DB miss fails closed to pending, never throws).
-  const [review, ledgerApproved] = await Promise.all([
-    headReview(exec, url, headSha).catch(() => null),
-    hasLedgerApproval(exec, url, headSha).catch(() => false),
-  ])
+  const { review, ledgerApproved, headApproval } = await readPrHeadLedger(exec, url, headSha)
   const reviewState = computeReviewState(review, ledgerApproved)
 
   return {
@@ -290,6 +351,10 @@ export async function hydratePrGateData(
       repo, number: prNum, title, url, headSha, mergeable, mergeStateStatus, ciState, reviewState, state, deployRepo,
       ...(reason ? { reason } : input.reason !== undefined ? { reason: null } : {}),
     },
+    rawState,
+    isDraft,
+    checks,
+    headApproval,
   }
 }
 
@@ -307,6 +372,8 @@ export function buildPrGateSurface(
   const reason = rawReason ? stripAngleTags(rawReason) : null
 
   const isTerminal = pr.state === "merged" || pr.state === "closed"
+  const reviewBlocked = !isTerminal && pr.reviewState !== "approved"
+  const mergeDisabled = isTerminal || pr.reviewState !== "approved" || pr.ciState !== "green" || pr.mergeable !== "MERGEABLE" || pr.mergeStateStatus !== "CLEAN"
   const colChildren = ["header_row", "meta_row", "url_text", ...(reason ? ["reason_text"] : []), "divider", "actions_row"]
   const actionIds = ["refresh_btn", "merge_btn", "close_btn", ...(pr.deployRepo ? ["deploy_btn"] : [])]
   const components: A2UIComponent[] = [
@@ -324,7 +391,7 @@ export function buildPrGateSurface(
     { id: "divider", component: "Divider" },
     { id: "actions_row", component: "Row", children: actionIds },
     { id: "refresh_btn", component: "Button", label: "Refresh", variant: "secondary", action: { name: "pr.refresh", context: { repo: pr.repo, pr: pr.number } } },
-    { id: "merge_btn", component: "Button", label: pr.state === "merged" ? "Merged" : "Merge PR", variant: "primary", action: { name: "pr.merge", context: { repo: pr.repo, pr: pr.number } }, ...(isTerminal ? { disabled: true } : {}) },
+    { id: "merge_btn", component: "Button", label: pr.state === "merged" ? "Merged" : reviewBlocked ? "Review required" : "Merge PR", variant: "primary", action: { name: "pr.merge", context: { repo: pr.repo, pr: pr.number } }, ...(mergeDisabled ? { disabled: true } : {}) },
     { id: "close_btn", component: "Button", label: pr.state === "closed" ? "Closed" : "Close PR", variant: "secondary", action: { name: "pr.close", context: { repo: pr.repo, pr: pr.number } }, ...(isTerminal ? { disabled: true } : {}) },
     ...(pr.deployRepo
       ? [{ id: "deploy_btn", component: "Button" as const, label: `Deploy ${pr.deployRepo}`, variant: "secondary", action: { name: "pr.deploy", context: { repo: pr.deployRepo } } }]
@@ -466,6 +533,17 @@ export async function executeA2UIMacro(
       if (existingPr && (existingPr.repo !== hydrated.pr.repo || existingPr.number !== hydrated.pr.number)) {
         return fail(403, "pr_surface_readonly")
       }
+    }
+    if (hydrated.pr.state !== "open") return fail(409, "not_open", { state: hydrated.rawState, reasons: [`PR state is ${hydrated.rawState}`] })
+    if (hydrated.isDraft) return fail(409, "draft", { reasons: ["PR is a draft"] })
+    if (hydrated.pr.ciState !== "green" || hydrated.pr.mergeable !== "MERGEABLE" || hydrated.pr.mergeStateStatus !== "CLEAN") {
+      return fail(409, "not_green", { reasons: prNotGreenReasons(hydrated.pr, hydrated.checks), head: hydrated.pr.headSha })
+    }
+    if (!hydrated.headApproval.ok || hydrated.pr.reviewState !== "approved") {
+      const { status, error, reasons } = !hydrated.headApproval.ok
+        ? hydrated.headApproval
+        : { status: 409, error: "not_approved", reasons: ["no ledger APPROVE on this head (pr:review / pr:flow-round) and no live pr:approved-merge row"] }
+      return fail(status, error, { reasons, head: hydrated.pr.headSha })
     }
     const built = buildPrGateSurface(hydrated.pr, expectedId)
     if (!built.ok) return fail(400, built.error)
